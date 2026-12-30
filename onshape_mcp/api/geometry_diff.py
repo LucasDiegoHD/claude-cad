@@ -71,14 +71,48 @@ def _edge_map(bodies: List[Dict[str, Any]]) -> Dict[Any, Dict[str, Any]]:
     return out
 
 
+def _angle(a: List[float], b: List[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(x * x for x in b))
+    return math.acos(max(-1.0, min(1.0, dot / (na * nb))))
+
+
 def _edge_length_m(edge: Dict[str, Any]) -> Optional[float]:
+    """Edge length; circles and arcs follow the curve, not the chord."""
     geom = edge.get("geometry") or {}
     start = _vec(geom.get("startPoint"))
     end = _vec(geom.get("endPoint"))
     if start is None or end is None:
         return None
-    dx, dy, dz = end[0] - start[0], end[1] - start[1], end[2] - start[2]
-    return math.sqrt(dx * dx + dy * dy + dz * dz)
+    chord = math.dist(start, end)
+    curve = edge.get("curve") or {}
+    r = curve.get("radius")
+    if (curve.get("type") or "").upper() in ("CIRCLE", "ARC") and r:
+        if chord < 1e-9:
+            return 2 * math.pi * r  # closed circle: start == end at the seam
+        o = _vec(curve.get("origin"))
+        mid = _vec(geom.get("midPoint"))
+        if o and mid:
+            sm = [s - c for s, c in zip(start, o)]
+            mm = [m - c for m, c in zip(mid, o)]
+            em = [e - c for e, c in zip(end, o)]
+            return r * (_angle(sm, mm) + _angle(mm, em))
+    return chord
+
+
+def _circle_extent(edge: Dict[str, Any]) -> Optional[List[List[float]]]:
+    """Two opposite corners of a circle edge's axis-aligned box, or None."""
+    curve = edge.get("curve") or {}
+    if (curve.get("type") or "").upper() not in ("CIRCLE", "ARC"):
+        return None
+    o, n, r = _vec(curve.get("origin")), _vec(curve.get("direction")), curve.get("radius")
+    if not (o and n and r):
+        return None
+    norm = math.sqrt(sum(c * c for c in n)) or 1.0
+    # shortcut: arcs get the full-circle box (can overshoot), fine for a diff summary
+    half = [r * math.sqrt(max(0.0, 1 - (c / norm) ** 2)) for c in n]
+    return [[o[i] - half[i] for i in range(3)], [o[i] + half[i] for i in range(3)]]
 
 
 def _nearest_axis_label(v: Optional[List[float]]) -> Optional[str]:
@@ -156,6 +190,17 @@ def _body_bbox(bodies: List[Dict[str, Any]]) -> Optional[Dict[str, float]]:
         for v in body.get("vertices") or []:
             p = _vec(v.get("point"))
             if p:
+                xs.append(p[0]); ys.append(p[1]); zs.append(p[2])
+        # A closed circle has one seam vertex; add each full circle's extent.
+        for e in body.get("edges") or []:
+            if (e.get("curve") or {}).get("type", "").upper() != "CIRCLE":
+                continue
+            geom = e.get("geometry") or {}
+            s_, e_ = _vec(geom.get("startPoint")), _vec(geom.get("endPoint"))
+            if s_ is None or e_ is None or math.dist(s_, e_) > 1e-9:
+                continue  # open arc: its vertices are real endpoints
+            ext = _circle_extent(e)
+            for p in ext or []:
                 xs.append(p[0]); ys.append(p[1]); zs.append(p[2])
         # Fallback: if a body has no vertices (degenerate / all-curves),
         # use edge endpoints so we at least have something.

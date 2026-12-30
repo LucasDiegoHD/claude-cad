@@ -22,6 +22,7 @@ import math
 from typing import Any, Dict, List, Optional
 
 from .client import OnshapeClient
+from .geometry_diff import _edge_length_m
 
 
 def _vec(d: Optional[Dict[str, Any]]) -> Optional[List[float]]:
@@ -149,10 +150,11 @@ def _classify_edge(edge: Dict[str, Any]) -> Dict[str, Any]:
     dir_label: Optional[str] = None
     if start is not None and end is not None:
         d = _sub(end, start)
-        length = _norm(d)
-        if length > 1e-9:
-            direction = [d[0] / length, d[1] / length, d[2] / length]
+        chord = _norm(d)
+        if chord > 1e-9 and ctype == "LINE":
+            direction = [d[0] / chord, d[1] / chord, d[2] / chord]
             dir_label = _nearest_axis_label(direction)
+        length = _edge_length_m(edge)
 
     desc_parts: List[str] = [ctype.lower() if ctype else "edge"]
     if dir_label:
