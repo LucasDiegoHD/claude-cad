@@ -1,5 +1,6 @@
 """Onshape API client for REST API communication."""
 
+import asyncio
 import base64
 import re
 from contextlib import contextmanager
@@ -201,6 +202,15 @@ class OnshapeClient:
         self._ensure_client()
         logger.debug(f"GET {url} with params: {self._sanitize_for_logging(params)}")
         response = await self._client.get(url, params=params, headers=headers)
+        if response.status_code == 429:
+            # Rate limited: GETs are safe to repeat once. POSTs never retry (duplicate features).
+            try:
+                wait = min(float(response.headers.get("Retry-After", 1)), 10.0)
+            except ValueError:
+                wait = 1.0
+            logger.warning(f"GET {url} returned 429; retrying once in {wait}s")
+            await asyncio.sleep(wait)
+            response = await self._client.get(url, params=params, headers=headers)
         self._check_response(response, "GET", url)
         result = response.json()
         logger.debug(f"GET {url} response: {self._sanitize_for_logging(result, max_length=500)}")
