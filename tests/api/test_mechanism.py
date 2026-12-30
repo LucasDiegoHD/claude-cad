@@ -22,6 +22,7 @@ class FakeOnshape:
         self.features = {m["featureId"]: m for m in mates}
         self.z = {m["featureId"]: 0.0 for m in mates}
         self.stuck_at, self.limits_fail, self.sent, self.seen = stuck_at, limits_fail, [], []
+        self.follow = {}  # leader -> (follower, ratio)
 
     def _limited(self, fid):
         return any(p["parameterId"] == "limitsEnabled" and p["value"] for p in self.features[fid]["parameters"])
@@ -40,8 +41,13 @@ class FakeOnshape:
         if path.endswith("/matevalues"):
             assert "/v10/" in path
             for r in data["mateValues"]:
-                if not self._limited(r["featureId"]) and r["translationZ"] != self.stuck_at:
-                    self.z[r["featureId"]] = r["translationZ"]
+                fid, z = r["featureId"], r["translationZ"]
+                other, ratio = self.follow.get(fid, (None, 1))
+                if self._limited(fid) or (other and self._limited(other)) or z == self.stuck_at:
+                    continue
+                self.z[fid] = z
+                if other:
+                    self.z[other] = z * ratio
             return {}
         feature = data["feature"]
         turning_on = any(p.get("parameterId") == "limitsEnabled" and p["value"] for p in feature["parameters"])
@@ -130,3 +136,26 @@ async def test_report_counts_parts():
     out = await assembly_report(C(), W)
     assert out["parts"] == [{"name": "Rail", "quantity": 2, "from_library": False}]
     assert (out["mass_kg"], out["parts_without_mass"], out["features_not_ok"]) == (2.78, 1, ["Slide (ERROR)"])
+
+
+def _cascade(ratio):
+    c = FakeOnshape([_mate("m1", "Stage 1", limits=("0 m", "0.385 m")), _mate("m/2", "Carriage", limits=("0 m", "0.385 m"))])
+    c.features["r"] = {"featureId": "r", "featureType": "mateRelation", "parameters": [
+        {"parameterId": "matesQuery", "queries": [{"featureId": "m1"}, {"featureId": "m/2"}]}]}
+    c.follow = {"m1": ("m/2", ratio)}
+    return c
+
+
+@pytest.mark.asyncio
+async def test_limits_of_a_coupled_mate_do_not_hold_the_chain():
+    c = _cascade(1)
+    out = await run_positions(c, W, [{"Stage 1": "385 mm"}], check=True)
+    assert out["clear"] and c.seen[0]["m/2"] == pytest.approx(0.385)
+    assert c.z == {"m1": 0.0, "m/2": 0.0} and c._limited("m1") and c._limited("m/2")
+    assert any(p.endswith("/featureid/m%2F2") for p in c.sent)
+
+
+@pytest.mark.asyncio
+async def test_a_follower_past_its_limit_is_not_clear():
+    out = await run_positions(_cascade(2), W, [{"Stage 1": "385 mm"}], check=True)
+    assert not out["clear"] and "Carriage" in out["results"][0]["error"] and out["restored"]

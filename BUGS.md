@@ -86,6 +86,10 @@ o giro for necessário, precisa de mate (item 14).
 
 ## Corrigido neste fork
 
+- `check_motion` e `move_mates` não moviam mate ligado por relação a outro com
+  limite. Agora desligam o limite de toda a cadeia e conferem cada um.
+- ID de mate ou de instância com `/` dava 404 ao atualizar ou apagar.
+
 - Mate em face de furo dava ERROR e deixava conectores soltos na árvore.
   Agora tenta o eixo da face e apaga o que sobrou quando falha.
 - `check_assembly_interference` usava caixas, ignorava submontagem e pulava

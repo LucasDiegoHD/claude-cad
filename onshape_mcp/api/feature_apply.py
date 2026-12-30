@@ -123,7 +123,7 @@ async def apply_feature_and_check(
     base = (
         f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
     )
-    path = base if operation == "create" else f"{base}/featureid/{feature_id}"
+    path = base if operation == "create" else f"{base}/featureid/{quote(feature_id or '', safe='')}"
 
     # Snapshot bodies before the feature if caller wants a git-diff-style
     # `changes` block. Failures to snapshot don't block the feature apply —
@@ -261,7 +261,7 @@ async def apply_assembly_feature_and_check(
     base = (
         f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
     )
-    path = base if operation == "create" else f"{base}/featureid/{feature_id}"
+    path = base if operation == "create" else f"{base}/featureid/{quote(feature_id or '', safe='')}"
 
     response = await client.post(path, data=feature_payload)
 

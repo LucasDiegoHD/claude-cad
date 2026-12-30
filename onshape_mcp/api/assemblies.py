@@ -112,7 +112,7 @@ class AssemblyManager:
         """
         path = (
             f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}"
-            f"/instance/nodeid/{node_id}"
+            f"/instance/nodeid/{quote(node_id, safe='')}"
         )
         return await self.client.delete(path)
 

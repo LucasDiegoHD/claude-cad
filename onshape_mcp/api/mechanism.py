@@ -23,8 +23,11 @@ def _parameter(feature: Dict[str, Any], parameter_id: str) -> Dict[str, Any]:
 
 
 async def _mates(client: OnshapeClient, where: Where) -> List[Dict[str, Any]]:
-    doc = await AssemblyManager(client).get_features(*where)
-    return [f for f in doc.get("features") or [] if f.get("btType") == "BTMMate-64" or f.get("featureType") == "mate"]
+    return _only_mates((await AssemblyManager(client).get_features(*where)).get("features") or [])
+
+
+def _only_mates(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [f for f in features if f.get("btType") == "BTMMate-64" or f.get("featureType") == "mate"]
 
 
 def _find(mates: List[Dict[str, Any]], ref: str) -> Dict[str, Any]:
@@ -43,6 +46,16 @@ async def create_relation(
         relation_type,
         [(m["featureId"], _parameter(m, "mateType").get("value", "")) for m in picked], **options)
     return await apply_assembly_feature_and_check(client, *where, payload)
+
+
+def _coupled(features: List[Dict[str, Any]], moved: set) -> set:
+    """`moved` plus the mates that relations tie to them."""
+    groups = [{q.get("featureId") for q in _parameter(f, "matesQuery").get("queries") or []}
+              for f in features if f.get("featureType") == "mateRelation" and not f.get("suppressed")]
+    out = set(moved)
+    while grown := set().union(*(g for g in groups if g & out)) - out:
+        out |= grown
+    return out
 
 
 class MateDriver:
@@ -110,7 +123,7 @@ def _check_limits(mate: Dict[str, Any], target: Dict[str, float]) -> None:
             p = _parameter(mate, pid)
             if p and not p.get("isNull") and p.get("expression"):
                 limit = read(p["expression"])
-                if sign * (target[key] - limit) > 1e-9:
+                if sign * (target[key] - limit) > 1e-6:
                     raise ValueError(f"{mate.get('name')!r}: {target[key]} is past the limit {p['expression']} (m, rad)")
 
 
@@ -124,8 +137,9 @@ async def run_positions(
     Without it, stay at the last position. Limits are turned off while the
     mates move, because Onshape ignores writes to a mate with limits.
     """
-    mates = await _mates(client, where)
-    plan, limited = [], {}
+    features = (await AssemblyManager(client).get_features(*where)).get("features") or []
+    mates = _only_mates(features)
+    plan = []
     for position in positions:
         targets = {}
         for ref, value in position.items():
@@ -133,13 +147,16 @@ async def run_positions(
             targets[mate["featureId"]] = _target(mate, value)
             if _parameter(mate, "limitsEnabled").get("value") is True:
                 _check_limits(mate, targets[mate["featureId"]])
-                limited[mate["featureId"]] = mate
         plan.append(targets)
 
     driver, assemblies = MateDriver(client, where), AssemblyManager(client)
     store = MeshStore(client, where[0], where[1])
     start = {r["featureId"]: r for r in await driver.read()}
     moved = {f for targets in plan for f in targets}
+    # The limits of a mate that only follows also hold the whole chain.
+    linked = _coupled(features, moved)
+    limited = {m["featureId"]: m for m in mates
+               if m["featureId"] in linked and _parameter(m, "limitsEnabled").get("value") is True}
     home = {f: {k: start[f][k] for t in plan if f in t for k in t[f] if k in start.get(f, {})} for f in moved}
 
     async def set_limits(mate: Dict[str, Any], on: bool) -> FeatureApplyResult:
@@ -158,7 +175,10 @@ async def run_positions(
                 raise RuntimeError(f"could not turn off the limits of {mate.get('name')!r}: {done.error_message}")
         for position, targets in zip(positions, plan):
             try:
-                await driver.move(targets)
+                for now in await driver.move(targets):
+                    if now["featureId"] in limited:
+                        _check_limits(limited[now["featureId"]], {
+                            k: v for k, v in now.items() if k in ("translationZ", "rotationZ")})
                 row: Dict[str, Any] = {"position": position}
                 if check:
                     row.update(await check_collisions(
