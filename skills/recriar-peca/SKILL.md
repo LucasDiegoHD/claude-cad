@@ -144,8 +144,10 @@ tem ferramenta para editar a descrição.
   (`SKETCH_MISSING_LOCAL_REFERENCE`), passe o id que sumiu em `removeIds`.
 - Descrição do documento: só dá para gravar na criação. Confira o texto de
   registro antes do `create_document`.
-- `MIDPOINT` e outros tipos de restrição não validados: prefira
-  `COINCIDENT`, `DISTANCE`, `EQUAL`, `DIAMETER`, `HORIZONTAL`, `VERTICAL`.
+- Tipos de restrição: `VERTICAL`, `PARALLEL`, `PERPENDICULAR` e `EQUAL`
+  entre linhas foram confirmados na API real. `ANGLE` ou `EQUAL` entre
+  círculos falha (não se sabe qual), e `MIDPOINT` não foi validado. Para
+  círculos iguais, use `DIAMETER` com a mesma variável em cada um.
 - Fillet, chamfer, pattern, revolve, shell e boolean ainda não foram
   testados na API real neste fork. Na primeira vez, confira o resultado com
   mais cuidado.

@@ -22,9 +22,12 @@ Binary-pair constraint (ref + enum, no Quantity):
     OFFSET  (bound to a DISTANCE constraint on the same pair)
 
 Types confirmed against the clevis probe: HORIZONTAL, COINCIDENT,
-TANGENT, CONCENTRIC, DIAMETER, RADIUS, DISTANCE, OFFSET. The other 9
-are educated guesses mirroring symmetric shapes and will be validated
-by the live probe loop before we ship.
+TANGENT, CONCENTRIC, DIAMETER, RADIUS, DISTANCE, OFFSET.
+Confirmed by the 2026-12-30 live probe (PROGRESS.md, A2): VERTICAL (line),
+PARALLEL, PERPENDICULAR, EQUAL (two lines).
+Suspect: ANGLE or EQUAL (two circles) -- one of them made a solvable sketch
+report SKETCH_UNSOLVABLE_CONSTRAINT; the probe stopped before telling which.
+Unverified: MIDPOINT.
 """
 
 from __future__ import annotations

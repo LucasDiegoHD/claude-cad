@@ -37,10 +37,20 @@ shell. thicken, pattern e revolve não mandam mais `queryStatement: null`,
 `deterministicIds: []` nem `queryString: ""`, o mesmo formato que deu 400 no
 extrude (teste `tests/builders/test_v9_payload_fields.py`).
 
-### 5. Tipos de restrição não validados
+### 5. Tipos de restrição: ANGLE ou EQUAL de círculos falha
 
-`MIDPOINT` e outros tipos marcados como "educated guesses" em
-`sketch_constraints.py` nunca foram testados na API real.
+Na API real (PROGRESS.md, A2) funcionaram VERTICAL (linha), PARALLEL,
+PERPENDICULAR e EQUAL entre linhas. Num sketch sem conflito geométrico,
+ANGLE (30° entre duas linhas) e EQUAL entre dois círculos, juntos, deram
+`SKETCH_UNSOLVABLE_CONSTRAINT`. A bissecção parou antes de separar os dois.
+MIDPOINT ficou indeterminado.
+
+- Contorno: em vez de EQUAL entre círculos, use DIAMETER nos dois com a mesma
+  variável. Evite ANGLE e MIDPOINT até fechar o item.
+- Para fechar (cerca de 6 requisições): um sketch só com duas linhas e um
+  ANGLE; outro só com dois círculos e um EQUAL; outro com MIDPOINT. Se o
+  ANGLE falhar, suspeite de sinal, como na DISTANCE (troque a ordem das
+  linhas).
 
 ### 6. `search_documents` e o limite de 20
 
