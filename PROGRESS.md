@@ -1,27 +1,27 @@
 # Progresso
 
-Branch: `feat/roadmap-velocidade-auditoria`. Base: 745 testes passando.
+Branch: `feat/roadmap-velocidade-auditoria`. Base: 745 testes passando. Final: 787 passando.
 
 ## Estado
 
 | Id | Estado | Nota |
 |----|--------|------|
-| R1 | pendente | |
-| R2 | pendente | |
-| R3 | pendente | |
-| R4 | pendente | |
-| R5 | pendente | |
-| R6 | pendente | |
-| R7 | pendente | |
-| R8 | pendente | |
-| R9 | pendente | |
-| R10 | pendente | |
-| R11 | pendente | |
-| R12 | pendente | |
-| S1 | pendente | |
-| S2 | pendente | |
-| S3 | pendente | |
-| A1 | pendente | |
+| R1 | feito | refs ordenadas pelas sementes; skills corrigidas (origin é livre) |
+| R2 | feito (mock) | bbox por GET boundingboxes; FS via link recusado |
+| R3 | feito | reclassificado, sem investigar |
+| R4 | parcial | fillet/chamfer/offset_plane OK real; thicken/pattern/revolve sem campos vazios; shell/pattern/revolve/thicken/boolean sem teste real |
+| R5 | parcial | 4 tipos confirmados; ANGLE ou EQUAL círculos falha; MIDPOINT indeterminado |
+| R6 | feito | paginação de 20 |
+| R7 | feito (mock) | microversionId |
+| R8 | feito (docs) | passos de teste real no BUGS #8 |
+| R9 | feito (mock) | editar_documento |
+| R10 | feito | README |
+| R11 | feito | ruff limpo em server.py |
+| R12 | feito | skill modelar-peca + tests/test_skills.py |
+| S1 | feito | snapshots em paralelo |
+| S2 | descartado | conflita com S1: pular o massproperties de antes exige esperar o bodydetails |
+| S3 | feito | GET 1 retry em 429; POST nunca |
+| A1 | feito | AUDIT.md; achados 1-4 corrigidos com teste; 5-6 pendentes |
 
 ## Requisições reais (limite 60, parar em 55)
 

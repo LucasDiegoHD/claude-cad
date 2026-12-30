@@ -201,7 +201,9 @@ def _body_bbox(bodies: List[Dict[str, Any]]) -> Optional[Dict[str, float]]:
                 continue  # open arc: its vertices are real endpoints
             ext = _circle_extent(e)
             for p in ext or []:
-                xs.append(p[0]); ys.append(p[1]); zs.append(p[2])
+                xs.append(p[0])
+                ys.append(p[1])
+                zs.append(p[2])
         # Fallback: if a body has no vertices (degenerate / all-curves),
         # use edge endpoints so we at least have something.
         if not body.get("vertices"):

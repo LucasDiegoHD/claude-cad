@@ -149,9 +149,11 @@ Se o documento já existir sem descrição, grave-a com `editar_documento`
   entre linhas foram confirmados na API real. `ANGLE` ou `EQUAL` entre
   círculos falha (não se sabe qual), e `MIDPOINT` não foi validado. Para
   círculos iguais, use `DIAMETER` com a mesma variável em cada um.
-- Fillet, chamfer, pattern, revolve, shell e boolean ainda não foram
-  testados na API real neste fork. Na primeira vez, confira o resultado com
-  mais cuidado.
+- Fillet, chamfer e offset_plane foram validados na API real. Pattern,
+  revolve, thicken, shell e boolean ainda não: na primeira vez, confira o
+  resultado com mais cuidado.
+- A bbox e os comprimentos de círculos no bloco `changes` foram corrigidos,
+  mas só com mocks. Para medir de verdade, use `get_bounding_box`.
 
 ## Relatório final
 
