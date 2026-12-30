@@ -5,7 +5,7 @@ import sys
 import asyncio
 import base64
 import json
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 import httpx
 from dotenv import load_dotenv
 from mcp.server import Server
@@ -39,14 +39,13 @@ from .api.feature_apply import (
 from .api.entities import EntityManager
 from .api.describe import DescribeManager
 from .api.measurements import MeasurementManager
-from .api.custom_features import CustomFeatureManager, DEFAULT_FS_VERSION
+from .api.custom_features import CustomFeatureManager
 from .api.drawing_ocr import callouts_to_dict, extract_callouts
 from .api.rendering import (
     ShadedViewManager,
     compose_reference_comparison,
     crop_cached_image,
     get_image,
-    get_image_meta,
     list_cached_image_ids,
     load_local_image,
     _put_image,

@@ -60,13 +60,10 @@ not have permission").
   4. Para o 403: `get_document` no documento do link. Se der 403, não é
      público para a conta.
 
-### 11. Lint antigo em `server.py`
-
-Três avisos do ruff que já existiam: dois imports sem uso
-(`DEFAULT_FS_VERSION`, `get_image_meta`) e `Dict` sem import em
-`create_document` (anotação local, não quebra em execução).
-
 ## Corrigido neste fork
+
+- Lint antigo em `server.py` (antigo item 11): imports sem uso removidos e
+  `Dict` importado. `ruff check onshape_mcp/server.py` limpo.
 
 - Schema em cache no cliente (antigo item 10): não é bug do plugin.
   Documentado no README (seção Development): `/mcp` e, se preciso,
