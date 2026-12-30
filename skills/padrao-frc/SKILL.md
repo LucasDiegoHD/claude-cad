@@ -1,0 +1,204 @@
+---
+name: padrao-frc
+description: Padrão de projeto FRC (FRCDesign.org e CADs publicados) para peças e mecanismos no Onshape, com regras numéricas para chapa, tubo, gusset, furação, alívio, impressão 3D, organização do Part Studio e montagem. Use antes de planejar ou revisar qualquer peça de robô FRC, junto com modelar-peca ou recriar-peca. Não use para peças que não são de robô.
+---
+
+# Padrão FRC — regras para o plano e checklist para a entrega
+
+Aplique as regras ao escrever o plano e o checklist antes de entregar. O
+pedido do usuário vence a regra: siga o pedido e diga no plano qual regra
+ficou de fora. Quando uma regra não se aplica, não a force.
+
+Cada regra traz a fonte entre colchetes:
+
+- [FD página]: FRCDesign.org, caminho da página.
+- [2A] e [2C]: medido nos Part Studios de exemplo do FRCDesign (shooter e
+  intake).
+- [6328]: árvore do "SUPER SKETCH" do robô 2026 da 6328.
+- [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
+
+## 1. Uma peça, um corpo
+
+Esta é a regra mais importante.
+
+- Modele cada peça fabricada **uma única vez** no Part Studio. As cópias
+  idênticas entram na Assembly. [FD best-practices/feature-tree-setup]
+- "Preciso de 4" é quantidade, não geometria. No plano, escreva
+  "Quantidade: 4, repetida na Assembly".
+- Não desenhe N contornos iguais e separados no mesmo sketch de um extrude
+  NEW: isso cria N corpos. Não use pattern nem mirror de corpo para
+  repetir peça idêntica.
+- Exceção: um espelho que serve só de referência para outras peças, como a
+  chapa do outro lado do mecanismo. Diga no plano que ele é referência.
+  [2A "Plate Mirror", 2C "Mirror"]
+- Antes de modelar, conte as peças fabricadas **distintas**. O número de
+  corpos no fim deve ser esse, mais as referências declaradas.
+- Não deixe corpo solto, pino de teste nem sketch de teste no documento.
+- COTS sem modificação não é modelado nem derivado: vai direto para a
+  Assembly. No sketch, use só círculos de referência.
+  [FD best-practices/feature-tree-setup]
+
+## 2. A peça precisa ter função
+
+Uma chapa retangular com quatro furos quase nunca é a resposta. Antes do
+plano, responda; se não souber, pergunte ao usuário:
+
+1. O que a peça une ou apoia, e onde ela prende (tubo, chapa, eixo)?
+2. Que COTS encosta nela (motor, rolamento, espaçador, polia)? Cada um
+   define um furo ou uma folga.
+3. De onde vem a carga? Há risco de impacto fora do frame?
+4. Como se monta e desmonta? A chave alcança o parafuso?
+5. Qual máquina faz a peça (CNC, laser ou impressora 3D)?
+
+## 3. Ordem da árvore
+
+1. Origem comum do robô: centro da drivebase, no nível do chão. Peça
+   isolada usa um ponto funcional (centro do rolamento ou canto do tubo).
+   [FD best-practices/feature-tree-setup; peça isolada: critério]
+2. Sketch de layout: eixos, rodas, distâncias entre centros, tubos,
+   extremos do movimento. Sem contorno de chapa, gusset ou furo de fixação.
+   [FD best-practices/master-sketch-setup]
+3. Um sketch mestre por peça, com um extrude. Os exemplos fazem assim: um
+   sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
+4. Peças que dependem da primeira: segunda chapa, gusset, espaçador "até a
+   face". [2C]
+5. Alívio de peso e fillets por último. [2C]
+
+A 6328 também separa layout de peça: o "SUPER SKETCH" tem só planos,
+derives e sketches com nome do subsistema, sem sólidos próprios. [6328]
+
+Dê nome a toda feature pelo que ela é ("Main Plate", "Gusset Sketch"), nunca
+"Sketch 1". [FD best-practices/feature-tree-setup]
+
+Dimensões em polegada ("0.196 in") para furação, tubo e chapa imperial.
+Meça a chapa real: policarbonato vendido como 1/4" pode ter 6 mm.
+[FD design-handbook/structure/materials]
+
+## 4. Contorno de chapa e gusset
+
+Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
+[FD learning-course/stage1/1b/exercise3]
+
+1. Furos de fixação, rolamentos, motor e espaçadores, cotados a partir da
+   **borda do tubo**, não dos furos do tubo.
+2. Um arco concêntrico em torno de cada furo de extremidade.
+3. Linhas tangentes ligando os arcos. Sem canto vivo externo.
+
+| Medida | Valor | Fonte |
+|---|---|---|
+| Material além da borda do furo #10 | 0.25" (raio do arco 0.348") | [2A], chapa e gusset |
+| Material além do furo de rolamento | 3/8" a 1/2" | [2A] |
+| Chapa até o círculo primitivo da engrenagem | 0.25" | [FD 1b/exercise3] |
+| Fillet interno no recorte do motor | 3/16" | [FD 1b/exercise3] |
+| Fillet da bellypan | interno 1", externo 0.25" | [FD learning-course/stage1/1d/part-modeling] |
+
+## 5. Furos
+
+| Uso | Diâmetro | Fonte |
+|---|---|---|
+| #10-32 passante, e rebite 3/16" | 0.196" | [FD fasteners, 2A, 2C] |
+| #10-32 para rosca | 0.159" | [FD fasteners] |
+| 1/4"-20 passante | 0.257" | [FD fasteners] |
+| 1/4"-20 para rosca | 0.201" | [FD fasteners] |
+| Rolamento de OD 1.125" | 1.125" ou 1.128" | [FD 1b/exercise3; 1.128": 2A, 2C] |
+| Ressalto do motor | 1.5" | [FD 1b/exercise3, 2A] |
+| Círculo de parafusos do motor | 2", furos 0.196" | [FD 1b/exercise3] |
+| Folga do corpo do motor | círculo de 2.5" | [FD 1b/exercise3] |
+
+- Use #10-32 em quase tudo. 1/4"-20 só onde precisa de mais força.
+- Grade de tubo: passo de 0.5", furos de 0.196". O furo da chapa que cai no
+  tubo segue essa grade. [2A, 2C]
+- Espaçador entre chapas: OD 3/8". [FD 1b/exercise3]
+- Confira o furo de rolamento com uma peça de teste na máquina da equipe: o
+  ajuste depende da fresa ou do laser. [critério]
+
+## 6. Material e espessura
+
+| Peça | Escolha | Fonte |
+|---|---|---|
+| Chapa estrutural ou de gearbox | Al 6061-T6 1/4" | [FD materials, 2A, 2C] |
+| Gusset | Al 1/8"; leve, 1/16" a 0.090" | [FD materials, 2A] |
+| Peça que sai do frame e leva impacto | policarbonato 1/4" | [FD materials, 2C] |
+| Cobertura e guia | policarbonato 1/32" a 1/8" | [FD materials] |
+| Alta carga, quando 6061 não basta | Al 7075 | [FD materials] |
+
+Trava-rosca comum trinca policarbonato. Perto dele, use Loctite 425 ou
+Vibra-Tite VC-3. [FD design-handbook/structure/fasteners]
+
+## 7. Alívio de peso
+
+Só em chapa de alumínio, depois de pronta a função. Policarbonato em peça de
+impacto fica cheio. [critério, apoiado em FD 2c/robustness]
+
+- Nervura de 0.15" a 3/16" e raio de canto de 0.15" a 3/16".
+  [FD 1b/exercise3, 2C]
+- Bolsos triangulares: nervuras ligam furo a furo, no caminho da carga.
+  [critério]
+- Não alivie a chapa presa contra o tubo, ou deixe 1/16" de material do lado
+  do tubo. [FD learning-course/stage1/1c/exercise4]
+- O raio do canto deve ser maior que o raio da fresa. Os exemplos usam
+  0.26" e 4 mm de diâmetro. [FD 1b/exercise3, 2C]
+- O FRCDesign usa a FeatureScript Part Lighten. O plugin não a insere: faça
+  um sketch de bolsos e um extrude REMOVE, ou deixe o passo para o usuário.
+
+## 8. Por processo
+
+[critério, exceto onde há fonte]
+
+- **CNC router**: canto interno com raio maior que o da fresa, ou dogbone
+  onde uma peça quadrada encaixa. Pergunte o diâmetro da fresa.
+- **Laser**: perfil 2D passante, sem bolso cego nem escareado. Rosca e
+  rebaixo são operações separadas. Confirme material e espessura máxima.
+- **Impressão 3D**: fillet de 3/16" nas arestas; carga no plano das camadas,
+  não entre elas; furo horizontal em forma de gota; inserto de metal onde o
+  hex transmite torque; folga de 0.005" a 0.010" em peça que desliza no
+  eixo. Não use em peça que leva choque. [FD learning-course/stage1/1c/exercise3,
+  design-for-3d-printing, motion-components]
+- Escolha impressão 3D para geometria difícil de usinar, espaçador, polia,
+  crush block e suporte de sensor. Peça plana e carregada é chapa.
+
+## 9. Montagem
+
+[FD best-practices/assembly-setup]
+
+- Uma instância por cópia da peça: `add_assembly_instance` uma vez por
+  unidade, todas do mesmo Part Studio.
+- Mínimo de mates. Peças estáticas juntas; uma submontagem por conjunto que
+  se move.
+- Parafuso atravessando tubo de 1/16" pede crush block.
+  [FD design-for-3d-printing]
+- Todo ponto rebitado leva ao menos um parafuso com porca. [FD fasteners]
+
+O plugin não faz group mate, replicate, pasta, material nem nome de peça.
+Liste esses passos para o usuário na entrega.
+
+## 10. No plano
+
+Acrescente ao plano da peça:
+
+- Função em uma frase e as respostas da seção 2.
+- Peças distintas e quantidade de cada uma.
+- Processo, material e espessura.
+- Tabela de furos: uso, diâmetro, quantidade, de onde é cotado.
+- Regras deste padrão que ficaram de fora, e por quê.
+
+## 11. Checklist da entrega
+
+Confira no modelo, não de memória. Mostre o resultado item a item:
+
+- [ ] Corpos no Part Studio = peças distintas + referências declaradas
+      (`describe_part_studio`, seção BODIES).
+- [ ] Nenhum sketch ou feature com ERROR ou WARNING.
+- [ ] Nenhuma feature com nome padrão; nenhum corpo ou sketch de teste.
+- [ ] Todo furo está na tabela da seção 5 ou justificado no plano.
+- [ ] Material além da borda de cada furo #10 ≥ 0.25".
+- [ ] Contorno externo sem canto vivo.
+- [ ] Furos sobre tubo no passo de 0.5".
+- [ ] A peça sai na máquina escolhida (seção 8).
+- [ ] Cópias feitas na Assembly, não no Part Studio.
+
+Item reprovado: corrija dentro do plano aprovado, ou pare e mostre o que
+mudaria. Não entregue como pronto.
+
+Quando o usuário corrigir uma peça, proponha a correção como regra nova
+nesta skill, com a fonte "[equipe, AAAA-MM-DD]".

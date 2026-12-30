@@ -7,7 +7,8 @@ description: Recriar uma peça de um CAD público do Onshape como peça nova, co
 
 Entrada: link do documento de origem e nome da peça. O fluxo tem seis etapas
 e uma parada obrigatória para aprovação. Conte as chamadas de API e informe o
-total no fim.
+total no fim. Se a peça é de robô FRC, carregue também `padrao-frc`: a
+geometria segue a original, a organização da árvore segue o padrão.
 
 ## Regras fixas
 
@@ -22,6 +23,7 @@ total no fim.
   Sinais: nome com código de catálogo ou fornecedor, peça vinda de outro
   documento (derived/linked) ou importada (STEP/Parasolid) sem árvore própria.
   Na dúvida, pergunte.
+- Peça repetida é modelada uma vez. As cópias vão para a Assembly.
 - Uma feature por vez. Depois de cada uma, confira com describe_part_studio
   (ou com o bloco `changes` da própria resposta) antes da próxima.
 - Medidas que a equipe vai querer mudar viram variáveis numa Variable Studio.
@@ -77,6 +79,8 @@ Apresente ao usuário, antes de qualquer escrita:
 - Lista de peças COTS encontradas (não serão modeladas).
 - Diferenças já previstas (por exemplo, a origem usa uma feature que o plugin
   não tem e será feita de outra forma).
+- Para peça FRC, onde a original foge de `padrao-frc`. Pergunte se é para
+  manter ou corrigir.
 - Estimativa de chamadas de API para a modelagem.
 - Nome do documento novo e o texto de registro (etapa 6).
 
@@ -111,7 +115,8 @@ Itens mínimos: caixa envolvente (x, y, z), volume, número e diâmetro dos
 furos, posição dos furos, número de faces por tipo. Mostre uma imagem iso das
 duas (describe_part_studio com views=["iso"]). Tolerância padrão: 0,01 mm nas
 medidas e 0,1 % no volume. Diga o que ficou de fora de propósito (COTS,
-detalhes cosméticos) separado do que diverge sem querer.
+detalhes cosméticos) separado do que diverge sem querer. Para peça FRC, mostre
+também o checklist da seção 11 de `padrao-frc`.
 
 ## 6. Registro
 

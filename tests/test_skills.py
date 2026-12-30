@@ -19,7 +19,7 @@ def _frontmatter(path):
 
 
 def test_skills_found():
-    assert {p.parent.name for p in SKILLS} >= {"onshape", "recriar-peca", "modelar-peca"}
+    assert {p.parent.name for p in SKILLS} >= {"onshape", "recriar-peca", "modelar-peca", "padrao-frc"}
 
 
 @pytest.mark.parametrize("path", SKILLS, ids=lambda p: p.parent.name)
@@ -27,6 +27,13 @@ def test_frontmatter_has_name_and_description(path):
     fields = _frontmatter(path)
     assert fields.get("name") == path.parent.name
     assert fields.get("description")
+
+
+@pytest.mark.parametrize("name", ["modelar-peca", "recriar-peca"])
+def test_modeling_skills_follow_frc_standard(name):
+    text = next(p for p in SKILLS if p.parent.name == name).read_text(encoding="utf-8")
+    assert "`padrao-frc`" in text
+    assert "Peça repetida é modelada uma vez" in text
 
 
 def test_modelar_peca_stops_for_approval():

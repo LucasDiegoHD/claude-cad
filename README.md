@@ -111,6 +111,10 @@ Plugin skills auto-discovered by Claude Code:
   peça e indica o documento; o Claude pergunta o que falta, mostra o plano,
   espera aprovação, modela e devolve imagens e medidas.
 
+- `skills/padrao-frc/SKILL.md` — padrão de projeto FRC com regras numéricas e
+  fonte de cada uma. `modelar-peca` e `recriar-peca` seguem esse padrão no
+  plano e conferem a peça pronta contra o checklist dele.
+
 You can load either into any Claude session as a system prompt to get the
 same behavior outside the plugin context.
 

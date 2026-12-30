@@ -8,7 +8,8 @@ description: Chat de modelagem. O mentor descreve uma peça em texto e indica o 
 Entrada: a descrição da peça, em texto, e o documento de destino. O fluxo
 tem cinco etapas e uma parada obrigatória para aprovação. Conte as
 requisições à API e informe o total no fim. Carregue também a skill
-`onshape`: ela tem as convenções de unidades, planos e verificação.
+`onshape`: ela tem as convenções de unidades, planos e verificação. Se a peça
+é de robô FRC, carregue `padrao-frc` antes das perguntas e siga-a no plano.
 
 ## Regras fixas
 
@@ -24,6 +25,7 @@ requisições à API e informe o total no fim. Carregue também a skill
   não são modeladas, só listadas.
 - Medidas que a equipe vai querer mudar viram variáveis numa Variable
   Studio. Não deixe número solto de projeto em sketch ou extrude.
+- Peça repetida é modelada uma vez. As cópias vão para a Assembly.
 - Uma feature por vez, conferida antes da próxima.
 - Antes da primeira chamada real à API, avise o usuário se ele pediu isso.
 
@@ -62,6 +64,7 @@ Apresente:
   principais), operação (extrude NEW/REMOVE, fillet, chamfer, pattern...) e
   qual variável cada medida usa.
 - O que fica de fora (COTS, detalhes cosméticos) e os valores assumidos.
+- Para peça FRC, os itens da seção 10 de `padrao-frc`.
 - Estimativa de requisições (sketch ~3, feature ~5, describe ~6).
 - Nome do documento e o texto de registro da etapa 5.
 
@@ -107,6 +110,7 @@ pedir mudanças, refaça o plano e pergunte de novo.
 
   Itens mínimos: caixa envolvente (x, y, z) por `get_bounding_box`, volume,
   número e diâmetro dos furos, posição dos furos.
+- Para peça FRC, o checklist da seção 11 de `padrao-frc`, item a item.
 - Lista de diferenças e do que ficou de fora.
 - Texto de registro gravado na descrição:
 
