@@ -52,11 +52,16 @@ plano, responda; se não souber, pergunte ao usuário:
 
 ## 3. Ordem da árvore
 
-1. Origem comum do robô: centro da drivebase, no nível do chão. Peça
-   isolada usa um ponto funcional (centro do rolamento ou canto do tubo).
-   [FD best-practices/feature-tree-setup; peça isolada: critério]
-2. Sketch de layout: eixos, rodas, distâncias entre centros, tubos,
-   extremos do movimento. Sem contorno de chapa, gusset ou furo de fixação.
+1. Origem comum do robô: centro da drivebase, no nível do chão. Vale
+   também para peça isolada: ela nasce na posição que ocupa no robô.
+   [FD best-practices/feature-tree-setup]
+2. `Master Sketch`, **sempre, mesmo para uma peça só** [equipe, 2026-12-30]:
+   uma vista lateral 2D com chão, frame, bumper, limites de altura e extensão
+   da temporada, os tubos vizinhos e a posição da peça no robô. Leia as
+   medidas do CAD do robô; o que não existir lá, pergunte. Limites de regra
+   são da temporada: confirme com o usuário e use variável.
+   Num mecanismo completo, inclua também eixos, rodas, distâncias entre
+   centros, tubos, extremos do movimento. Sem contorno de chapa, gusset ou furo de fixação.
    [FD best-practices/master-sketch-setup]
 3. Um sketch mestre por peça, com um extrude. Os exemplos fazem assim: um
    sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
@@ -127,7 +132,11 @@ Vibra-Tite VC-3. [FD design-handbook/structure/fasteners]
 
 ## 7. Alívio de peso
 
-Só em chapa de alumínio, depois de pronta a função. Policarbonato em peça de
+Toda chapa de alumínio leva alívio, inclusive gusset. "Já é leve" não é
+motivo para pular; só o usuário dispensa. Se a área livre for pequena, revise
+o tamanho da peça antes de desistir. [equipe, 2026-12-30]
+
+Faça depois de pronta a função. Policarbonato em peça de
 impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 
 - Nervura de 0.15" a 3/16" e raio de canto de 0.15" a 3/16".
@@ -177,6 +186,8 @@ Liste esses passos para o usuário na entrega.
 Acrescente ao plano da peça:
 
 - Função em uma frase e as respostas da seção 2.
+- O que o `Master Sketch` mostra e de onde veio cada limite.
+- Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
 - Peças distintas e quantidade de cada uma.
 - Processo, material e espessura.
 - Tabela de furos: uso, diâmetro, quantidade, de onde é cotado.
@@ -193,6 +204,9 @@ Confira no modelo, não de memória. Mostre o resultado item a item:
 - [ ] Todo furo está na tabela da seção 5 ou justificado no plano.
 - [ ] Material além da borda de cada furo #10 ≥ 0.25".
 - [ ] Contorno externo sem canto vivo.
+- [ ] `Master Sketch` é a primeira feature e mostra os limites do robô.
+- [ ] Alívio feito, ou dispensado pelo usuário.
+- [ ] Vista 2D do `Master Sketch` mostrada ao usuário (`render_sketch`).
 - [ ] Furos sobre tubo no passo de 0.5".
 - [ ] A peça sai na máquina escolhida (seção 8).
 - [ ] Cópias feitas na Assembly, não no Part Studio.
