@@ -112,24 +112,15 @@ class DocumentManager:
         Returns:
             List of document information
         """
-        # Onshape rejects limit > 20 with HTTP 400, so page through larger requests.
-        page_size = min(limit, 20)
-        params = {"sortColumn": sort_by, "sortOrder": sort_order, "limit": page_size, "offset": offset}
+        params = {"sortColumn": sort_by, "sortOrder": sort_order, "offset": offset}
 
         if filter_type is not None:
             params["filter"] = filter_type
 
-        items: List[Dict[str, Any]] = []
-        while True:
-            response = await self.client.get("/api/v6/documents", params=dict(params))
-            page = response.get("items", [])
-            items.extend(page)
-            if len(items) >= limit or len(page) < page_size:
-                break
-            params["offset"] += len(page)
+        items = await self._get_document_pages(params, limit)
 
         documents = []
-        for doc_data in items[:limit]:
+        for doc_data in items:
             try:
                 # Handle thumbnail - can be dict with 'href' or None
                 thumbnail_data = doc_data.get("thumbnail")
@@ -157,6 +148,21 @@ class DocumentManager:
                 continue
 
         return documents
+
+    async def _get_document_pages(self, params: Dict[str, Any], limit: int) -> List[Dict[str, Any]]:
+        """GET /documents in pages of 20 until `limit` items or a short page."""
+        # Onshape rejects limit > 20 with HTTP 400, so page through larger requests.
+        page_size = min(limit, 20)
+        params = {"offset": 0, **params, "limit": page_size}
+        items: List[Dict[str, Any]] = []
+        while True:
+            response = await self.client.get("/api/v6/documents", params=dict(params))
+            page = response.get("items", [])
+            items.extend(page)
+            if len(items) >= limit or len(page) < page_size:
+                break
+            params["offset"] += len(page)
+        return items[:limit]
 
     async def get_document(self, document_id: str) -> DocumentInfo:
         """Get detailed information about a specific document.
@@ -200,12 +206,10 @@ class DocumentManager:
         Returns:
             List of matching documents
         """
-        params = {"q": query, "limit": limit}
-
-        response = await self.client.get("/api/v6/documents", params=params)
+        items = await self._get_document_pages({"q": query}, limit)
 
         documents = []
-        for doc_data in response.get("items", []):
+        for doc_data in items:
             try:
                 thumbnail_data = doc_data.get("thumbnail")
                 thumbnail_url = None

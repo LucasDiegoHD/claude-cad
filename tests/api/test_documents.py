@@ -303,6 +303,26 @@ class TestDocumentManager:
         assert params["limit"] == 10
 
     @pytest.mark.asyncio
+    async def test_search_documents_pages_by_20(self, document_manager, onshape_client):
+        """Onshape rejects limit > 20 (live probe: HTTP 400), so search pages too."""
+        def page(n, start):
+            return {"items": [
+                {"id": f"d{start + i}", "name": f"D{start + i}", "resourceType": "document",
+                 "createdAt": "2024-01-01T00:00:00Z", "modifiedAt": "2024-01-01T00:00:00Z",
+                 "owner": {"id": "u"}}
+                for i in range(n)
+            ]}
+
+        onshape_client.get = AsyncMock(side_effect=[page(20, 0), page(20, 20), page(3, 40)])
+
+        documents = await document_manager.search_documents(query="x", limit=45)
+
+        assert len(documents) == 43
+        sent = [c.kwargs["params"] for c in onshape_client.get.call_args_list]
+        assert [p["offset"] for p in sent] == [0, 20, 40]
+        assert all(p["limit"] <= 20 and p["q"] == "x" for p in sent)
+
+    @pytest.mark.asyncio
     async def test_search_documents_filters_non_documents(self, document_manager, onshape_client):
         """Test that search only returns document resources."""
         search_response = {

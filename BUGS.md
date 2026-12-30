@@ -38,11 +38,6 @@ MIDPOINT ficou indeterminado.
   ANGLE falhar, suspeite de sinal, como na DISTANCE (troque a ordem das
   linhas).
 
-### 6. `search_documents` e o limite de 20
-
-`list_documents` agora pagina porque o Onshape rejeita `limit > 20`.
-`search_documents` também recebe `limit` e não foi verificado.
-
 ### 7. Leitura de microversão (`/m/`)
 
 O modo versão só cobre `/v/`. Links `/m/` ainda não têm leitura direta.
@@ -74,6 +69,10 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- `search_documents` e o limite de 20 (antigo item 6): `limit=30` dá 400
+  (PROGRESS.md, A5). Agora pagina de 20 em 20, com o mesmo laço de
+  `list_documents`.
 
 - Bbox na leitura por versão (antigo item 2): o POST `/featurescript` por
   `linkDocumentId` dá 403 (PROGRESS.md, A4). Em modo versão, a bbox agora
