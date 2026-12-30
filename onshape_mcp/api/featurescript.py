@@ -1,5 +1,8 @@
 """FeatureScript evaluation for Onshape."""
 from typing import Any, Dict
+
+import httpx
+
 from .client import OnshapeClient
 
 
@@ -57,15 +60,19 @@ class FeatureScriptManager:
         Returns:
             Bounding box data with minCorner and maxCorner
         """
+        get_path = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/boundingboxes"
         if self.client.in_version_read():
             # Versions linked from public docs refuse FS eval; this GET works there.
-            return await self.client.get(
-                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/boundingboxes"
-            )
+            return await self.client.get(get_path)
         script = """
 function(context is Context, queries) {
     var allParts = qAllModifiableSolidBodies();
     var bbox = evBox3d(context, {"topology": allParts});
     return bbox;
 }"""
-        return await self.evaluate(document_id, workspace_id, element_id, script.strip())
+        try:
+            return await self.evaluate(document_id, workspace_id, element_id, script.strip())
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 429:
+                raise
+            return await self.client.get(get_path)

@@ -3,7 +3,8 @@
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from ._units import parse_length
+from ._units import parse_quantity
+from .sketch_constraints import face_query
 
 
 class PatternType(Enum):
@@ -21,7 +22,7 @@ class LinearPatternBuilder:
         self,
         name: str = "Linear pattern",
         distance: Union[float, int, str] = 1.0,
-        count: int = 2,
+        count: Union[int, str] = 2,
         direction_edge_id: Optional[str] = None,
     ):
         """Initialize linear pattern builder.
@@ -128,13 +129,8 @@ class LinearPatternBuilder:
 
         return {
             "btType": "BTMParameterQueryList-148",
-            "queries": [
-                {
-                    "btType": "BTMIndividualQuery-138",
-                    "deterministicIds": [self.direction_edge_id],
-                }
-            ],
-            "parameterId": "directionQuery",
+            "queries": [face_query(self.direction_edge_id)],
+            "parameterId": "directionOne",
         }
 
     def build(self) -> Dict[str, Any]:
@@ -149,13 +145,9 @@ class LinearPatternBuilder:
         if not self.feature_queries:
             raise ValueError("At least one feature must be added")
 
-        if self.distance_variable:
-            distance_expression = f"#{self.distance_variable}"
-            distance_value_m = 0.0
-        else:
-            parsed = parse_length(self.distance)
-            distance_expression = parsed.expression
-            distance_value_m = parsed.meters
+        parsed = parse_quantity(self.distance, self.distance_variable)
+        distance_expression = parsed.expression
+        distance_value_m = parsed.meters
 
         return {
             "btType": "BTFeatureDefinitionCall-1406",
@@ -167,14 +159,9 @@ class LinearPatternBuilder:
                 "namespace": "",
                 "parameters": [
                     {
-                        "btType": "BTMParameterQueryList-148",
-                        "queries": [
-                            {
-                                "btType": "BTMIndividualQuery-138",
-                                "deterministicIds": self.feature_queries,
-                            }
-                        ],
-                        "parameterId": "entities",
+                        "btType": "BTMParameterFeatureList-1749",
+                        "featureIds": self.feature_queries,
+                        "parameterId": "instanceFunction",
                     },
                     self._build_direction_query(),
                     {
@@ -195,7 +182,7 @@ class LinearPatternBuilder:
                     {
                         "btType": "BTMParameterQuantity-147",
                         "isInteger": True,
-                        "value": self.count,
+                        "value": self.count if isinstance(self.count, int) else 0,
                         "units": "",
                         "expression": str(self.count),
                         "parameterId": "instanceCount",
@@ -224,7 +211,7 @@ class CircularPatternBuilder:
         self.angle = 360.0
         self.angle_variable: Optional[str] = None
         self.feature_queries: List[str] = []
-        self.axis = "Z"
+        self.axis: Optional[str] = None
 
     def set_count(self, count: int) -> "CircularPatternBuilder":
         """Set the number of pattern instances.
@@ -268,7 +255,7 @@ class CircularPatternBuilder:
         """Set the pattern rotation axis.
 
         Args:
-            axis: Rotation axis ("X", "Y", or "Z")
+            axis: Deterministic id of an edge or cylindrical face
 
         Returns:
             Self for chaining
@@ -277,27 +264,14 @@ class CircularPatternBuilder:
         return self
 
     def _build_axis_query(self) -> Dict[str, Any]:
-        """Build the rotation axis query parameter.
-
-        Returns:
-            Axis query parameter dictionary
-        """
-        axis_map = {
-            "X": "RIGHT",
-            "Y": "TOP",
-            "Z": "FRONT",
-        }
-        axis_value = axis_map.get(self.axis, "FRONT")
-
+        """Rotation axis: a line or circular edge, or a cylindrical face."""
+        if not self.axis:
+            raise ValueError("CircularPatternBuilder needs an axis: pass the id of an edge "
+                             "or cylindrical face from list_entities")
         return {
             "btType": "BTMParameterQueryList-148",
-            "queries": [
-                {
-                    "btType": "BTMIndividualQuery-138",
-                    "queryString": f'query = qCreatedBy(makeId("{axis_value}"), EntityType.EDGE);',
-                }
-            ],
-            "parameterId": "axisQuery",
+            "queries": [face_query(self.axis)],
+            "parameterId": "axis",
         }
 
     def build(self) -> Dict[str, Any]:
@@ -326,14 +300,9 @@ class CircularPatternBuilder:
                 "namespace": "",
                 "parameters": [
                     {
-                        "btType": "BTMParameterQueryList-148",
-                        "queries": [
-                            {
-                                "btType": "BTMIndividualQuery-138",
-                                "deterministicIds": self.feature_queries,
-                            }
-                        ],
-                        "parameterId": "entities",
+                        "btType": "BTMParameterFeatureList-1749",
+                        "featureIds": self.feature_queries,
+                        "parameterId": "instanceFunction",
                     },
                     self._build_axis_query(),
                     {

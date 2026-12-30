@@ -1947,7 +1947,7 @@ class TestFeatureTools:
         )
         result = await call_tool("create_circular_pattern", {
             "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "count": 6, "featureIds": ["f1"],
+            "count": 6, "featureIds": ["f1"], "axisEntityId": "JHC",
         })
         import json as _json
         parsed = _json.loads(result[0].text)
@@ -2896,6 +2896,24 @@ class TestPlaneFeatureIdAsFaceId:
     def _fs(*ids):
         return AsyncMock(return_value={"result": {"value": [{"value": i} for i in ids]}})
 
+    @pytest.fixture(autouse=True)
+    def _tree(self):
+        tree = {"features": [{"featureId": "FPLANEplane0_1", "featureType": "cPlane"}]}
+        with patch("onshape_mcp.server.partstudio_manager.get_features", AsyncMock(return_value=tree)):
+            yield
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("tool, args", [
+        ("create_sketch_circle", {"faceId": "FPLANEplane0_1", "center": [0, 0], "radius": 5}),
+        ("create_offset_plane", {"referenceFaceId": "FPLANEplane0_1", "offset": "#a+#b"}),
+    ])
+    async def test_plane_needs_no_featurescript_call(self, tool, args):
+        with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs()) as fs, \
+             patch("onshape_mcp.server.apply_feature_and_check", AsyncMock()) as apply:
+            await call_tool(tool, {**self.DOC, **args})
+        fs.assert_not_awaited()
+        assert 'qCreatedBy(makeId("FPLANEplane0_1"), EntityType.FACE)' in str(apply.await_args)
+
     @pytest.mark.asyncio
     async def test_sketch_uses_the_face_of_the_plane(self):
         with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs("JHC")) as fs, \
@@ -2980,3 +2998,10 @@ async def test_create_sketch_accepts_a_plate_without_entities(mock_apply):
     assert len(mock_apply.call_args.args[4]["feature"]["constraints"]) == 3
     assert out["changes"] == {"summary": "x", "faces_added": "13 faces; pick ids with list_entities"}
     assert "hints" not in out
+
+
+def test_rate_limit_error_has_its_own_hint():
+    from onshape_mcp.server import _exception_json
+
+    hints = json.loads(_exception_json(Exception("x"), status_code=429))["hints"]
+    assert len(hints) == 1 and "do not change the parameters" in hints[0]

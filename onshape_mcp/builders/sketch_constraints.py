@@ -76,6 +76,14 @@ def _external_query(ref: str) -> str:
     ) + "])"
 
 
+def face_query(ref: str) -> Dict[str, Any]:
+    """Query for a deterministic ID, a ready `query = ...;` string or an `ext:` sketch entity."""
+    if _is_external(ref):
+        ref = f"query = {_external_query(ref)};"
+    key, value = ("queryString", ref) if ref.startswith("query") else ("deterministicIds", [ref])
+    return {"btType": "BTMIndividualQuery-138", key: value}
+
+
 def _ref_param(parameter_id: str, entity_ref: str) -> Dict[str, Any]:
     """Build a local-entity reference parameter (BTMParameterString-149).
 

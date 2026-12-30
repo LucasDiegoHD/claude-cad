@@ -3,7 +3,7 @@
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from ._units import parse_length
+from ._units import parse_quantity
 
 
 class ChamferType(Enum):
@@ -79,13 +79,9 @@ class ChamferBuilder:
         if not self.edge_queries:
             raise ValueError("At least one edge must be added")
 
-        if self.distance_variable:
-            distance_expression = f"#{self.distance_variable}"
-            distance_value_m = 0.0
-        else:
-            parsed = parse_length(self.distance)
-            distance_expression = parsed.expression
-            distance_value_m = parsed.meters
+        parsed = parse_quantity(self.distance, self.distance_variable)
+        distance_expression = parsed.expression
+        distance_value_m = parsed.meters
 
         return {
             "btType": "BTFeatureDefinitionCall-1406",

@@ -52,3 +52,25 @@ async def test_post_429_is_not_retried(client):
         await client.post("/api/v9/features", data={})
     assert client._client.post.await_count == 1
     assert client.sleeps == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers, text", [
+    ({"Retry-After": "5400"}, "wait 5400 s (about 90 min)"),
+    ({}, "did not say when"),
+])
+async def test_429_message_shows_the_wait(client, headers, text):
+    client._client.post.return_value = _resp(429, headers)
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        await client.post("/api/v9/features", data={})
+    assert text in str(e.value)
+
+
+@pytest.mark.asyncio
+async def test_featurescript_eval_retries_only_a_short_wait(client):
+    client._client.post.side_effect = [_resp(429, {"Retry-After": "2"}), _resp(200, body={"ok": 1})]
+    assert await client.post("/api/v8/x/featurescript", data={}) == {"ok": 1}
+    client._client.post.side_effect = [_resp(429, {"Retry-After": "600"})]
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.post("/api/v8/x/featurescript", data={})
+    assert client.sleeps == [2.0]

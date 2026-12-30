@@ -70,18 +70,23 @@ def _sized(kind: str, items: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _position(hole: str, axis: str, spec: Any) -> Dict[str, Any]:
-    """`[ref, "#d"]` puts the hole at ref + d on the axis, `[ref, "-#d"]` at ref - d."""
+def _loop_corners(lines: List[str]) -> List[Dict[str, Any]]:
+    """Each line ends where the next one starts."""
+    return [_pair("COINCIDENT", f"{a}.end", f"{b}.start") for a, b in zip(lines, lines[1:] + lines[:1])]
+
+
+def position(point: str, axis: str, spec: Any) -> Dict[str, Any]:
+    """`[ref, "#d"]` puts the point at ref + d on the axis, `[ref, "-#d"]` at ref - d."""
     if not isinstance(spec, (list, tuple)) or len(spec) != 2:
-        raise ValueError(f"hole {hole!r}: `{axis}` must be [pointRef, distance]")
+        raise ValueError(f"{point!r}: `{axis}` must be [pointRef, distance]")
     ref, value = spec[0], str(spec[1]).strip()
-    refs = [ref, f"{hole}.center"]
+    refs = [ref, point]
     if value.startswith("-"):
         value = outside = value[1:].strip()
         while (inner := re.sub(r"\([^()]*\)", "", outside)) != outside:
             outside = inner
         if re.search(r"[+-]", outside):
-            raise ValueError(f"hole {hole!r}: write -(a+b), not -a+b, in `{axis}`")
+            raise ValueError(f"{point!r}: write -(a+b), not -a+b, in `{axis}`")
         refs.reverse()
     kind = "HORIZONTAL_DISTANCE" if axis == "x" else "VERTICAL_DISTANCE"
     return _pair(kind, refs[0], refs[1], value=value, signed=True)
@@ -197,7 +202,7 @@ def expand_plate(plate: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict
         r = _mm(diameter, 5.0) / 2
         holes[h["id"]] = {"at": tuple(_mm(v) for v in h["at"]), "r": r, "diameter": diameter}
         entities.append({"id": h["id"], "type": "circle", "center": list(holes[h["id"]]["at"]), "radius": r})
-        constraints += [_position(h["id"], axis, h.get(axis)) for axis in ("x", "y")]
+        constraints += [position(f"{h['id']}.center", axis, h.get(axis)) for axis in ("x", "y")]
     constraints += _sized("DIAMETER", [(i, h["diameter"]) for i, h in holes.items()])
     if plate.get("outline"):
         if not plate.get("margin"):

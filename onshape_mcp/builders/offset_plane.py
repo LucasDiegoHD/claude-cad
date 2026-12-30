@@ -10,7 +10,8 @@ reference kinds (rel-1.213, 2026-04-17).
 
 from typing import Any, Dict, Optional, Union
 
-from ._units import parse_length
+from ._units import parse_quantity
+from .sketch_constraints import face_query
 
 
 class OffsetPlaneBuilder:
@@ -59,13 +60,9 @@ class OffsetPlaneBuilder:
         if not self.reference_id:
             raise ValueError("reference_id is required")
 
-        if self.offset_variable:
-            offset_expression = f"#{self.offset_variable}"
-            offset_value_m = 0.0
-        else:
-            parsed = parse_length(self.offset)
-            offset_expression = parsed.expression
-            offset_value_m = parsed.meters
+        parsed = parse_quantity(self.offset, self.offset_variable)
+        offset_expression = parsed.expression
+        offset_value_m = parsed.meters
 
         return {
             "btType": "BTFeatureDefinitionCall-1406",
@@ -85,12 +82,7 @@ class OffsetPlaneBuilder:
                     },
                     {
                         "btType": "BTMParameterQueryList-148",
-                        "queries": [
-                            {
-                                "btType": "BTMIndividualQuery-138",
-                                "deterministicIds": [self.reference_id],
-                            }
-                        ],
+                        "queries": [face_query(self.reference_id)],
                         "parameterId": "entities",
                     },
                     {

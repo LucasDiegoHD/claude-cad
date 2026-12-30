@@ -404,6 +404,7 @@ class EntityManager:
         at_z_tol_mm: float = 0.5,
         radius_range_mm: Optional[List[float]] = None,
         length_range_mm: Optional[List[float]] = None,
+        face_frames: bool = True,
     ) -> Dict[str, Any]:
         """Return structured, enriched entity lists for all bodies in the PS.
 
@@ -434,6 +435,7 @@ class EntityManager:
                 (circle/arc). Entities without a radius are dropped.
             length_range_mm: [min_mm, max_mm] inclusive. Edges only; faces
                 have no length field.
+            face_frames: False skips the FeatureScript call for the outward axes.
 
         Returns: {"bodies": [{"body_id", "body_type", "faces": [...], ...}],
                  "summary": "...",
@@ -466,9 +468,9 @@ class EntityManager:
         raw = await self.client.get(path)
         bodies_raw = raw.get("bodies") or []
 
-        face_frames: Dict[str, Dict[str, List[float]]] = (
+        frames: Dict[str, Dict[str, List[float]]] = (
             await self._fetch_face_frames(document_id, workspace_id, element_id)
-            if "faces" in wanted
+            if "faces" in wanted and face_frames
             else {}
         )
 
@@ -496,7 +498,7 @@ class EntityManager:
             }
             if "faces" in wanted:
                 classified = [
-                    _classify_face(f, face_frames)
+                    _classify_face(f, frames)
                     for f in (body.get("faces") or [])
                 ]
                 entry["faces"] = [

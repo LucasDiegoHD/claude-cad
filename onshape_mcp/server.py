@@ -28,6 +28,9 @@ from .api.part_properties import set_part_properties as _set_part_properties
 from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
+from .builders.tube import expand_tube
+from .api.assembly_batch import add_instances as _add_instances
+from .api.delivery_check import check_part_studio as _check_part_studio
 from .api.sketch_inspect import (
     find_sketch as _find_sketch,
     inspect_sketch as _inspect_sketch_feature,
@@ -145,6 +148,8 @@ list_entities, or from create_offset_plane).
 - create_assembly / add_assembly_instance
 - create_fastened_mate / _revolute_mate / _cylindrical_mate / _slider_mate / _mate_connector
 - transform_instance / set_instance_position / align_instance_to_face
+- add_assembly_instances — insert and place several parts in one call
+- check_part_studio — delivery check: names, materials, statuses, hole sizes
 - delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part
 - get_assembly / get_assembly_features / get_assembly_positions
 - check_assembly_interference
@@ -312,7 +317,7 @@ async def list_tools() -> list[Tool]:
                     "sketchFeatureId": {"type": "string", "description": "ID of sketch to extrude"},
                     "depth": {
                         "type": ["number", "string"],
-                        "description": "Extrude depth. Bare numbers are mm (CAD default); use \"15 mm\", \"0.5 in\", \"0.03 m\" etc. for explicit units.",
+                        "description": "Extrude depth. Bare numbers are mm (CAD default); use \"15 mm\", \"0.5 in\", \"0.03 m\" etc. for explicit units, or an expression such as \"#length-#pitch*2\".",
                     },
                     "variableDepth": {
                         "type": "string",
@@ -935,6 +940,58 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="add_assembly_instances",
+            description=(
+                "Insert several parts in an assembly and place each one, in one call. "
+                "A part goes in at its Part Studio position; then it rotates (degrees) "
+                "about the point `rotateAbout` (default: the origin) and moves by "
+                "translateX/Y/Z. Use it for the copies of a part."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Assembly element ID"},
+                    "instances": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "partStudioElementId": {"type": "string"},
+                                "partId": {"type": "string"},
+                                **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},
+                                **{f"rotate{a}": {"type": "number"} for a in "XYZ"},
+                                "rotateAbout": {"type": "array", "items": {"type": ["number", "string"]},
+                                                "minItems": 3, "maxItems": 3},
+                            },
+                            "required": ["partStudioElementId", "partId"],
+                        },
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId", "instances"],
+            },
+        ),
+        Tool(
+            name="check_part_studio",
+            description=(
+                "Delivery check of a Part Studio: features not OK, default or test names, "
+                "suppressed features, number of parts, part names, materials, and hole "
+                "diameters against the FRC table. Run it before you call a part done."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "expectedParts": {"type": "integer", "description": "Number of distinct parts in the plan"},
+                },
+                "required": ["documentId", "workspaceId", "elementId"],
+            },
+        ),
+        Tool(
             name="delete_instance",
             description="Delete one instance from an assembly. The part itself is not touched.",
             inputSchema={
@@ -1347,6 +1404,12 @@ async def list_tools() -> list[Tool]:
                 "`corners` are seeds. New ids: `arc_<hole>`, `edge_<holeA>_<holeB>`, "
                 "`<pocket>_edge<i>`, `<pocket>_arc<i>`. `entities` and `constraints` "
                 "in the same call add anything else, such as a rib axis for `ref`.\n\n"
+                "### Rectangular tubes: use `tube`\n"
+                "  {at:[left,bottom,right,top], wall:'#wall', left, right, bottom, top, id?}\n"
+                "Each side is a pointRef that lies on it, or [pointRef,'#d'] / "
+                "[pointRef,'-#d'] for an offset. `at` is the seed. New ids: "
+                "`tube_outer_left`, `tube_inner_top`, and so on. An extrude of this "
+                "sketch gives the hollow tube.\n\n"
                 "Bare numbers are mm; pass strings like \"10 mm\" / \"0.5 in\" "
                 "for explicit units."
             ),
@@ -1358,6 +1421,7 @@ async def list_tools() -> list[Tool]:
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                     "name": {"type": "string", "description": "Sketch name", "default": "Sketch"},
                     "plate": {"type": "object", "description": "Holes, outline and pockets of a plate. See the tool description."},
+                    "tube": {"type": "object", "description": "Section of a rectangular tube. See the tool description."},
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
@@ -1686,7 +1750,7 @@ async def list_tools() -> list[Tool]:
                     "name": {"type": "string", "description": "Plane name", "default": "Offset Plane"},
                     "offset": {
                         "type": ["number", "string"],
-                        "description": "Signed offset. Bare numbers are mm; use \"2.5 mm\" / \"0.1 in\" for explicit units. Positive follows the reference outward normal; negate or set `flip` to invert.",
+                        "description": "Signed offset. Bare numbers are mm; use \"2.5 mm\" / \"0.1 in\" for explicit units, or an expression such as \"#frame/2-#pitch*2\". Positive follows the reference outward normal; negate or set `flip` to invert.",
                     },
                     "plane": {
                         "type": "string",
@@ -1760,14 +1824,15 @@ async def list_tools() -> list[Tool]:
                         "type": ["number", "string"],
                         "description": "Distance between pattern instances. Bare numbers are mm; use \"10 mm\" / \"0.5 in\" for explicit units.",
                     },
-                    "count": {"type": "integer", "description": "Total number of instances", "default": 2},
+                    "count": {"type": ["integer", "string"], "description": "Total number of instances, or an expression such as \"round(#length/#pitch)\"", "default": 2},
                     "directionEdgeId": {
                         "type": "string",
                         "description": (
                             "Deterministic id of an edge whose direction the pattern "
                             "follows. Get from list_entities(kinds=['edges']) on an "
                             "existing body, or from a sketch line you drew specifically "
-                            "as a reference. Required."
+                            "as a reference. `ext:<sketchFeatureId>/<lineId>` uses a "
+                            "sketch line without looking up an id. Required."
                         ),
                     },
                 },
@@ -1779,7 +1844,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="create_circular_pattern",
-            description="Create a circular pattern of features around an axis",
+            description="Create a circular pattern of features around an edge or a cylindrical face",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1794,14 +1859,12 @@ async def list_tools() -> list[Tool]:
                     },
                     "count": {"type": "integer", "description": "Total number of instances"},
                     "angle": {"type": "number", "description": "Total angle spread in degrees", "default": 360},
-                    "axis": {
+                    "axisEntityId": {
                         "type": "string",
-                        "enum": ["X", "Y", "Z"],
-                        "description": "Pattern axis",
-                        "default": "Z",
+                        "description": "Deterministic id of the axis: a line edge, a circular edge or a cylindrical face (from list_entities), or `ext:<sketchFeatureId>/<lineId>`",
                     },
                 },
-                "required": ["documentId", "workspaceId", "elementId", "featureIds", "count"],
+                "required": ["documentId", "workspaceId", "elementId", "featureIds", "count", "axisEntityId"],
             },
         ),
         Tool(
@@ -2644,6 +2707,10 @@ async def _inspect_solved_sketch(features_doc: dict, arguments: dict) -> dict:
         solved = value if isinstance(value, str) else None
     except Exception as e:  # noqa: BLE001 - the text says that these are seeds
         logger.warning(f"Could not read the solved sketch: {e}")
+        reason = str(e).split(" | response body")[0]
+        summary = _inspect_sketch_feature(features_doc, **where)
+        summary["text"] += f"\n\nThe solved coordinates could not be read: {reason}"
+        return summary
     return _inspect_sketch_feature(features_doc, solved_text=solved, **where)
 
 
@@ -2808,6 +2875,8 @@ async def _sketch_is_on_face(
             queries = p.get("queries") or []
             for q in queries:
                 ids = q.get("deterministicIds") or []
+                if not ids and q.get("queryString"):
+                    return True
                 for ent_id in ids:
                     if ent_id and ent_id not in _STANDARD_PLANE_IDS:
                         return True
@@ -2817,13 +2886,19 @@ async def _sketch_is_on_face(
 
 
 async def _resolve_face_id(arguments: dict, face_id: str) -> str:
-    """Return a deterministic face ID, translating the feature_id of a plane.
+    """Return a face reference for `face_query`, translating the feature_id of a plane.
 
     Onshape answers SKETCH_NO_PLANE when a feature_id is sent as a face ID.
     Feature IDs look like `FcAG0zh2X8AmlN0_0`; face IDs like `JHC`.
     """
     if not re.fullmatch(r"F\w{10,}_\d+", face_id):
         return face_id
+    # A plane has one face, so a query needs no FeatureScript call (they are rate limited).
+    doc = await partstudio_manager.get_features(
+        arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
+    if any(f.get("featureId") == face_id and f.get("featureType") == "cPlane"
+           for f in doc.get("features") or []):
+        return f'query = qCreatedBy(makeId("{face_id}"), EntityType.FACE);'
     response = await featurescript_manager.evaluate(
         arguments["documentId"],
         arguments["workspaceId"],
@@ -2899,6 +2974,10 @@ def _exception_json(
     }
     if tool_name:
         payload["tool"] = tool_name
+    if status_code == 429 and not hints:
+        hints = ["Rate limit, not a bad argument: do not change the parameters. Wait the "
+                 "time in error_message. FeatureScript calls have their own limit, so other "
+                 "tools can still work."]
     hints_list = list(hints) if hints else [
         "Tool call raised before Onshape received it -- the feature tree "
         "is unchanged from before this call. Call describe_part_studio to "
@@ -4191,7 +4270,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             logger.exception("Unexpected error adding instance")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
-    elif name in ("test_variable", "set_part_properties", "delete_instance"):
+    elif name in ("test_variable", "set_part_properties", "delete_instance",
+                  "add_assembly_instances", "check_part_studio"):
         try:
             payload = {"ok": True, "tool": name}
             if name == "test_variable":
@@ -4204,6 +4284,16 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await _set_part_properties(
                     client, arguments,
                     name=arguments.get("name"), material_from=arguments.get("materialFrom"),
+                ))
+            elif name == "add_assembly_instances":
+                payload["instances"] = await _add_instances(
+                    assembly_manager, arguments["documentId"], arguments["workspaceId"],
+                    arguments["elementId"], arguments["instances"],
+                )
+            elif name == "check_part_studio":
+                payload.update(await _check_part_studio(
+                    client, arguments["documentId"], arguments["workspaceId"],
+                    arguments["elementId"], arguments.get("expectedParts"),
                 ))
             else:
                 await assembly_manager.delete_instance(
@@ -4454,12 +4544,13 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
 
             entities = list(arguments.get("entities") or [])
             constraints = list(arguments.get("constraints") or [])
-            if arguments.get("plate"):
-                plate_entities, plate_constraints = expand_plate(arguments["plate"])
-                entities += plate_entities
-                constraints += plate_constraints
+            for key, expand in (("plate", expand_plate), ("tube", expand_tube)):
+                if arguments.get(key):
+                    new_entities, new_constraints = expand(arguments[key])
+                    entities += new_entities
+                    constraints += new_constraints
             if not entities:
-                raise ValueError("pass `entities` and/or `plate`")
+                raise ValueError("pass `entities`, `plate` and/or `tube`")
 
             for i, ent in enumerate(entities):
                 if not isinstance(ent, dict):
@@ -4873,7 +4964,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 count=arguments["count"],
             )
             pattern.set_angle(arguments.get("angle", 360.0))
-            pattern.set_axis(arguments.get("axis", "Z"))
+            pattern.set_axis(arguments["axisEntityId"])
             for fid in arguments["featureIds"]:
                 pattern.add_feature(fid)
             result = await apply_feature_and_check(

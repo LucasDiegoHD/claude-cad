@@ -127,7 +127,8 @@ Meça a chapa real: policarbonato vendido como 1/4" pode ter 6 mm.
 ## 4. Contorno de chapa e gusset
 
 No plugin, use a opção `plate` do `create_sketch`: ela gera furos, arcos,
-tangentes e bolsos com todas as constraints. Só contorno convexo.
+tangentes e bolsos com todas as constraints. Só contorno convexo. Para tubo
+retangular, use a opção `tube`.
 
 Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 [FD learning-course/stage1/1b/exercise3]
@@ -218,8 +219,10 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 
 [FD best-practices/assembly-setup]
 
-- Uma instância por cópia da peça: `add_assembly_instance` uma vez por
-  unidade, todas do mesmo Part Studio.
+- Uma instância por cópia da peça, todas do mesmo Part Studio:
+  `add_assembly_instances` insere e posiciona todas numa chamada.
+- Prefira peça simétrica, que serve dos dois lados só com translação. Peça
+  girada anda para o lado contrário quando uma variável de posição muda.
 - Mínimo de mates. Peças estáticas juntas; uma submontagem por conjunto que
   se move.
 - Parafuso atravessando tubo de 1/16" pede crush block.
@@ -248,7 +251,9 @@ Acrescente ao plano da peça:
 
 ## 11. Checklist da entrega
 
-Confira no modelo, não de memória. Mostre o resultado item a item:
+Confira no modelo, não de memória. Comece por `check_part_studio`, que confere
+sozinho nomes, status, material, número de peças e diâmetros. O resto é com
+você. Mostre o resultado item a item:
 
 - [ ] Corpos no Part Studio = peças distintas + referências declaradas
       (`describe_part_studio`, seção BODIES).

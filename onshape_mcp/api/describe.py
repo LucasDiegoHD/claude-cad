@@ -146,7 +146,7 @@ def _physical_summary_text(
     total_edges = sum(edge_type_counts.values())
 
     # Face area range (mm^2) -- best-effort from FS.
-    face_area_line = "face areas: (FS probe unavailable)"
+    face_area_line = "face areas: not read (pass includeFaces)"
     suspect_faces: List[Dict[str, Any]] = []
     if face_areas:
         areas = [(fid, a) for fid, a in face_areas.items() if isinstance(a, (int, float))]
@@ -347,7 +347,8 @@ class DescribeManager:
             self.partstudio.get_features(document_id, workspace_id, element_id)
         )
         entities_task = asyncio.create_task(
-            self.entities.list_entities(document_id, workspace_id, element_id)
+            self.entities.list_entities(
+                document_id, workspace_id, element_id, face_frames=include_faces)
         )
         bbox_task = asyncio.create_task(
             self.featurescript.get_bounding_box(document_id, workspace_id, element_id)
@@ -361,12 +362,11 @@ class DescribeManager:
                 views=views, width=render_width, height=render_height,
             )
         )
-        # Face-area probe rides alongside the other independent reads; FS eval
-        # is cheap (~50ms) and gives us min/max face area for the physical
-        # summary. Best-effort: failure produces an empty map and the section
-        # reports "(FS probe unavailable)".
+        # FeatureScript calls are rate limited, so the face areas and outward
+        # axes are read only when the caller asks for the faces.
         face_areas_task = asyncio.create_task(
             self._fetch_face_areas(document_id, workspace_id, element_id)
+            if include_faces else asyncio.sleep(0, {})
         )
 
         features_raw, entities_out, bbox_raw, mass_raw, rendered, face_areas = await asyncio.gather(
@@ -423,7 +423,7 @@ class DescribeManager:
         """Run `evArea` over every solid-body face and return face_id -> m^2.
 
         Best-effort: any failure returns an empty dict so the caller falls
-        through to the "(FS probe unavailable)" text. Never raises.
+        through to the "not read" text. Never raises.
         """
         try:
             resp = await self.featurescript.evaluate(did, wid, eid, _FACE_AREAS_FS)

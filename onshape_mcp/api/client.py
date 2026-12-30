@@ -25,6 +25,26 @@ _version_read: ContextVar[Optional[Tuple[str, str, Optional[str], str]]] = Conte
 )
 
 
+def _retry_after(response: Any, default: float = 1.0) -> float:
+    try:
+        return float(response.headers.get("Retry-After", default))
+    except ValueError:  # the header can also carry an HTTP date
+        return default
+
+
+def _rate_limit_text(response: Any) -> str:
+    """What Onshape says about the limit, for the error message of a 429."""
+    wait = response.headers.get("Retry-After")
+    if not wait:
+        text = "Onshape did not say when the limit ends (no Retry-After header)"
+    elif wait.isdigit():
+        text = f"Onshape asks to wait {wait} s (about {max(1, round(int(wait) / 60))} min)"
+    else:
+        text = f"Onshape asks to wait until {wait}"
+    left = response.headers.get("X-Rate-Limit-Remaining")
+    return text + (f"; calls left: {left}" if left else "")
+
+
 class OnshapeClient:
     """Client for interacting with Onshape REST API.
 
@@ -130,8 +150,9 @@ class OnshapeClient:
                 body = response.text
             body_text = self._redact_secrets(self._sanitize_for_logging(body, max_length=2000))
             logger.error(f"{method} {url} failed with status {response.status_code}: {body_text}")
+            limit = f" | {_rate_limit_text(response)}" if response.status_code == 429 else ""
             raise httpx.HTTPStatusError(
-                f"{e} | response body: {body_text}", request=e.request, response=e.response
+                f"{e}{limit} | response body: {body_text}", request=e.request, response=e.response
             ) from e
 
     @contextmanager
@@ -203,11 +224,9 @@ class OnshapeClient:
         logger.debug(f"GET {url} with params: {self._sanitize_for_logging(params)}")
         response = await self._client.get(url, params=params, headers=headers)
         if response.status_code == 429:
-            # Rate limited: GETs are safe to repeat once. POSTs never retry (duplicate features).
-            try:
-                wait = min(float(response.headers.get("Retry-After", 1)), 10.0)
-            except ValueError:
-                wait = 1.0
+            # Rate limited: GETs are safe to repeat once. POSTs do not retry (duplicate
+            # features), except a FeatureScript evaluation, which only reads.
+            wait = min(_retry_after(response), 10.0)
             logger.warning(f"GET {url} returned 429; retrying once in {wait}s")
             await asyncio.sleep(wait)
             response = await self._client.get(url, params=params, headers=headers)
@@ -279,6 +298,12 @@ class OnshapeClient:
         logger.debug(f"POST {url} with params: {self._sanitize_for_logging(params)}")
         logger.debug(f"POST {url} data: {self._sanitize_for_logging(data, max_length=1000)}")
         response = await self._client.post(url, json=data, params=params, headers=headers)
+        if response.status_code == 429 and path.endswith("/featurescript"):
+            wait = _retry_after(response, default=2.0)
+            if wait <= 10:
+                logger.warning(f"POST {url} returned 429; retrying once in {wait}s")
+                await asyncio.sleep(wait)
+                response = await self._client.post(url, json=data, params=params, headers=headers)
         self._check_response(response, "POST", url)
         if not response.content:
             logger.debug(f"POST {url} returned empty body (status {response.status_code})")

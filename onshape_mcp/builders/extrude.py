@@ -3,7 +3,7 @@
 from typing import Any, Dict, Optional, Union
 from enum import Enum
 
-from ._units import parse_length
+from ._units import parse_quantity
 
 
 class ExtrudeType(Enum):
@@ -112,13 +112,9 @@ class ExtrudeBuilder:
         if not self.sketch_feature_id:
             raise ValueError("Sketch feature ID must be set before building extrude")
 
-        if self.depth_variable:
-            depth_expression = f"#{self.depth_variable}"
-            depth_value_m = 0.0  # Onshape re-evaluates when variable resolves
-        else:
-            parsed = parse_length(self.depth)
-            depth_expression = parsed.expression
-            depth_value_m = parsed.meters
+        parsed = parse_quantity(self.depth, self.depth_variable)
+        depth_expression = parsed.expression
+        depth_value_m = parsed.meters
 
         # Keep this payload minimal. Onshape's v9 deserializer rejected the
         # older shape (queryStatement/parameterName/libraryRelationType/empty

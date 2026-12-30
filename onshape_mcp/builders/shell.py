@@ -10,7 +10,7 @@ is the default here. Confirmed live against `cad.onshape.com`
 
 from typing import Any, Dict, List, Optional, Union
 
-from ._units import parse_length
+from ._units import parse_quantity
 
 
 class ShellBuilder:
@@ -74,13 +74,9 @@ class ShellBuilder:
         if not self.face_queries:
             raise ValueError("At least one face must be added to remove")
 
-        if self.thickness_variable:
-            thickness_expression = f"#{self.thickness_variable}"
-            thickness_value_m = 0.0
-        else:
-            parsed = parse_length(self.thickness)
-            thickness_expression = parsed.expression
-            thickness_value_m = parsed.meters
+        parsed = parse_quantity(self.thickness, self.thickness_variable)
+        thickness_expression = parsed.expression
+        thickness_value_m = parsed.meters
 
         return {
             "btType": "BTFeatureDefinitionCall-1406",

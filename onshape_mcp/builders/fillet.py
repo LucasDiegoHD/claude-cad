@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional, Union
 
-from ._units import parse_length
+from ._units import parse_quantity
 
 
 class FilletBuilder:
@@ -68,13 +68,9 @@ class FilletBuilder:
         if not self.edge_queries:
             raise ValueError("At least one edge must be added")
 
-        if self.radius_variable:
-            radius_expression = f"#{self.radius_variable}"
-            radius_value_m = 0.0
-        else:
-            parsed = parse_length(self.radius)
-            radius_expression = parsed.expression
-            radius_value_m = parsed.meters
+        parsed = parse_quantity(self.radius, self.radius_variable)
+        radius_expression = parsed.expression
+        radius_value_m = parsed.meters
 
         return {
             "btType": "BTFeatureDefinitionCall-1406",

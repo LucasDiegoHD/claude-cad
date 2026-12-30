@@ -199,3 +199,13 @@ class TestAngleShorthand:
     def test_radians_shorthand(self):
         assert math.isclose(parse_angle_radians(180), math.pi)
         assert math.isclose(parse_angle_radians("1.5 rad"), 1.5)
+
+
+def test_parse_quantity_keeps_an_expression_with_variables():
+    from onshape_mcp.builders._units import parse_quantity
+
+    assert parse_quantity("#a+#b*2").expression == "#a+#b*2"
+    assert parse_quantity(5, "a").expression == "#a"
+    assert parse_quantity("0.5 in").expression == "0.5 in"
+    with pytest.raises(ValueError):
+        parse_quantity("a+b")

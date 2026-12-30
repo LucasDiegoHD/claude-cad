@@ -89,3 +89,13 @@ class TestFeatureScriptManager:
         body = call_args[1]["data"]
         assert "script" in body
         assert len(body["script"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_bounding_box_falls_back_to_get_when_rate_limited(onshape_client):
+    import httpx
+
+    response = httpx.Response(429, request=httpx.Request("POST", "https://x"))
+    onshape_client.post = AsyncMock(side_effect=httpx.HTTPStatusError("429", request=response.request, response=response))
+    onshape_client.get = AsyncMock(return_value={"lowX": 0})
+    assert await FeatureScriptManager(onshape_client).get_bounding_box("d", "w", "e") == {"lowX": 0}

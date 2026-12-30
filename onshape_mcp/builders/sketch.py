@@ -4,6 +4,7 @@ import math
 from typing import Any, Dict, List, Tuple, Optional, Union
 from enum import Enum
 
+from .sketch_constraints import face_query
 from ._units import parse_angle, parse_length
 
 
@@ -1198,12 +1199,7 @@ class SketchBuilder:
                 "parameters": [
                     {
                         "btType": "BTMParameterQueryList-148",
-                        "queries": [
-                            {
-                                "btType": "BTMIndividualQuery-138",
-                                "deterministicIds": [final_plane_id],
-                            }
-                        ],
+                        "queries": [face_query(final_plane_id)],
                         "parameterId": "sketchPlane",
                     }
                 ],

@@ -18,7 +18,7 @@ Validados na API real (PROGRESS.md, A3): fillet, chamfer e offset_plane, com
 status OK e variação de volume batendo com a conta à mão. extrude e sketch já
 estavam validados.
 
-Ainda não testados: revolve, thicken, linear/circular pattern, boolean e
+Ainda não testados: revolve, thicken, circular pattern, boolean e
 shell. thicken, pattern e revolve não mandam mais `queryStatement: null`,
 `deterministicIds: []` nem `queryString: ""`, o mesmo formato que deu 400 no
 extrude (teste `tests/builders/test_v9_payload_fields.py`).
@@ -61,8 +61,37 @@ correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.
 
+### 14. Mate em face cilíndrica falha
+
+`create_fastened_mate` com a face de um furo dá ERROR no segundo mate
+connector. `MateConnectorBuilder` manda sempre `inferenceType: CENTROID`, e a
+suspeita é que cilindro precise de outro tipo. As ferramentas de mate também
+não giram o conector, e sobram conectores soltos quando o mate falha.
+
+### 15. `test_variable` para quando o FeatureScript está no limite
+
+A medição usa FeatureScript. Ela para antes de trocar a variável, então o
+modelo fica intacto. Dá para medir por `bodydetails` e `massproperties`.
+
+### 16. Instância girada não acompanha variável de posição
+
+`add_assembly_instances` com giro de 180 graus deixa a peça certa no valor
+atual. Quando a variável move a peça no Part Studio, a instância girada anda
+para o lado contrário. Visto na torre esquerda com `dist_torre` de 7 para
+13 in. Nesse conjunto, furar as duas paredes da torre dispensou o giro. Quando
+o giro for necessário, precisa de mate (item 14).
+
 ## Corrigido neste fork
 
+- `create_linear_pattern` e `create_circular_pattern` mandavam parâmetros que
+  o Onshape não tem (`entities`, `directionQuery`, `axisQuery`). Agora usam
+  `instanceFunction`, `directionOne` e `axis`, os nomes da biblioteca padrão.
+  O linear foi conferido na API real (grade de 47 furos, direção por `ext:`).
+  O circular pede `axisEntityId` e falta conferir.
+- Limite de requisições (429): o erro mostra o prazo que o Onshape pede. Um
+  sketch em plano deslocado não gasta mais chamada de FeatureScript, e
+  `describe_part_studio` gasta uma em vez de três. Conferido na API real: o
+  Onshape pediu 33372 s (cerca de 9 h) e as outras ferramentas continuaram.
 - `inspect_sketch` e `render_sketch` mostravam as coordenadas de criação (item
   13). Agora leem a geometria resolvida por FeatureScript e dizem quando só
   têm as sementes. Conferido na API real.

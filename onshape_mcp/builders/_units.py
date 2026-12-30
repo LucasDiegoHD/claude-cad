@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Union
+from typing import Optional, Union
 
 
 # Canonical unit string -> meters per unit. Canonical is what we emit back in
@@ -158,6 +158,18 @@ def parse_length_meters(value: Union[int, float, str]) -> float:
 def parse_length_expression(value: Union[int, float, str]) -> str:
     """Shorthand for `parse_length(value).expression` — for parameter fields."""
     return parse_length(value).expression
+
+
+def parse_quantity(value: Union[int, float, str], variable_name: Optional[str] = None) -> Length:
+    """Length of a feature parameter: a number, or an expression with `#variables`.
+
+    Onshape evaluates the expression, so `meters` is 0 when there is a variable.
+    """
+    if variable_name:
+        return Length(expression=f"#{variable_name}", meters=0.0)
+    if isinstance(value, str) and "#" in value:
+        return Length(expression=value.strip(), meters=0.0)
+    return parse_length(value)
 
 
 # --- Angles ---------------------------------------------------------------
