@@ -13,6 +13,7 @@ in the parent project (`/Users/shef/projects/onshape-mcp/`).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Dict, List, Literal, Optional
 
@@ -44,6 +45,14 @@ class FeatureApplyResult(BaseModel):
     error_message: Optional[str] = None
     changes: Optional[Dict[str, Any]] = None
     raw: Dict[str, Any] = Field(default_factory=dict)
+
+
+async def _snapshot(client: OnshapeClient, did: str, wid: str, eid: str):
+    """bodydetails + massproperties in parallel: one round trip instead of two."""
+    base = f"/api/v9/partstudios/d/{did}/w/{wid}/e/{eid}"
+    return await asyncio.gather(
+        client.get(f"{base}/bodydetails"), client.get(f"{base}/massproperties")
+    )
 
 
 async def apply_feature_and_check(
@@ -100,13 +109,8 @@ async def apply_feature_and_check(
     mass_before: Optional[Dict[str, Any]] = None
     if track_changes:
         try:
-            bd = await client.get(
-                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/bodydetails"
-            )
+            bd, mass_before = await _snapshot(client, document_id, workspace_id, element_id)
             bodies_before = bd.get("bodies") or []
-            mass_before = await client.get(
-                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/massproperties"
-            )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"track_changes: before-snapshot failed ({e}); skipping diff")
             bodies_before = None
@@ -159,13 +163,8 @@ async def apply_feature_and_check(
     changes: Optional[Dict[str, Any]] = None
     if track_changes and bodies_before is not None and ok:
         try:
-            bd_after = await client.get(
-                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/bodydetails"
-            )
+            bd_after, mass_after = await _snapshot(client, document_id, workspace_id, element_id)
             bodies_after = bd_after.get("bodies") or []
-            mass_after = await client.get(
-                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/massproperties"
-            )
             from .geometry_diff import compute_diff
             changes = compute_diff(
                 bodies_before, bodies_after,
