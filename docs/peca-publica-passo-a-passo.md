@@ -24,6 +24,18 @@ Os botões do Onshape aparecem em inglês, em **negrito**. Se algum nome estiver
 8. Copie da linha `001| PECA` até a linha `FIM`. Se o texto aparecer repetido, copie só a última vez.
 9. Cole no chat e diga o que quer mudar.
 
+### Se o documento só tiver Assembly
+
+Features personalizadas só funcionam em Part Studio. Leve uma cópia da peça para um:
+
+1. Abra a aba do Assembly e escolha **Create Part Studio in context**. Como origem, use a origem do Assembly.
+2. No Part Studio novo, abra **Transform**, escolha **Copy in place** e clique na peça. Confirme no ✓.
+3. Use **Descrever peca** nessa cópia, a partir do passo 5 acima. O Feature Studio precisa estar no mesmo documento.
+
+### Se algo não aparecer
+
+O texto não aparece na peça nem na janela da feature, só no painel `{✓}` do Part Studio. Se o painel estiver vazio, deixe-o aberto, clique duas vezes na feature e confirme no ✓ de novo.
+
 A feature não altera a peça. Se quiser, apague-a da lista depois de copiar o texto.
 
 Se **Descrever peca** não aparecer, confira três coisas:
