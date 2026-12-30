@@ -311,6 +311,7 @@ def serialize(
     value: Optional[Any] = None,
     direction: Optional[str] = None,
     constraint_id: Optional[str] = None,
+    wire_entities: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Turn a user-level constraint spec into BTMSketchConstraint-2 JSON.
 
@@ -329,6 +330,9 @@ def serialize(
             Stamped onto the wire dict's `entityId` field so edit_sketch can
             find + remove this constraint by that id later. Leave None for
             one-shot create_sketch constraints that won't be edited.
+        wire_entities: Optional BTMSketch-151 entities of the same sketch.
+            Used to order point-to-point HORIZONTAL/VERTICAL DISTANCE refs
+            so the signed wire dimension matches the seeds.
     """
     ctype = constraint_type.upper().replace("-", "_").replace(" ", "_")
     if entity is not None:
@@ -370,6 +374,8 @@ def serialize(
             raise ValueError(f"{ctype} requires a dimension value")
         fn = _DIMENSIONED[ctype]
         if ctype == "DISTANCE" and direction:
+            if wire_entities and direction.upper() in ("HORIZONTAL", "VERTICAL"):
+                refs = _order_by_seed(refs, direction.upper(), wire_entities)
             out = _distance(refs, value, direction=direction)
         else:
             out = fn(refs, value)
@@ -384,6 +390,40 @@ def serialize(
     if constraint_id:
         out["entityId"] = constraint_id
     return out
+
+
+def _seed_point(ref: str, wire_entities: List[Dict[str, Any]]) -> Optional[tuple]:
+    """Seed (x, y) in meters of a point ref, or None if `ref` is not a point."""
+    base, _, sub = ref.partition(".")
+    ent = next((e for e in wire_entities if e.get("entityId") == base), None)
+    if ent is None:
+        return None
+    if ent.get("btType") == "BTMSketchPoint-158" and not sub:
+        return (ent.get("x", 0.0), ent.get("y", 0.0))
+    g = ent.get("geometry") or {}
+    if sub == "center" and "xCenter" in g:
+        return (g["xCenter"], g["yCenter"])
+    if sub in ("start", "end") and g.get("btType") == "BTCurveGeometryLine-117":
+        t = ent.get("startParam" if sub == "start" else "endParam", 0.0)
+        return (g["pntX"] + g["dirX"] * t, g["pntY"] + g["dirY"] * t)
+    return None  # shortcut: arc start/end seeds not computed, add if a sketch needs it
+
+
+def _order_by_seed(refs: List[str], direction: str,
+                   wire_entities: List[Dict[str, Any]]) -> List[str]:
+    """Swap point refs so `second - first` is positive on the axis.
+
+    Onshape signs point-to-point HORIZONTAL/VERTICAL dimensions (live probe,
+    PROGRESS.md A1/A1b): with the wrong order the solver flips the geometry
+    to the other side instead of keeping the seeds.
+    """
+    if len(refs) != 2:
+        return refs
+    a, b = (_seed_point(r, wire_entities) for r in refs)
+    if a is None or b is None:
+        return refs
+    axis = 0 if direction == "HORIZONTAL" else 1
+    return [refs[1], refs[0]] if b[axis] - a[axis] < 0 else refs
 
 
 def validate_entity_refs(

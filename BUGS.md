@@ -5,28 +5,6 @@ Cada item diz como foi descoberto e o que falta para fechá-lo.
 
 ## Em aberto
 
-### 1. Sinal das cotas ponto-ponto em sketches (não confirmado)
-
-Em `create_sketch` (constraint-first), uma `DISTANCE` com
-`direction: HORIZONTAL` entre **dois pontos** (por exemplo `origin` e
-`d5.center`) parece manter sinal: os centros pedidos em x negativo acabaram
-do lado positivo. As mesmas cotas entre **ponto e linha** funcionaram dos dois
-lados.
-
-- Como apareceu: sketch "Entalhes" do bumper recriado. Os 4 dogbones da
-  ponta esquerda não foram cortados; os da direita, sim. Volume do corte
-  confirmou 4 dogbones em vez de 8.
-- O que não foi confirmado: `inspect_sketch` mostra as sementes enviadas, não
-  a geometria resolvida, então não provou onde o solver pôs os círculos.
-  Também não se sabe se `VERTICAL` tem o mesmo efeito.
-- Contorno usado: posicionar pontos com cota ponto-linha (centro até uma
-  aresta próxima), nunca ponto-ponto a partir da origem quando o ponto fica
-  do lado negativo.
-- Para fechar: um sketch de teste com um ponto em x negativo cotado a partir
-  da origem, ler a geometria resolvida (render_sketch ou corpo extrudado) e,
-  se o sinal for real, enviar o parâmetro de sentido certo no builder ou
-  rejeitar a combinação com uma mensagem clara.
-
 ### 2. Avaliação de FeatureScript falha na leitura por versão
 
 Com `versionId` + `linkDocumentId`, `describe_part_studio` devolve
@@ -96,6 +74,14 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- Sinal das cotas ponto-ponto (antigo item 1): confirmado na API real
+  (PROGRESS.md, A1/A1b). `DISTANCE HORIZONTAL/VERTICAL` entre dois pontos
+  vale `segundo − primeiro = +valor`. O serializer agora troca a ordem das
+  referências quando as sementes dão diferença negativa, em `create_sketch`
+  e `edit_sketch`. Sementes de início e fim de arco não são lidas (a ordem
+  fica como veio). Achado junto: o ponto `origin` do sketch é livre, e a
+  skill onshape dizia que era fixo.
 
 - Corpo das respostas de erro: registrado em log e anexado à mensagem de
   todas as ferramentas, com chaves e cabeçalho de autenticação removidos.

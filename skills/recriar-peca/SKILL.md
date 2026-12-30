@@ -127,13 +127,13 @@ tem ferramenta para editar a descrição.
 
 ## Pendências conhecidas (ver BUGS.md)
 
-- Cotas ponto-ponto: uma `DISTANCE` HORIZONTAL entre dois pontos (por
-  exemplo `origin` e o centro de um círculo) parece manter sinal e jogar
-  pontos de x negativo para o lado positivo. Não confirmado. Posicione
-  pontos sempre com cota ponto-linha (centro até uma aresta), inclusive com
-  linhas de construção quando o sketch não tem contorno. Depois de cada
-  extrude, confira se a contagem de cilindros e o volume batem dos dois
-  lados.
+- Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal no Onshape (confirmado
+  na API real): o solver impõe `segundo − primeiro = +valor`. O builder
+  agora ordena as duas referências pelas sementes, então ponha a semente do
+  lado certo. O ponto `origin` do sketch é um ponto livre, não a origem do
+  plano: o solver pode movê-lo. Prefira ancorar furos com cota ponto-linha
+  num contorno já posicionado. Depois de cada extrude, confira a contagem
+  de cilindros e o volume dos dois lados.
 - Leitura por versão: a avaliação de FeatureScript falha, então o describe
   da origem não traz caixa envolvente nem áreas de face. Calcule a caixa a
   partir das faces planas e declare a precisão (0,1 mm) na comparação.

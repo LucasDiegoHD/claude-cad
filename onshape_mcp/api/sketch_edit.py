@@ -355,6 +355,7 @@ async def edit_sketch(
                 value=spec.get("value"),
                 direction=spec.get("direction"),
                 constraint_id=spec.get("id"),
+                wire_entities=existing_entities + serialized_add_entities,
             )
         )
 

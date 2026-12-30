@@ -146,9 +146,16 @@ to it:
 }
 ```
 
-The sketch-local origin point acts as a fixed anchor. Without it,
-dimensions parametrize fine but positions drift when variables
-change — hub.center can slide ~1 mm when you retarget dimensions.
+**Caveat (live probe 2026-12-30):** this `origin` point is a FREE sketch
+point, not the plane origin. The solver may move it to satisfy other
+constraints (it moved 60 mm in the probe). Treat it as a shared reference,
+not as a fixed anchor. To pin geometry to real positions, dimension it from
+edges of an already-placed contour (point-to-line), or check the solved
+geometry with `get_bounding_box` after the extrude.
+
+**Point-to-point HORIZONTAL/VERTICAL distances are signed** on the wire
+(Onshape solves `second - first = +value` along the axis). The builder now
+orders the two refs from the seeds, so seed the points on the side you want.
 
 ### Gotchas
 

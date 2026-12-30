@@ -246,3 +246,50 @@ def test_parameters_omit_fields_onshape_v9_rejects(ctype, kwargs):
     for p in r["parameters"]:
         assert "libraryRelationType" not in p, p
         assert "parameterName" not in p, p
+
+
+# --- R1: point-to-point HORIZONTAL/VERTICAL distances are signed on the wire.
+# Live probe (PROGRESS.md, A1/A1b): Onshape solves `second - first = +value`
+# along the axis, so refs are ordered from the seeds to keep that positive.
+
+from onshape_mcp.builders.sketch import serialize_entity_spec  # noqa: E402
+
+_WIRE = [
+    serialize_entity_spec({"id": "origin", "type": "point", "at": [0, 0]}),
+    serialize_entity_spec({"id": "c", "type": "circle", "center": [-30, 0], "radius": 5}),
+    serialize_entity_spec({"id": "v", "type": "circle", "center": [0, -20], "radius": 5}),
+    serialize_entity_spec({"id": "l", "type": "line", "start": [-40, 5], "end": [-40, 50]}),
+]
+
+
+def test_horizontal_point_distance_swaps_refs_when_seed_is_negative():
+    r = serialize("DISTANCE", entities=["origin", "c.center"], value="30 mm",
+                  direction="HORIZONTAL", wire_entities=_WIRE)
+    assert _refs(r) == ["c.center", "origin"]
+
+
+def test_vertical_point_distance_swaps_refs_when_seed_is_negative():
+    r = serialize("VERTICAL_DISTANCE", entities=["origin", "v.center"], value="20 mm",
+                  wire_entities=_WIRE)
+    assert _refs(r) == ["v.center", "origin"]
+
+
+def test_point_distance_keeps_order_when_seed_is_positive():
+    r = serialize("DISTANCE", entities=["c.center", "origin"], value="30 mm",
+                  direction="HORIZONTAL", wire_entities=_WIRE)
+    assert _refs(r) == ["c.center", "origin"]
+
+
+def test_line_endpoint_seed_is_used():
+    r = serialize("DISTANCE", entities=["origin", "l.start"], value="40 mm",
+                  direction="HORIZONTAL", wire_entities=_WIRE)
+    assert _refs(r) == ["l.start", "origin"]
+
+
+def test_point_to_line_and_minimum_are_untouched():
+    r = serialize("DISTANCE", entities=["origin", "l"], value="40 mm",
+                  direction="HORIZONTAL", wire_entities=_WIRE)
+    assert _refs(r) == ["origin", "l"]
+    r = serialize("DISTANCE", entities=["origin", "c.center"], value="30 mm",
+                  wire_entities=_WIRE)
+    assert _refs(r) == ["origin", "c.center"]
