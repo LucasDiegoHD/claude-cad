@@ -46,7 +46,7 @@ Gaste o mínimo de chamadas. Ordem sugerida:
    Part Studio que contém a peça. Se o link tem /e/, comece por esse elemento.
 2. get_parts no Part Studio: confirme que a peça pedida existe e anote o
    partId. Liste as outras peças e marque as COTS.
-3. describe_part_studio no Part Studio: árvore de features com status, faces
+3. describe_part_studio com `includeFaces: true` no Part Studio: árvore de features com status, faces
    (planos, cilindros com raio), caixa envolvente, volume e imagens.
 4. get_features só se precisar dos parâmetros das features (profundidades,
    expressões, variáveis da origem).

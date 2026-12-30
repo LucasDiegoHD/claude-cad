@@ -8,6 +8,7 @@ here are exactly the strings that tool's `localFirst`/`localSecond` accept.
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -135,6 +136,7 @@ def _summarize_entity(entity: Dict[str, Any]) -> Dict[str, Any]:
         else:
             out.update({
                 "kind": "arc",
+                "clockwise": bool(geom.get("clockwise")),
                 "center_mm": (center[0] * 1000, center[1] * 1000),
                 "radius_mm": r * 1000,
                 "start_mm": (start[0] * 1000, start[1] * 1000),
@@ -146,7 +148,7 @@ def _summarize_entity(entity: Dict[str, Any]) -> Dict[str, Any]:
                 f"r={_mm(r)} mm  sweep={math.degrees(sweep):.1f} deg"
                 + ("  construction" if is_construction else "")
             )
-    elif btt == "BTMSketchPoint-279":
+    elif btt.startswith("BTMSketchPoint-"):
         out.update({
             "kind": "point",
             "point_mm": (
@@ -269,11 +271,85 @@ def find_sketch(
     )
 
 
+def solved_geometry_script(feature: Dict[str, Any]) -> str:
+    """FeatureScript that reads the solved sketch, one text row per entity.
+
+    /features keeps the coordinates sent at creation, so a sketch driven by
+    constraints has to be measured in the model. Rows, in mm on the sketch
+    plane: `id;x,y` points in the order start, end, and `id;cx,cy;r` appended
+    for circles and arcs.
+    """
+    items = ", ".join(
+        f'[{json.dumps(e["id"])}, "{e["kind"]}"]'
+        for e in (_summarize_entity(e) for e in feature.get("entities") or [])
+        if e["id"] and e["kind"] != "other"
+    )
+    return """function(context is Context, queries) {
+    const sid = makeId(%s);
+    const pl = evOwnerSketchPlane(context, { "entity" : qNthElement(qCreatedBy(sid), 0) });
+    var out = "";
+    for (var item in [%s]) {
+        try silent {
+            var row = item[0];
+            const subs = item[1] == "point" ? [""] : (item[1] == "circle" ? [] : [".start", ".end"]);
+            for (var sub in subs) {
+                const p = worldToPlane(pl, evVertexPoint(context, { "vertex" : sketchEntityQuery(sid, EntityType.VERTEX, item[0] ~ sub) })) / millimeter;
+                row = row ~ ";" ~ p[0] ~ "," ~ p[1];
+            }
+            if (item[1] == "circle" || item[1] == "arc") {
+                const c = evCurveDefinition(context, { "edge" : sketchEntityQuery(sid, EntityType.EDGE, item[0]) });
+                const o = worldToPlane(pl, c.coordSystem.origin) / millimeter;
+                row = row ~ ";" ~ o[0] ~ "," ~ o[1] ~ ";" ~ (c.radius / millimeter);
+            }
+            out = out ~ row ~ "\\n";
+        }
+    }
+    return out;
+}""" % (json.dumps(feature.get("featureId") or ""), items)
+
+
+def _with_solved_geometry(
+    feature: Dict[str, Any], solved_text: str,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Entities with the coordinates from `solved_geometry_script`, and how many matched."""
+    rows = {}
+    for line in solved_text.splitlines():
+        eid, *cells = line.split(";")
+        rows[eid] = [[float(n) / 1000 for n in c.split(",")] for c in cells]
+    out, matched = [], 0
+    for e in feature.get("entities") or []:
+        row = rows.get(e.get("entityId") or "")
+        if not row:
+            out.append(e)
+            continue
+        matched += 1
+        g = dict(e.get("geometry") or {})
+        e = {**e, "geometry": g}
+        if len(row) == 1:
+            e["x"], e["y"] = row[0]
+        elif len(row) == 2 and len(row[1]) == 2:
+            (x, y), (x2, y2) = row
+            length = math.hypot(x2 - x, y2 - y) or 1e-12
+            g.update(pntX=x, pntY=y, dirX=(x2 - x) / length, dirY=(y2 - y) / length)
+            e["startParam"], e["endParam"] = 0.0, length
+        else:
+            (cx, cy), (r,) = row[-2:]
+            g.update(xCenter=cx, yCenter=cy, radius=r)
+            if len(row) == 4:
+                sign = -1.0 if g.get("clockwise") else 1.0
+                a, b = (sign * math.atan2(y - cy, x - cx) for x, y in row[:2])
+                g.update(xDir=1.0, yDir=0.0)
+                e["startParam"], e["endParam"] = a, b if b > a else b + 2 * math.pi
+        out.append(e)
+    return out, matched
+
+
 def inspect_sketch(
     features_doc: Dict[str, Any],
     *,
     sketch_feature_id: Optional[str] = None,
     sketch_name: Optional[str] = None,
+    solved_text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Produce a compact structured + text summary of one sketch.
 
@@ -303,13 +379,19 @@ def inspect_sketch(
             if isinstance(val, list):
                 plane_ids = val
 
-    entities = [_summarize_entity(e) for e in feature.get("entities") or []]
+    raw_entities = feature.get("entities") or []
+    source = "creation seeds, NOT the solved model"
+    if solved_text:
+        raw_entities, matched = _with_solved_geometry(feature, solved_text)
+        source = f"solved model ({matched} of {len(raw_entities)}; the others show seeds)"
+    entities = [_summarize_entity(e) for e in raw_entities]
     constraints = [_summarize_constraint(c) for c in feature.get("constraints") or []]
 
     # Group entities by kind for a tidier display.
     header = (
         f'SKETCH "{name}"  id={fid}  status={status}\n'
         f"  plane deterministicIds: {plane_ids or '(none)'}\n"
+        f"  coordinates: {source}\n"
     )
     if entities:
         entity_lines = ["ENTITIES ({}):".format(len(entities))]
@@ -320,8 +402,8 @@ def inspect_sketch(
 
     if constraints:
         con_lines = ["CONSTRAINTS ({}):".format(len(constraints))]
-        for c in constraints:
-            con_lines.append(f"  {c['summary']}  (entityId={c['id']})")
+        for i, c in enumerate(constraints):
+            con_lines.append(f"  #{i}  {c['summary']}" + (f"  (id={c['id']})" if c["id"] else ""))
     else:
         con_lines = ["CONSTRAINTS: none"]
 

@@ -61,15 +61,14 @@ correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.
 
-### 13. inspect_sketch mostra sementes, não a geometria resolvida
-
-`inspect_sketch` lê as entidades de `/features`, que guardam as coordenadas
-enviadas na criação. Num sketch resolvido por constraints elas diferem do
-modelo: visto na API real, torre em 280,00 mm no `inspect_sketch` e 280,20 mm
-no modelo. `render_sketch` lê a mesma fonte. Para medir, use
-`eval_featurescript` com `sketchEntityQuery`.
-
 ## Corrigido neste fork
+
+- `inspect_sketch` e `render_sketch` mostravam as coordenadas de criação (item
+  13). Agora leem a geometria resolvida por FeatureScript e dizem quando só
+  têm as sementes. Conferido na API real.
+- `set_variables`: se a leitura das variáveis falhasse, gravava só a nova e
+  apagava as outras. Agora para com erro. Também mantém a descrição que já
+  existia quando a chamada não traz uma.
 
 - Ligação entre sketches: `create_sketch` e `edit_sketch` aceitam
   `ext:origin` e `ext:<featureId>/<entidade>`. Testado na API real: com o

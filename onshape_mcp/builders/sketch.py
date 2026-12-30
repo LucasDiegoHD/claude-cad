@@ -1161,7 +1161,8 @@ class SketchBuilder:
                 direction=spec.get("direction"),
                 side=spec.get("side"),
                 constraint_id=spec.get("id"),
-                wire_entities=self.entities,
+                # `signed`: the refs are already in order, do not reorder them by seed.
+                wire_entities=None if spec.get("signed") else self.entities,
             )
         )
         return self

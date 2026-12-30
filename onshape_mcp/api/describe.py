@@ -66,7 +66,7 @@ def _feature_tree_text(features_raw: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _body_topology_text(entities_out: Dict[str, Any]) -> str:
+def _body_topology_text(entities_out: Dict[str, Any], include_faces: bool = False) -> str:
     bodies = entities_out.get("bodies") or []
     if not bodies:
         return "BODIES: none"
@@ -82,14 +82,11 @@ def _body_topology_text(entities_out: Dict[str, Any]) -> str:
             f"  body[{b['body_index']}] id={b['body_id']} type={b['body_type']} "
             f"faces={len(faces)} ({face_breakdown}) edges={len(edges)}"
         )
-        # Summarize interesting faces: every non-planar + every planar face
-        # that's >10% of total planar area (the "big" ones Claude will want
-        # to pick for sketches).
-        for f in faces:
-            if f.get("type") == "PLANE":
+        if include_faces:
+            for f in faces:
                 lines.append(f"    FACE {f['id']}: {f['description']}")
-            else:
-                lines.append(f"    FACE {f['id']}: {f['description']}")
+    if not include_faces:
+        lines.append("  (face ids: pass includeFaces, or filter with list_entities)")
     return "\n".join(lines)
 
 
@@ -336,6 +333,7 @@ class DescribeManager:
         views: Optional[List[str]] = None,
         render_width: int = 1200,
         render_height: int = 800,
+        include_faces: bool = False,
     ) -> PartStudioSnapshot:
         """Snapshot the current design state.
 
@@ -393,7 +391,7 @@ class DescribeManager:
 
         sections = [
             _feature_tree_text(features_raw),
-            _body_topology_text(entities_out),
+            _body_topology_text(entities_out, include_faces),
             _physical_summary_text(entities_out, bbox, mass_raw, face_areas),
             _bbox_text(bbox),
             _mass_props_text(mass_raw),

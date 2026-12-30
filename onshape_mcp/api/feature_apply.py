@@ -512,7 +512,7 @@ def _unwrap_fsvalue(v: Any) -> Any:
             if not isinstance(ent, dict):
                 continue
             k = _unwrap_fsvalue(ent.get("key"))
-            out[k] = _unwrap_fsvalue(ent.get("value"))
+            out[str(k) if isinstance(k, (list, dict)) else k] = _unwrap_fsvalue(ent.get("value"))
         return out
     if "ValueArray" in btt:
         return [_unwrap_fsvalue(x) for x in (v.get("value") or [])]

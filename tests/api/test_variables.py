@@ -1,7 +1,7 @@
 """Unit tests for Variable manager."""
 
 import pytest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 from onshape_mcp.api.variables import VariableManager, Variable
 
@@ -227,3 +227,31 @@ class TestVariableManager:
             )
 
         assert "Network error" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_set_variables_does_not_write_when_the_read_fails():
+    """Posting only the new variable would erase all the others."""
+    client = MagicMock(get=AsyncMock(side_effect=Exception("timeout")), post=AsyncMock())
+    with pytest.raises(Exception, match="timeout"):
+        await VariableManager(client).set_variable("d", "w", "vs", "a", "1 mm")
+    client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_set_variable_keeps_order_type_and_description():
+    client = AsyncMock()
+    rows = [{"name": "base", "type": "LENGTH", "expression": "1 in"},
+            {"name": "a", "type": "ANGLE", "expression": "3 deg", "description": "why"}]
+    client.get.return_value = [{"variables": rows}]
+    await VariableManager(client).set_variable("d", "w", "e", "a", "5 deg")
+    assert client.post.call_args.kwargs["data"] == [rows[0], {**rows[1], "expression": "5 deg"}]
+    await VariableManager(client).set_variable("d", "w", "e", "new", "2 in")
+    assert client.post.call_args.kwargs["data"][-1] == {"name": "new", "type": "LENGTH", "expression": "2 in"}
+
+
+def test_unwrap_accepts_a_map_with_an_array_key():
+    from onshape_mcp.api.feature_apply import _unwrap_fsvalue
+
+    key = {"btType": "BTFSValueArray", "value": [{"btType": "BTFSValueNumber", "value": 1}]}
+    assert _unwrap_fsvalue({"btType": "BTFSValueMap", "value": [{"key": key, "value": 2}]}) == {"[1]": 2}

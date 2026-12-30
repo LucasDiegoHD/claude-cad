@@ -131,6 +131,14 @@ Aliases: `HORIZONTAL_DISTANCE` → `DISTANCE(direction=HORIZONTAL)`,
 `DISTANCE(direction=MINIMUM)` (for line length or slot end-to-end).
 `POINT_ON` is rejected — use `COINCIDENT` with a point sub-ref.
 
+### Changing a dimension of an existing sketch
+
+Do not remove and re-add the entity: the geometry gets a new identity and
+Assembly instances of the part can end up empty. Run `inspect_sketch`, take
+the constraint position (`#12`), and send `removeIds: ["#12"]` with the new
+constraint in `addConstraints`, in one `edit_sketch` call. Then prove the part
+with `test_variable`.
+
 ### Linking to the origin and to other sketches
 
 One ref of a pair constraint may point outside the sketch:
@@ -214,12 +222,12 @@ edit_sketch({
 
 Removing an entity cascades: any constraint referencing it (directly
 or via sub-point) gets auto-dropped and reported in
-`cascaded_removals: [{constraint_id, referenced}]`. Read that field
+`cascaded_removals: {entity: constraints dropped}`. Read that field
 — otherwise a silent 48→12 constraint scrub bites three turns later.
 
 ## The entity-first protocol
 
-**Never** sketch on a face, fillet an edge, chamfer an edge, or mate to a face without calling `list_entities` or `describe_part_studio` first and picking the entity by reading its description.
+**Never** sketch on a face, fillet an edge, chamfer an edge, or mate to a face without calling `list_entities` (or `describe_part_studio` with `includeFaces: true`) first and picking the entity by reading its description.
 
 Good picks:
 - "the top face of the plate" → filter `type == "PLANE" and normal_axis == "+Z"`, then `max(by origin[2])`.

@@ -290,3 +290,12 @@ def test_merge_remove_ids_clean_up_refs_to_already_missing_entities():
 
     assert mc == [WIRE_HORIZONTAL_STANDALONE]
     assert [c.referenced for c in cascaded] == ["circle1"]
+
+
+def test_merge_removes_a_constraint_by_position_and_keeps_entities():
+    unnamed = {**WIRE_TANGENT, "entityId": ""}
+    ents, cons, removed, cascaded = _merge(
+        [LINE1, CIRCLE1], [unnamed, WIRE_TANGENT], [], [], ["#0"])
+    assert (ents, cons, removed, cascaded) == ([LINE1, CIRCLE1], [WIRE_TANGENT], ["#0"], [])
+    with pytest.raises(ValueError):
+        _merge([LINE1], [unnamed], [], [], ["#5"])

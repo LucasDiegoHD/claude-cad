@@ -22,7 +22,6 @@ Probe details: scratchpad/variables-probe-2.md.
 
 from typing import Any, Dict, List, Literal, Optional
 
-from loguru import logger
 from pydantic import BaseModel
 
 from .client import OnshapeClient
@@ -107,7 +106,7 @@ class VariableManager:
         """Upsert a batch of variables in a Variable Studio by name.
 
         Each entry: `{"name", "type", "expression", "description"?}`. `type`
-        defaults to "LENGTH" if absent (most common in CAD).
+        defaults to the current type of the variable, or "LENGTH" for a new one.
 
         The underlying Onshape endpoint (`POST /api/v6/variables/.../variables`)
         REPLACES the Variable Studio's entire contents with the posted list.
@@ -138,37 +137,35 @@ class VariableManager:
             entry: Dict[str, Any] = {
                 "name": name,
                 "expression": expression,
-                "type": v.get("type") or "LENGTH",
             }
+            if v.get("type"):
+                entry["type"] = v["type"]
             description = v.get("description")
             if description:
                 entry["description"] = description
             return entry
 
         incoming = [_to_entry(v) for v in variables]
-        by_name: Dict[str, Dict[str, Any]] = {e["name"]: e for e in incoming}
+        by_name: Dict[str, Dict[str, Any]] = {}
 
         if not replace_all:
             # Fetch current VS contents and seed with anything we aren't
-            # touching in this call. Best-effort: a GET failure falls through
-            # to the caller's list, matching the legacy replace behavior.
-            try:
-                existing = await self.client.get(path)
-                for wrapper in existing or []:
-                    if not isinstance(wrapper, dict):
+            # touching in this call. A GET failure must stop here: posting
+            # only the caller's list would erase every other variable.
+            existing = await self.client.get(path)
+            for wrapper in existing or []:
+                if not isinstance(wrapper, dict):
+                    continue
+                for row in wrapper.get("variables") or []:
+                    row_name = row.get("name")
+                    if not row_name:
                         continue
-                    for row in wrapper.get("variables") or []:
-                        row_name = row.get("name")
-                        if not row_name or row_name in by_name:
-                            continue
-                        by_name[row_name] = _to_entry(row)
-            except Exception:  # noqa: BLE001
-                logger.warning(
-                    "set_variables: could not fetch existing VS contents; "
-                    "proceeding with caller's list only (legacy replace)"
-                )
+                    by_name[row_name] = _to_entry(row)
 
-        body = list(by_name.values())
+        # Updating in place keeps the order, and what the caller left out.
+        for entry in incoming:
+            by_name.setdefault(entry["name"], {}).update(entry)
+        body = [{"type": "LENGTH", **entry} for entry in by_name.values()]
         return await self.client.post(path, data=body)
 
     async def set_variable(
@@ -179,7 +176,7 @@ class VariableManager:
         name: str,
         expression: str,
         description: Optional[str] = None,
-        type: VariableType = "LENGTH",
+        type: Optional[VariableType] = None,
     ) -> Dict[str, Any]:
         """Convenience wrapper for the single-variable case.
 

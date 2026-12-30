@@ -1,5 +1,7 @@
 """Tests for the MCP server."""
 
+import json
+
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
 import httpx
@@ -2949,3 +2951,32 @@ async def test_get_assembly_features_shows_mate_limits(mock_manager):
     result = await call_tool(
         "get_assembly_features", {"documentId": "d", "workspaceId": "w", "elementId": "e"})
     assert "limitsEnabled=True, limitZMin=0 mm, limitZMax=400 mm" in result[0].text
+
+
+@pytest.mark.asyncio
+@patch("onshape_mcp.server.assembly_manager")
+async def test_delete_instance_calls_the_api(mock_manager):
+    mock_manager.delete_instance = AsyncMock()
+    result = await call_tool("delete_instance", {
+        "documentId": "d", "workspaceId": "w", "elementId": "e", "instanceId": "i"})
+    mock_manager.delete_instance.assert_awaited_once_with("d", "w", "e", "i")
+    assert json.loads(result[0].text)["instance_id"] == "i"
+
+
+@pytest.mark.asyncio
+@patch("onshape_mcp.server.apply_feature_and_check")
+async def test_create_sketch_accepts_a_plate_without_entities(mock_apply):
+    from onshape_mcp.api.feature_apply import FeatureApplyResult
+
+    mock_apply.return_value = FeatureApplyResult(
+        ok=True, status="OK", feature_id="F", feature_type="newSketch", feature_name="S", raw={},
+        changes={"summary": "x", "edges_added": [1], "faces_added": [{}] * 13})
+    result = await call_tool("create_sketch", {
+        "documentId": "d", "workspaceId": "w", "elementId": "e", "faceId": "JHD",
+        "plate": {"diameter": "5 mm", "holes": [
+            {"id": "h", "at": [1, 2], "x": ["ext:origin", "1 mm"], "y": ["ext:origin", "2 mm"]}]}})
+    out = json.loads(result[0].text)
+    assert out["ok"], out
+    assert len(mock_apply.call_args.args[4]["feature"]["constraints"]) == 3
+    assert out["changes"] == {"summary": "x", "faces_added": "13 faces; pick ids with list_entities"}
+    assert "hints" not in out

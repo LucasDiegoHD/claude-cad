@@ -23,6 +23,7 @@ lands on the same branch it just wires into `wire_entity_id` /
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from loguru import logger
@@ -159,7 +160,16 @@ def _merge(
     # match either is reported back to the caller as a diff inconsistency.
     # IMPORTANT: compute this BEFORE the add-collision check so same-call
     # retarget (remove "foo" + add new "foo") works per the tool contract.
-    remove_set = set(remove_ids)
+    # "#3" names the constraint at position 3, as inspect_sketch lists it:
+    # most constraints have no id of their own.
+    removed_idx = {int(r[1:]) for r in remove_ids if re.fullmatch(r"#\d+", r)}
+    out_of_range = [i for i in removed_idx if i >= len(existing_constraints)]
+    if out_of_range:
+        raise ValueError(
+            f"removeIds: no constraint at position {out_of_range}; "
+            f"the sketch has {len(existing_constraints)}"
+        )
+    remove_set = {r for r in remove_ids if not re.fullmatch(r"#\d+", r)}
     removed_entity_ids = remove_set & existing_entity_ids
     removed_constraint_ids_direct = remove_set & existing_constraint_ids
     # ids that will be GONE after this call — safe to shadow in addEntities.
@@ -213,7 +223,7 @@ def _merge(
     cascaded_idx: Set[int] = set()
     for idx, c in enumerate(existing_constraints):
         cid = wire_entity_id(c)
-        if cid and cid in removed_constraint_ids_direct:
+        if idx in removed_idx or (cid and cid in removed_constraint_ids_direct):
             continue
         for ref in wire_constraint_refs(c):
             base = _strip_subpoint(ref)
@@ -234,6 +244,7 @@ def _merge(
         c
         for idx, c in enumerate(existing_constraints)
         if idx not in cascaded_idx
+        and idx not in removed_idx
         and not (wire_entity_id(c) and wire_entity_id(c) in removed_constraint_ids_direct)
     ] + list(add_constraints)
 
@@ -248,7 +259,7 @@ def _merge(
     return (
         merged_entities,
         merged_constraints,
-        sorted(removed_constraint_ids_direct),
+        sorted(removed_constraint_ids_direct) + [f"#{i}" for i in sorted(removed_idx)],
         cascaded,
     )
 

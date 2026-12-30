@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import re
+from collections import Counter
 from typing import Any, Dict, Optional
 import httpx
 from dotenv import load_dotenv
@@ -22,9 +23,17 @@ load_dotenv(os.path.join(_package_dir, ".env"))
 from .api.client import OnshapeClient, OnshapeCredentials
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
+from .api.variable_test import test_variable as _test_variable
+from .api.part_properties import set_part_properties as _set_part_properties
 from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
-from .api.sketch_inspect import inspect_sketch as _inspect_sketch_feature, list_sketches as _list_sketches
+from .builders.plate import expand_plate
+from .api.sketch_inspect import (
+    find_sketch as _find_sketch,
+    inspect_sketch as _inspect_sketch_feature,
+    list_sketches as _list_sketches,
+    solved_geometry_script as _solved_geometry_script,
+)
 from .api.sketch_render import render_sketch_png as _render_sketch_png
 from .builders.extrude import ExtrudeBuilder, ExtrudeEndType, ExtrudeType
 from .builders.thicken import ThickenBuilder, ThickenType
@@ -36,6 +45,7 @@ from .api.feature_apply import (
     apply_assembly_feature_and_check,
     update_feature_params_and_check,
     FeatureApplyResult,
+    _unwrap_fsvalue,
 )
 from .api.entities import EntityManager
 from .api.describe import DescribeManager
@@ -129,11 +139,13 @@ list_entities, or from create_offset_plane).
 - create_variable_studio — variables live in their OWN element, separate from Part Studios
 - set_variable — upsert-by-name; string value like "25 mm" or "0.5 in"
 - get_variables
+- test_variable — try values, compare the solids with the current state, restore. Run it on every parametric part before calling it done.
 
 ### Assembly
 - create_assembly / add_assembly_instance
 - create_fastened_mate / _revolute_mate / _cylindrical_mate / _slider_mate / _mate_connector
 - transform_instance / set_instance_position / align_instance_to_face
+- delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part
 - get_assembly / get_assembly_features / get_assembly_positions
 - check_assembly_interference
 - export_assembly / export_part_studio (STL / STEP / GLTF / …)
@@ -466,7 +478,7 @@ async def list_tools() -> list[Tool]:
                     "type": {
                         "type": "string",
                         "enum": ["LENGTH", "ANGLE", "NUMBER", "ANY"],
-                        "description": "FeatureScript variable type. Defaults to LENGTH.",
+                        "description": "FeatureScript variable type. Defaults to the current type, or LENGTH for a new variable.",
                     },
                     "description": {
                         "type": "string",
@@ -867,6 +879,76 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="test_variable",
+            description=(
+                "Prove that a model follows a variable: tries each value, "
+                "compares every solid body with the current value (moved, "
+                "resized, volume, face count, features not OK) and restores the "
+                "original. Use it after building anything parametric, with a "
+                "value on each side of the current one. `same_shape: false` is "
+                "expected for a variable that sizes the part and a defect for "
+                "one that only moves it."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "variableStudioId": {"type": "string", "description": "Variable Studio element ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID to measure"},
+                    "name": {"type": "string", "description": "Variable name"},
+                    "values": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "Expressions to try, e.g. [\"9 in\", \"15 in\"]",
+                    },
+                },
+                "required": ["documentId", "workspaceId", "variableStudioId", "elementId", "name", "values"],
+            },
+        ),
+        Tool(
+            name="set_part_properties",
+            description=(
+                "Set the name of a part and/or its material. The material is "
+                "copied from a part that already has it (`materialFrom`)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "partId": {"type": "string", "description": "Part ID (from get_parts)"},
+                    "name": {"type": "string", "description": "New part name"},
+                    "materialFrom": {
+                        "type": "object",
+                        "description": "Part to copy the material from",
+                        "properties": {
+                            k: {"type": "string"}
+                            for k in ("documentId", "workspaceId", "elementId", "partId")
+                        },
+                        "required": ["documentId", "workspaceId", "elementId", "partId"],
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId", "partId"],
+            },
+        ),
+        Tool(
+            name="delete_instance",
+            description="Delete one instance from an assembly. The part itself is not touched.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Assembly element ID"},
+                    "instanceId": {"type": "string", "description": "Instance ID (from get_assembly)"},
+                },
+                "required": ["documentId", "workspaceId", "elementId", "instanceId"],
+            },
+        ),
+        Tool(
             name="transform_instance",
             description="Apply a RELATIVE transform to an assembly instance. Translations: bare numbers = mm; strings like \"20 mm\" / \"0.5 in\" for explicit units. Rotations: degrees. Note: fails on fixed/grounded instances — use get_assembly_positions to check the 'fixed' flag first.",
             inputSchema={
@@ -1251,6 +1333,20 @@ async def list_tools() -> list[Tool]:
                 "signed: list the point with the smaller coordinate first. "
                 "A sketch with no `ext:` ref is not anchored; a point at "
                 "[0,0] is a free point.\n\n"
+                "### Plates and gussets: use `plate`\n"
+                "Generates the holes, the outline (arcs around the corner holes "
+                "and tangent lines) and the lightening pockets, fully constrained:\n"
+                "  {diameter:'#hole', margin:'#margin',\n"
+                "   holes:[{id, at:[x,y], x:[pointRef,'#d'], y:[pointRef,'-#d'], diameter?}],\n"
+                "   outline:[corner hole ids, counterclockwise, convex],\n"
+                "   pockets:[{id, corners:[[x,y],...], edges:[{ref, offset?, side?}], radius}]}\n"
+                "`x: [ref, '#d']` puts the hole at ref + d, `'-#d'` at ref - d; write "
+                "-(a+b), not -a+b. Pocket corners are the SHARP corners, "
+                "counterclockwise; edge i goes from corner i to i+1, on line `ref`, "
+                "or at `offset` on its `side` (LEFT|RIGHT seen start→end). `at` and "
+                "`corners` are seeds. New ids: `arc_<hole>`, `edge_<holeA>_<holeB>`, "
+                "`<pocket>_edge<i>`, `<pocket>_arc<i>`. `entities` and `constraints` "
+                "in the same call add anything else, such as a rib axis for `ref`.\n\n"
                 "Bare numbers are mm; pass strings like \"10 mm\" / \"0.5 in\" "
                 "for explicit units."
             ),
@@ -1261,6 +1357,7 @@ async def list_tools() -> list[Tool]:
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                     "name": {"type": "string", "description": "Sketch name", "default": "Sketch"},
+                    "plate": {"type": "object", "description": "Holes, outline and pockets of a plate. See the tool description."},
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
@@ -1316,7 +1413,7 @@ async def list_tools() -> list[Tool]:
                         },
                     },
                 },
-                "required": ["documentId", "workspaceId", "elementId", "entities"],
+                "required": ["documentId", "workspaceId", "elementId"],
             },
         ),
         Tool(
@@ -1328,10 +1425,13 @@ async def list_tools() -> list[Tool]:
                 "re-POSTs. Use this for the second/third pass on a sketch "
                 "(adding a hole pattern after the outline lands; tightening a "
                 "constraint after a regen check) instead of delete+recreate.\n\n"
-                "Add semantics are STRICT: every entity/constraint dict must "
-                "carry a non-empty `id` string and ids may not collide with "
-                "anything already on the wire. To retarget an id, removeIds "
-                "it first and then addEntities it back.\n\n"
+                "Every added entity must carry an `id` that is not in use. To "
+                "retarget an id, removeIds it first and then addEntities it back.\n\n"
+                "To change a dimension or a constraint, do NOT remove the "
+                "entity: that gives the geometry a new identity and can empty "
+                "Assembly instances. Get the position with inspect_sketch, pass "
+                "`removeIds: [\"#12\"]` and the new constraint in addConstraints, "
+                "in one call. Positions shift after every edit, so read them again.\n\n"
                 "removeIds is a single bag matched against entity ids AND "
                 "constraint ids. Cascade: any constraint whose `entities`/"
                 "`entity` (or sub-point ref like `line1.start`) names an "
@@ -1362,8 +1462,7 @@ async def list_tools() -> list[Tool]:
                         "type": "array",
                         "default": [],
                         "description": (
-                            "Constraint dicts to append. Each must carry a "
-                            "unique `id`. Reference entities by user-supplied "
+                            "Constraint dicts to append; `id` is optional. Reference entities by user-supplied "
                             "`id` (e.g. `\"entities\": [\"line1\", \"circle1\"]`) "
                             "or sub-points (`\"line1.start\"`). `ext:` refs to the "
                             "origin or earlier sketches work as in create_sketch."
@@ -1375,7 +1474,8 @@ async def list_tools() -> list[Tool]:
                         "default": [],
                         "items": {"type": "string"},
                         "description": (
-                            "User ids to drop. Matches entities AND constraints. "
+                            "User ids to drop. Matches entities AND constraints; "
+                            "`#<n>` drops the constraint at position n. "
                             "Constraints referencing a removed entity cascade "
                             "out and are reported in cascaded_removals."
                         ),
@@ -1387,12 +1487,12 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="inspect_sketch",
             description=(
-                "Return a compact, structured view of a BTMSketch-151's "
-                "entities and constraints. Use before calling `edit_sketch` "
+                "Return a compact text view of a BTMSketch-151's entities (with "
+                "the coordinates of the solved model) and constraints (with "
+                "their position, `#n`). Use before calling `edit_sketch` "
                 "to learn the entity ids + sub-points (`<id>.start` / `.end` "
                 "/ `.center`) that constraint refs target. Cheaper and easier "
-                "to scan than `get_features`; includes a human-readable text "
-                "block plus machine-readable lists.\n\n"
+                "to scan than `get_features`.\n\n"
                 "Locate the sketch by `sketchFeatureId` (preferred), by "
                 "`sketchName`, or — if the element has exactly one sketch — "
                 "omit both."
@@ -2213,9 +2313,9 @@ async def list_tools() -> list[Tool]:
             name="describe_part_studio",
             description=(
                 "One-shot snapshot of a Part Studio's entire design state. Returns BOTH a "
-                "structured text representation (feature tree with statuses, body topology "
-                "with every face and edge classified by type + deterministic ID + "
-                "coordinates, bounding box, mass properties) AND the multi-view rendered "
+                "structured text representation (feature tree with statuses, face and edge "
+                "counts per body, bounding box, mass properties; `includeFaces` adds every "
+                "face with its deterministic ID and position) AND the multi-view rendered "
                 "images (iso/top/front/right by default). Use this INSTEAD OF chaining "
                 "get_features + list_entities + render_part_studio_views + get_mass_properties "
                 "after every mutation. The text is what you reason over (reliable for you). "
@@ -2248,6 +2348,11 @@ async def list_tools() -> list[Tool]:
                     },
                     "renderWidth": {"type": "integer", "default": 1200},
                     "renderHeight": {"type": "integer", "default": 800},
+                    "includeFaces": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "List every face with its ID. Long on real parts; list_entities filters.",
+                    },
                 },
                 "required": ["documentId", "elementId"],
             },
@@ -2524,6 +2629,33 @@ def _enum_specific_hints(error_message: Optional[str]) -> list[str]:
     return hits
 
 
+async def _inspect_solved_sketch(features_doc: dict, arguments: dict) -> dict:
+    """Inspect a sketch with the coordinates of the solved model, else its seeds."""
+    where = {
+        "sketch_feature_id": arguments.get("sketchFeatureId"),
+        "sketch_name": arguments.get("sketchName"),
+    }
+    script = _solved_geometry_script(_find_sketch(features_doc, **where))
+    solved = None
+    try:
+        response = await featurescript_manager.evaluate(
+            arguments["documentId"], arguments["workspaceId"], arguments["elementId"], script)
+        value = _unwrap_fsvalue(response.get("result"))
+        solved = value if isinstance(value, str) else None
+    except Exception as e:  # noqa: BLE001 - the text says that these are seeds
+        logger.warning(f"Could not read the solved sketch: {e}")
+    return _inspect_sketch_feature(features_doc, solved_text=solved, **where)
+
+
+def _short_changes(changes: dict) -> dict:
+    """Drop the edge lists and long face lists: `summary` has the counts."""
+    out = {k: v for k, v in changes.items() if k not in ("edges_added", "edges_removed")}
+    for key in ("faces_added", "faces_removed"):
+        if len(out.get(key) or []) > 12:
+            out[key] = f"{len(out[key])} faces; pick ids with list_entities"
+    return out
+
+
 def _hints_for_result(result: FeatureApplyResult) -> list[str]:
     """Pick the `hints` list to attach to a tool response based on its status.
 
@@ -2537,7 +2669,7 @@ def _hints_for_result(result: FeatureApplyResult) -> list[str]:
     status-based hints follow.
 
     Rotation policy:
-      - OK / INFO   -> next-step reflex: describe + mention write_featurescript_feature.
+      - OK / INFO   -> none.
       - WARNING     -> read error_message, check VS for missing vars.
       - ERROR       -> update_feature or delete_feature_by_name + retry.
       - EXCEPTION   -> handled in `_exception_json`, not here.
@@ -2555,13 +2687,7 @@ def _hints_for_result(result: FeatureApplyResult) -> list[str]:
         ]
 
     if status in ("OK", "INFO"):
-        generic = [
-            "To see what changed, call describe_part_studio — the PHYSICAL "
-            "SUMMARY + changes block show new topology at a glance.",
-            "Doing the same 3-feature pattern twice? write_featurescript_feature "
-            "can encapsulate it as a reusable op. See SKILL.md -> When to write "
-            "a FeatureScript custom feature.",
-        ]
+        generic = []  # nothing to fix; a fixed text on every success is noise
     elif status == "WARNING":
         generic = [
             "Read error_message above for the diagnostic. If it references "
@@ -2636,7 +2762,7 @@ def _feature_apply_json(
         # "git diff" for CAD — only present when the handler asked the
         # helper to track_changes. Topology-mutating tools default it on;
         # sketches default it off (sketches don't change body topology).
-        payload["changes"] = result.changes
+        payload["changes"] = _short_changes(result.changes)
     # Default status-based hints if the handler didn't override.
     hints_list = list(hints) if hints else _hints_for_result(result)
     if hints_list:
@@ -3251,7 +3377,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["name"],
                 arguments["expression"],
                 arguments.get("description"),
-                arguments.get("type", "LENGTH"),
+                arguments.get("type"),
             )
 
             return [
@@ -3259,7 +3385,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     type="text",
                     text=(
                         f"Set variable '{arguments['name']}' = {arguments['expression']} "
-                        f"({arguments.get('type', 'LENGTH')}) in Variable Studio "
+                        "in Variable Studio "
                         f"{arguments['elementId']}"
                     ),
                 )
@@ -4065,6 +4191,33 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             logger.exception("Unexpected error adding instance")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
+    elif name in ("test_variable", "set_part_properties", "delete_instance"):
+        try:
+            payload = {"ok": True, "tool": name}
+            if name == "test_variable":
+                payload.update(await _test_variable(
+                    client, arguments["documentId"], arguments["workspaceId"],
+                    arguments["variableStudioId"], arguments["elementId"],
+                    arguments["name"], arguments["values"],
+                ))
+            elif name == "set_part_properties":
+                payload.update(await _set_part_properties(
+                    client, arguments,
+                    name=arguments.get("name"), material_from=arguments.get("materialFrom"),
+                ))
+            else:
+                await assembly_manager.delete_instance(
+                    arguments["documentId"], arguments["workspaceId"],
+                    arguments["elementId"], arguments["instanceId"],
+                )
+                payload["instance_id"] = arguments["instanceId"]
+            return [TextContent(type="text", text=json.dumps(payload, indent=2))]
+        except httpx.HTTPStatusError as e:
+            return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
+        except Exception as e:
+            logger.exception(f"{name} failed")
+            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
+
     elif name == "transform_instance":
         try:
             transform = build_transform_matrix(
@@ -4299,9 +4452,14 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 name=arguments.get("name", "Sketch"), plane=plane, plane_id=plane_id
             )
 
-            entities = arguments.get("entities") or []
+            entities = list(arguments.get("entities") or [])
+            constraints = list(arguments.get("constraints") or [])
+            if arguments.get("plate"):
+                plate_entities, plate_constraints = expand_plate(arguments["plate"])
+                entities += plate_entities
+                constraints += plate_constraints
             if not entities:
-                raise ValueError("`entities` must be a non-empty list")
+                raise ValueError("pass `entities` and/or `plate`")
 
             for i, ent in enumerate(entities):
                 if not isinstance(ent, dict):
@@ -4366,7 +4524,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     )
 
             # Top-level constraints array — constraint-first surface.
-            for i, cspec in enumerate(arguments.get("constraints") or []):
+            for i, cspec in enumerate(constraints):
                 if not isinstance(cspec, dict):
                     raise ValueError(
                         f"constraints[{i}] must be an object, got {type(cspec).__name__}"
@@ -4413,10 +4571,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 "added_constraint_ids": result.added_constraint_ids,
                 "removed_entity_ids": result.removed_entity_ids,
                 "removed_constraint_ids": result.removed_constraint_ids,
-                "cascaded_removals": [
-                    {"constraint_id": c.constraint_id, "referenced": c.referenced}
-                    for c in result.cascaded_removals
-                ],
+                "cascaded_removals": dict(Counter(c.referenced for c in result.cascaded_removals)),
                 "tool": "edit_sketch",
             }
             # Use the standard hint surface so enum-specific advice
@@ -4437,11 +4592,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["workspaceId"],
                 arguments["elementId"],
             )
-            summary = _inspect_sketch_feature(
-                features_doc,
-                sketch_feature_id=arguments.get("sketchFeatureId"),
-                sketch_name=arguments.get("sketchName"),
-            )
+            summary = await _inspect_solved_sketch(features_doc, arguments)
             payload: dict = {
                 "ok": True,
                 "tool": name,
@@ -4449,14 +4600,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     "name": summary["name"],
                     "feature_id": summary["feature_id"],
                     "status": summary["status"],
-                    "plane_query": summary["plane_query"],
-                    "entities": summary["entities"],
-                    "constraints": summary["constraints"],
                 },
                 "text": summary["text"],
             }
             if arguments.get("includeRaw"):
-                from .api.sketch_inspect import find_sketch as _find_sketch
                 payload["raw"] = _find_sketch(
                     features_doc,
                     sketch_feature_id=arguments.get("sketchFeatureId"),
@@ -4476,11 +4623,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["workspaceId"],
                 arguments["elementId"],
             )
-            summary = _inspect_sketch_feature(
-                features_doc,
-                sketch_feature_id=arguments.get("sketchFeatureId"),
-                sketch_name=arguments.get("sketchName"),
-            )
+            summary = await _inspect_solved_sketch(features_doc, arguments)
             width = int(arguments.get("width", 1000))
             height = int(arguments.get("height", 800))
             png = _render_sketch_png(
@@ -4788,6 +4931,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             # ignored. See fs_notices.format_notices.
             from onshape_mcp.api.fs_notices import format_notices
             notices = result.get("notices") if isinstance(result, dict) else None
+            value = _unwrap_fsvalue(result.get("result"))
+            shown = value if isinstance(value, str) else json.dumps(value, default=str)
+            if result.get("console"):
+                shown += f"\nconsole: {result['console']}"
             prefix = ""
             if notices:
                 rendered = format_notices(notices)
@@ -4795,7 +4942,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     prefix = f"NOTICES ({len(notices)}):\n{rendered}\n\n"
             return [TextContent(
                 type="text",
-                text=f"{prefix}FeatureScript result:\n{json.dumps(result, indent=2)}",
+                text=f"{prefix}FeatureScript result (lengths in meters, angles in radians):\n{shown}",
             )]
         except httpx.HTTPStatusError as e:
             return [TextContent(type="text", text=f"Error evaluating FeatureScript: API returned {e.response.status_code}: {e}")]
@@ -5397,6 +5544,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 views=arguments.get("views") or None,
                 render_width=int(arguments.get("renderWidth", 1200)),
                 render_height=int(arguments.get("renderHeight", 800)),
+                include_faces=bool(arguments.get("includeFaces", False)),
             )
             out: list[TextContent | ImageContent] = [
                 TextContent(type="text", text=snap.structured_text)

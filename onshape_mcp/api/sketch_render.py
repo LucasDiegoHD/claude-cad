@@ -231,11 +231,12 @@ def _draw_arc(
     ex, ey = entity["end_mm"]
     a_start_world = math.degrees(math.atan2(sy - cy, sx - cx))
     a_end_world = math.degrees(math.atan2(ey - cy, ex - cx))
-    # Screen Y is flipped: negate.
-    a_start = -a_start_world
-    a_end = -a_end_world
-    # PIL.arc draws the shorter CCW sweep from start to end — normalize so
-    # we always go start -> end going CCW on screen.
+    if entity.get("clockwise"):
+        a_start_world, a_end_world = a_end_world, a_start_world
+    # Screen Y is flipped, so negate. PIL draws clockwise on screen from start
+    # to end, so a CCW arc has to be given from its end to its start.
+    a_start = -a_end_world
+    a_end = -a_start_world
     if a_end < a_start:
         a_end += 360.0
     draw.arc(bbox, start=a_start, end=a_end, fill=color, width=2)

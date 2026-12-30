@@ -34,6 +34,10 @@ Esta é a regra mais importante.
   [2A "Plate Mirror", 2C "Mirror"]
 - Antes de modelar, conte as peças fabricadas **distintas**. O número de
   corpos no fim deve ser esse, mais as referências declaradas.
+- Um Part Studio reúne as peças que dependem do mesmo `Master Sketch`: por
+  exemplo torre, trilhos e gusset. Diga no plano que outras peças entram
+  nele. Se o usuário pediu só uma, liste as vizinhas e pergunte se entram.
+  [equipe, 2026-12-30]
 - Não deixe corpo solto, pino de teste nem sketch de teste no documento.
 - COTS sem modificação não é modelado nem derivado: vai direto para a
   Assembly. No sketch, use só círculos de referência.
@@ -56,6 +60,10 @@ plano, responda; se não souber, pergunte ao usuário:
 1. Origem comum do robô: centro da drivebase, no nível do chão. Vale
    também para peça isolada: ela nasce na posição que ocupa no robô.
    [FD best-practices/feature-tree-setup]
+   Leia no CAD do robô a posição do mecanismo (distância até a traseira e
+   deslocamento lateral) e mostre os números no plano, para o usuário
+   confirmar. Sem essa medida, pergunte; não centralize por falta de dado.
+   [equipe, 2026-12-30]
 2. `Master Sketch`, **sempre, mesmo para uma peça só** [equipe, 2026-12-30]:
    um conjunto de sketches, descrito em "Como montar o Master Sketch".
 3. Um sketch mestre por peça, com um extrude. Os exemplos fazem assim: um
@@ -117,6 +125,9 @@ Meça a chapa real: policarbonato vendido como 1/4" pode ter 6 mm.
 [FD design-handbook/structure/materials]
 
 ## 4. Contorno de chapa e gusset
+
+No plugin, use a opção `plate` do `create_sketch`: ela gera furos, arcos,
+tangentes e bolsos com todas as constraints. Só contorno convexo.
 
 Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 [FD learning-course/stage1/1b/exercise3]
@@ -215,14 +226,19 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
   [FD design-for-3d-printing]
 - Todo ponto rebitado leva ao menos um parafuso com porca. [FD fasteners]
 
-O plugin não faz group mate, replicate, pasta, material nem nome de peça.
-Liste esses passos para o usuário na entrega.
+Dê nome e material à peça com `set_part_properties`. O material é copiado de
+uma peça que já o tenha; sem uma, deixe para o usuário.
+
+O plugin não faz group mate, replicate nem pasta. Liste esses passos para o
+usuário na entrega.
 
 ## 10. No plano
 
 Acrescente ao plano da peça:
 
 - Função em uma frase e as respostas da seção 2.
+- Posição do mecanismo no robô, com os números e de onde vieram.
+- Que outras peças vão nesse Part Studio, agora ou depois.
 - Quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
 - Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
 - Peças distintas e quantidade de cada uma.
@@ -243,6 +259,10 @@ Confira no modelo, não de memória. Mostre o resultado item a item:
 - [ ] Contorno externo sem canto vivo.
 - [ ] Os sketches do `Master Sketch` vêm antes das peças: limites nas três
       vistas, drivetrain e mecanismo, com os extremos do movimento.
+- [ ] A peça está na posição que ocupa no robô.
+- [ ] `test_variable` feito nas variáveis de posição e de tamanho, com um
+      valor de cada lado do atual. A que só move a peça dá `same_shape: true`.
+- [ ] Peça com nome e material.
 - [ ] Alívio feito, ou dispensado pelo usuário.
 - [ ] Vista 2D de cada sketch do `Master Sketch` mostrada ao usuário (`render_sketch`).
 - [ ] Furos sobre tubo no passo de 0.5".

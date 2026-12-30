@@ -417,3 +417,45 @@ def test_distance_side_goes_with_the_line_ref():
 def test_bad_side_is_refused(ctype, refs, extra):
     with pytest.raises(ValueError):
         serialize(ctype, entities=refs, value="5 mm", **extra)
+
+
+def test_inspect_uses_the_solved_coordinates():
+    from onshape_mcp.api.sketch_inspect import inspect_sketch, solved_geometry_script
+    from onshape_mcp.builders.sketch import SketchBuilder
+
+    sketch = SketchBuilder(name="S", plane_id="JEC")
+    for spec in ({"id": "l", "type": "line", "start": [0, 0], "end": [0, 9]},
+                 {"id": "a", "type": "arc", "center": [0, 0], "radius": 1, "start_angle": 0, "end_angle": 90},
+                 {"id": "c", "type": "circle", "center": [0, 0], "radius": 1},
+                 {"id": "p", "type": "point", "at": [0, 0]}):
+        sketch.add_entity_spec(spec)
+    feature = {**sketch.build()["feature"], "featureId": "F1"}
+    assert '["c", "circle"]' in solved_geometry_script(feature)
+    out = inspect_sketch({"features": [feature]}, solved_text="l;1,2;4,6\na;5,0;0,5;0,0;5\nc;7,8;3\n")
+    line, arc, circle, point = out["entities"][-4:]
+    assert (line["start_mm"], line["end_mm"]) == (pytest.approx((1, 2)), pytest.approx((4, 6)))
+    assert (arc["end_mm"], arc["radius_mm"], arc["sweep_deg"]) == (pytest.approx((0, 5), abs=1e-9), 5, pytest.approx(90))
+    assert (circle["center_mm"], circle["radius_mm"]) == (pytest.approx((7, 8)), pytest.approx(3))
+    assert point["kind"] == "point"
+    assert "solved model (3 of 4" in out["text"]
+
+
+def test_render_draws_the_arc_between_its_ends_not_the_rest_of_the_circle():
+    import io
+
+    from PIL import Image
+
+    from onshape_mcp.api.sketch_render import _ARC, render_sketch_png
+
+    arc = {"id": "a", "kind": "arc", "center_mm": (0, 0), "radius_mm": 10,
+           "start_mm": (10, 0), "end_mm": (0, 10)}
+
+    def quadrants(entity):
+        img = Image.open(io.BytesIO(render_sketch_png([entity], [], width=400, height=400, show_labels=False)))
+        img = img.convert("RGB")
+        hits = [(x > 205, y < 195) for x in range(400) for y in range(400)
+                if img.getpixel((x, y)) == _ARC and abs(x - 200) > 5 and abs(y - 200) > 5]
+        return set(hits)
+
+    assert quadrants(arc) == {(True, True)}
+    assert (False, False) in quadrants({**arc, "clockwise": True})
