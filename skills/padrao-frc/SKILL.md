@@ -15,6 +15,7 @@ Cada regra traz a fonte entre colchetes:
 - [2A] e [2C]: medido nos Part Studios de exemplo do FRCDesign (shooter e
   intake).
 - [6328]: árvore do "SUPER SKETCH" do robô 2026 da 6328.
+- [Simplex]: robô nacional do time, documento `b58468f70741a060a078afef`.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
 
 ## 1. Uma peça, um corpo
@@ -56,18 +57,54 @@ plano, responda; se não souber, pergunte ao usuário:
    também para peça isolada: ela nasce na posição que ocupa no robô.
    [FD best-practices/feature-tree-setup]
 2. `Master Sketch`, **sempre, mesmo para uma peça só** [equipe, 2026-12-30]:
-   uma vista lateral 2D com chão, frame, bumper, limites de altura e extensão
-   da temporada, os tubos vizinhos e a posição da peça no robô. Leia as
-   medidas do CAD do robô; o que não existir lá, pergunte. Limites de regra
-   são da temporada: confirme com o usuário e use variável.
-   Num mecanismo completo, inclua também eixos, rodas, distâncias entre
-   centros, tubos, extremos do movimento. Sem contorno de chapa, gusset ou furo de fixação.
-   [FD best-practices/master-sketch-setup]
+   um conjunto de sketches, descrito em "Como montar o Master Sketch".
 3. Um sketch mestre por peça, com um extrude. Os exemplos fazem assim: um
    sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
 4. Peças que dependem da primeira: segunda chapa, gusset, espaçador "até a
    face". [2C]
 5. Alívio de peso e fillets por último. [2C]
+
+### Como montar o Master Sketch
+
+Fontes [Simplex]: Part Studios "PS DriveTrain Nacional", "PS SuperEstrutura
+Nacional" e "PS Shooter" do time. Esse robô cabe em 360 mm: copie o método,
+não as medidas.
+
+- **Vários sketches, um por assunto**, com nome e pasta. Nunca um sketch só
+  com tudo. [FD best-practices/master-sketch-setup] [Simplex]
+- Ordem:
+  1. Limites, só com linhas de construção, em **três vistas**: base (Top),
+     longitudinal (Right) e transversal (Front), centrados na origem.
+     [Simplex "Limite Base", "Limite Longitudinal", "Limite Transversal"]
+     Inclua configuração inicial, altura e extensão. [FD best-practices/master-sketch-setup]
+  2. Drivetrain, lateral e de cima: tubos, rodas, bumper.
+     [FD stage1/1d/layout-sketch] [Simplex "MS DriveTrain"]
+  3. Elementos de campo com que o mecanismo interage.
+     [FD best-practices/master-sketch-setup]
+  4. Caminho da peça de jogo: círculos no diâmetro real, em posições
+     sucessivas, com a linha de centro e as duas bordas.
+     [Simplex "Caminho Artefato"] [2C]
+  5. Um sketch por mecanismo: roletes, rodas, eixos, motores e distâncias
+     entre centros. [Simplex "PS Conveyor Intake", "MasterSketch Shooter"]
+- O que se move aparece nos **dois extremos**. Elevador: vista lateral
+  estendida, lateral recolhida e frontal com todos os tubos.
+  [FD stage2/2d/layout-sketch] Pivô: círculo de construção com o alcance.
+  [FD best-practices/master-sketch-setup]
+- **Cada sketch se prende ao anterior por constraint**, não por número
+  repetido: limites na origem, drivetrain nos limites, caminho no
+  drivetrain, chapa no mecanismo. Assim, mudar um limite move tudo.
+  [Simplex] A ferramenta ainda não cria essa ligação (BUGS.md, item 13):
+  use as mesmas variáveis e diga na entrega que não há vínculo.
+- Distância entre centros de correia sai de função, não de número digitado:
+  `#BeltCTC_5mm(64,24,30)`. Compressão é variável: `#Compressao_Shooter`.
+  [Simplex]
+- Sketch totalmente definido. [FD stage1/1d/layout-sketch]
+- Leia as medidas do CAD do robô; o que não existir lá, pergunte. Limites de
+  regra são da temporada: confirme com o usuário e use variável.
+- Sem contorno de chapa, gusset ou furo de fixação.
+  [FD best-practices/master-sketch-setup]
+- Peça isolada: limites, drivetrain e o mecanismo onde ela prende bastam.
+  [critério] Se o mecanismo se move, mostre os dois extremos.
 
 A 6328 também separa layout de peça: o "SUPER SKETCH" tem só planos,
 derives e sketches com nome do subsistema, sem sólidos próprios. [6328]
@@ -186,7 +223,7 @@ Liste esses passos para o usuário na entrega.
 Acrescente ao plano da peça:
 
 - Função em uma frase e as respostas da seção 2.
-- O que o `Master Sketch` mostra e de onde veio cada limite.
+- Quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
 - Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
 - Peças distintas e quantidade de cada uma.
 - Processo, material e espessura.
@@ -204,9 +241,10 @@ Confira no modelo, não de memória. Mostre o resultado item a item:
 - [ ] Todo furo está na tabela da seção 5 ou justificado no plano.
 - [ ] Material além da borda de cada furo #10 ≥ 0.25".
 - [ ] Contorno externo sem canto vivo.
-- [ ] `Master Sketch` é a primeira feature e mostra os limites do robô.
+- [ ] Os sketches do `Master Sketch` vêm antes das peças: limites nas três
+      vistas, drivetrain e mecanismo, com os extremos do movimento.
 - [ ] Alívio feito, ou dispensado pelo usuário.
-- [ ] Vista 2D do `Master Sketch` mostrada ao usuário (`render_sketch`).
+- [ ] Vista 2D de cada sketch do `Master Sketch` mostrada ao usuário (`render_sketch`).
 - [ ] Furos sobre tubo no passo de 0.5".
 - [ ] A peça sai na máquina escolhida (seção 8).
 - [ ] Cópias feitas na Assembly, não no Part Studio.

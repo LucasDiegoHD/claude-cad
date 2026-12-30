@@ -61,7 +61,21 @@ correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.
 
+### 13. Sketch não referencia geometria de outro sketch nem a origem
+
+`create_sketch` e `edit_sketch` só aceitam constraints entre entidades do
+próprio sketch. O point em [0,0] descrito como âncora é um ponto comum: não
+prende o sketch. Nos CADs do time a ligação é um `BTMParameterQueryList-148`
+com `parameterId` `externalFirst` ou `externalSecond` e o id determinístico
+da entidade externa (a origem é `IB`). Falta provar que o REST aceita esse
+formato e expor na ferramenta.
+
 ## Corrigido neste fork
+
+- `SKETCH_NO_PLANE` ao passar o `feature_id` de um plano offset como `faceId`
+  (ou `referenceFaceId`): o servidor mandava o id da feature como se fosse id
+  de face. Agora `_resolve_face_id` traduz por FeatureScript. Testado com
+  mocks; o script usado foi conferido na API real.
 
 - Lint antigo em `server.py` (antigo item 11): imports sem uso removidos e
   `Dict` importado. `ruff check onshape_mcp/server.py` limpo.
