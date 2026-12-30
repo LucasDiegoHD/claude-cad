@@ -87,8 +87,6 @@ class BooleanBuilder:
                 "enumName": "BooleanOperationType",
                 "value": self.boolean_type.value,
                 "parameterId": "booleanOperationType",
-                "parameterName": "",
-                "libraryRelationType": "NONE",
             },
             {
                 "btType": "BTMParameterQueryList-148",
@@ -99,8 +97,6 @@ class BooleanBuilder:
                     }
                 ],
                 "parameterId": "tools",
-                "parameterName": "",
-                "libraryRelationType": "NONE",
             },
         ]
 
@@ -115,8 +111,6 @@ class BooleanBuilder:
                         }
                     ],
                     "parameterId": "targets",
-                    "parameterName": "",
-                    "libraryRelationType": "NONE",
                 }
             )
 

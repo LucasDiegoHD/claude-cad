@@ -204,28 +204,37 @@ def _merge(
     # Cascade: any existing constraint that references one of the removed
     # entity ids also gets dropped. Sub-point refs ("line1.start") count
     # as referencing "line1".
+    # Track by position, not id: constraints written by create_sketch carry an
+    # empty id, and skipping them left dangling refs (SKETCH_MISSING_LOCAL_REFERENCE).
+    # Ids named in removeIds that are not constraints also cascade even when the
+    # entity is already gone, so dangling refs can be cleaned up by naming them.
+    cascade_ids = remove_set - existing_constraint_ids
     cascaded: List[CascadedRemoval] = []
-    cascaded_constraint_ids: Set[str] = set()
-    for c in existing_constraints:
+    cascaded_idx: Set[int] = set()
+    for idx, c in enumerate(existing_constraints):
         cid = wire_entity_id(c)
-        if not cid or cid in removed_constraint_ids_direct:
+        if cid and cid in removed_constraint_ids_direct:
             continue
         for ref in wire_constraint_refs(c):
             base = _strip_subpoint(ref)
-            if base in removed_entity_ids:
-                cascaded.append(CascadedRemoval(constraint_id=cid, referenced=base))
-                cascaded_constraint_ids.add(cid)
+            if base in cascade_ids:
+                cascaded.append(
+                    CascadedRemoval(constraint_id=cid or f"<unnamed #{idx}>", referenced=base)
+                )
+                cascaded_idx.add(idx)
                 break
 
     # Splice.
     drop_entity = removed_entity_ids
-    drop_constraint = removed_constraint_ids_direct | cascaded_constraint_ids
 
     merged_entities: List[Dict[str, Any]] = [
         e for e in existing_entities if wire_entity_id(e) not in drop_entity
     ] + list(add_entities)
     merged_constraints: List[Dict[str, Any]] = [
-        c for c in existing_constraints if wire_entity_id(c) not in drop_constraint
+        c
+        for idx, c in enumerate(existing_constraints)
+        if idx not in cascaded_idx
+        and not (wire_entity_id(c) and wire_entity_id(c) in removed_constraint_ids_direct)
     ] + list(add_constraints)
 
     # Surface unmatched removeIds as a warning the caller can act on.

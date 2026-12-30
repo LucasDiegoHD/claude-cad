@@ -120,6 +120,9 @@ class ExtrudeBuilder:
             depth_expression = parsed.expression
             depth_value_m = parsed.meters
 
+        # Keep this payload minimal. Onshape's v9 deserializer rejected the
+        # older shape (queryStatement/parameterName/libraryRelationType/empty
+        # deterministicIds) with HTTP 400 BTWeirdStringValueException.
         return {
             "btType": "BTFeatureDefinitionCall-1406",
             "feature": {
@@ -127,32 +130,24 @@ class ExtrudeBuilder:
                 "featureType": "extrude",
                 "name": self.name,
                 "suppressed": False,
-                "namespace": "",
                 "parameters": [
                     {
                         "btType": "BTMParameterQueryList-148",
                         "queries": [
                             {
                                 "btType": "BTMIndividualSketchRegionQuery-140",
-                                "queryStatement": None,
                                 "filterInnerLoops": True,
                                 "queryString": f'query = qSketchRegion(id + "{self.sketch_feature_id}", true);',
                                 "featureId": self.sketch_feature_id,
-                                "deterministicIds": [],
                             }
                         ],
                         "parameterId": "entities",
-                        "parameterName": "",
-                        "libraryRelationType": "NONE",
                     },
                     {
                         "btType": "BTMParameterEnum-145",
-                        "namespace": "",
                         "enumName": "NewBodyOperationType",
                         "value": self.operation_type.value,
                         "parameterId": "operationType",
-                        "parameterName": "",
-                        "libraryRelationType": "NONE",
                     },
                     {
                         "btType": "BTMParameterQuantity-147",
@@ -161,22 +156,16 @@ class ExtrudeBuilder:
                         "units": "",
                         "expression": depth_expression,
                         "parameterId": "depth",
-                        "parameterName": "",
-                        "libraryRelationType": "NONE",
                     },
                     {
                         "btType": "BTMParameterBoolean-144",
                         "value": self.opposite_direction,
                         "parameterId": "oppositeDirection",
-                        "parameterName": "",
-                        "libraryRelationType": "NONE",
                     },
                     {
                         "btType": "BTMParameterBoolean-144",
                         "value": self.end_type == ExtrudeEndType.SYMMETRIC,
                         "parameterId": "symmetric",
-                        "parameterName": "",
-                        "libraryRelationType": "NONE",
                     },
                 ],
             },

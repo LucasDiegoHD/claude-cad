@@ -269,3 +269,48 @@ class TestOnshapeClient:
 
         # Verify path is appended correctly
         # This is tested indirectly through the get/post/delete methods
+
+
+class TestErrorBodyLogging:
+    """HTTP errors must surface Onshape's response body, never credentials."""
+
+    def _error_response(self, body_json=None, text=""):
+        request = httpx.Request("POST", "https://test.onshape.com/api/x")
+        response = httpx.Response(
+            400, request=request, json=body_json
+        ) if body_json is not None else httpx.Response(400, request=request, text=text)
+        return response
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method", ["get", "post", "delete", "get_raw"])
+    async def test_error_message_includes_body(self, onshape_client, mock_httpx_client, method):
+        resp = self._error_response({"message": "Parameter limit out of range"})
+        getattr(mock_httpx_client, "post" if method == "post" else method.replace("_raw", "")).return_value = resp
+
+        with pytest.raises(httpx.HTTPStatusError) as exc:
+            await getattr(onshape_client, method)("/api/x")
+
+        assert "Parameter limit out of range" in str(exc.value)
+        assert exc.value.response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_error_body_never_leaks_credentials(self, onshape_client, mock_httpx_client):
+        auth_b64 = onshape_client._get_auth_header().split(" ", 1)[1]
+        echo = f"bad key test_access_key secret test_secret_key header Basic {auth_b64}"
+        mock_httpx_client.post.return_value = self._error_response(text=echo)
+        logged = []
+        from loguru import logger
+
+        sink = logger.add(lambda m: logged.append(str(m)), level="DEBUG")
+        try:
+            with pytest.raises(httpx.HTTPStatusError) as exc:
+                await onshape_client.post("/api/x", data={"a": 1})
+        finally:
+            logger.remove(sink)
+
+        for text in [str(exc.value), *logged]:
+            assert "test_access_key" not in text
+            assert "test_secret_key" not in text
+            assert auth_b64 not in text
+            assert "Authorization" not in text
+        assert any("bad key" in line for line in logged)

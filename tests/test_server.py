@@ -855,6 +855,22 @@ class TestGetAssembly:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.assembly_manager")
+    async def test_get_assembly_shows_linked_source_document(self, mock_asm):
+        """Linked instances must expose their source document and version."""
+        mock_asm.get_assembly_definition = AsyncMock(return_value={"rootAssembly": {"instances": [
+            {"id": "i1", "name": "Bumper", "type": "Part", "partId": "P1", "elementId": "e1",
+             "documentId": "srcdoc", "documentVersion": "srcver"},
+        ]}})
+
+        result = await call_tool(
+            "get_assembly", {"documentId": "d", "workspaceId": "w", "elementId": "a"}
+        )
+
+        assert "Document ID: srcdoc" in result[0].text
+        assert "Document Version: srcver" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
     async def test_get_assembly_success(self, mock_asm):
         """Test successful assembly retrieval."""
         mock_assembly = {
@@ -2781,3 +2797,89 @@ class TestUnknownTool:
         """Test calling an unknown tool."""
         with pytest.raises(ValueError, match="Unknown tool"):
             await call_tool("unknown_tool", {})
+
+
+class TestCopiarDocumentoTool:
+    """copiar_documento handler: which calls happen for each link kind."""
+
+    DID = "0123456789abcdef01234567"
+    WID = "89abcdef0123456789abcdef"
+    VID = "fedcba9876543210fedcba98"
+    COPY = {"newDocumentId": "c" * 24, "newWorkspaceId": "d" * 24, "newDocumentName": "Cópia"}
+
+    def _manager(self, mock_dm):
+        mock_dm.copy_workspace = AsyncMock(return_value=self.COPY)
+        mock_dm.get_default_workspace_id = AsyncMock(return_value=self.WID)
+        return mock_dm
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.document_manager")
+    async def test_workspace_link_copies_that_workspace(self, mock_dm):
+        dm = self._manager(mock_dm)
+        url = f"https://cad.onshape.com/documents/{self.DID}/w/{self.WID}/e/{'e' * 24}"
+
+        result = await call_tool("copiar_documento", {"url": url, "novoNome": "X"})
+
+        dm.copy_workspace.assert_awaited_once_with(self.DID, self.WID, "X")
+        dm.get_default_workspace_id.assert_not_called()
+        assert f"https://cad.onshape.com/documents/{'c' * 24}/w/{'d' * 24}" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.document_manager")
+    async def test_bare_document_link_uses_default_workspace(self, mock_dm):
+        dm = self._manager(mock_dm)
+
+        await call_tool("copiar_documento", {"url": f"https://cad.onshape.com/documents/{self.DID}"})
+
+        dm.get_default_workspace_id.assert_awaited_once_with(self.DID)
+        dm.copy_workspace.assert_awaited_once_with(self.DID, self.WID, None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", ["v", "m"])
+    @patch("onshape_mcp.server.document_manager")
+    async def test_version_link_refused_without_flag_and_no_api_call(self, mock_dm, kind):
+        dm = self._manager(mock_dm)
+        url = f"https://cad.onshape.com/documents/{self.DID}/{kind}/{self.VID}"
+
+        result = await call_tool("copiar_documento", {"url": url})
+
+        dm.copy_workspace.assert_not_called()
+        dm.get_default_workspace_id.assert_not_called()
+        assert "Not copied" in result[0].text
+        assert "copiarWorkspacePrincipal" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.document_manager")
+    async def test_version_link_with_flag_copies_main_workspace_and_warns(self, mock_dm):
+        dm = self._manager(mock_dm)
+        url = f"https://cad.onshape.com/documents/{self.DID}/v/{self.VID}"
+
+        result = await call_tool("copiar_documento", {"url": url, "copiarWorkspacePrincipal": True})
+
+        dm.copy_workspace.assert_awaited_once_with(self.DID, self.WID, None)
+        assert "Warning" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.document_manager")
+    async def test_invalid_link_makes_no_api_call(self, mock_dm):
+        dm = self._manager(mock_dm)
+
+        result = await call_tool("copiar_documento", {"url": "https://example.com/documents/x"})
+
+        dm.copy_workspace.assert_not_called()
+        assert result[0].text.startswith("Error")
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.document_manager")
+    async def test_http_error_shows_status_and_body(self, mock_dm):
+        dm = self._manager(mock_dm)
+        response = Mock(status_code=403)
+        dm.copy_workspace = AsyncMock(side_effect=httpx.HTTPStatusError(
+            "403 | response body: {'message': 'no copy permission'}", request=Mock(), response=response
+        ))
+        url = f"https://cad.onshape.com/documents/{self.DID}/w/{self.WID}"
+
+        result = await call_tool("copiar_documento", {"url": url})
+
+        assert "403" in result[0].text
+        assert "no copy permission" in result[0].text

@@ -1,8 +1,11 @@
 """Onshape API client for REST API communication."""
 
 import base64
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 import httpx
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional, Tuple
 from pydantic import BaseModel
 from loguru import logger
 
@@ -13,6 +16,12 @@ class OnshapeCredentials(BaseModel):
     access_key: str
     secret_key: str
     base_url: str = "https://cad.onshape.com"
+
+
+# (document_id, version_id, link_document_id) while reading a version; see version_read().
+_version_read: ContextVar[Optional[Tuple[str, str, Optional[str]]]] = ContextVar(
+    "onshape_version_read", default=None
+)
 
 
 class OnshapeClient:
@@ -94,6 +103,69 @@ class OnshapeClient:
             return result[:max_length] + "... (truncated)"
         return result
 
+    def _redact_secrets(self, text: str) -> str:
+        """Strip any echo of the credentials or the auth header from text."""
+        for secret in (
+            self._get_auth_header().split(" ", 1)[1],
+            self.credentials.secret_key,
+            self.credentials.access_key,
+        ):
+            if secret:
+                text = text.replace(secret, "***REDACTED***")
+        return text
+
+    def _check_response(self, response: Any, method: str, url: str) -> None:
+        """Raise on HTTP errors, logging and attaching the response body.
+
+        httpx's default message carries only the status line; the body is
+        where Onshape says what was wrong. Request headers are never logged.
+        """
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            try:
+                body: Any = response.json()
+            except Exception:
+                body = response.text
+            body_text = self._redact_secrets(self._sanitize_for_logging(body, max_length=2000))
+            logger.error(f"{method} {url} failed with status {response.status_code}: {body_text}")
+            raise httpx.HTTPStatusError(
+                f"{e} | response body: {body_text}", request=e.request, response=e.response
+            ) from e
+
+    @contextmanager
+    def version_read(
+        self, document_id: str, version_id: str, link_document_id: Optional[str] = None
+    ) -> Iterator[None]:
+        """Within this block, requests on `document_id` read `version_id` instead of a workspace.
+
+        Paths built as /d/{did}/w/<anything> become /d/{did}/v/{version_id}, and
+        `linkDocumentId` is added so a version referenced by a public document can be
+        read through that document's sharing. Only GETs and FeatureScript evaluation
+        are allowed: versions are immutable and the source must stay read-only.
+        """
+        token = _version_read.set((document_id, version_id, link_document_id))
+        try:
+            yield
+        finally:
+            _version_read.reset(token)
+
+    def _apply_version_read(
+        self, method: str, path: str, params: Optional[Dict[str, Any]]
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        scope = _version_read.get()
+        if scope is None:
+            return path, params
+        document_id, version_id, link_document_id = scope
+        if method != "GET" and not path.endswith("/featurescript"):
+            raise PermissionError(f"{method} {path} refused: version reads are read-only")
+        new_path, n = re.subn(
+            rf"/d/{re.escape(document_id)}/w/[^/]+", f"/d/{document_id}/v/{version_id}", path
+        )
+        if n and link_document_id:
+            params = {**(params or {}), "linkDocumentId": link_document_id}
+        return new_path, params
+
     async def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a GET request to Onshape API.
 
@@ -104,6 +176,7 @@ class OnshapeClient:
         Returns:
             JSON response data
         """
+        path, params = self._apply_version_read("GET", path, params)
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -113,7 +186,7 @@ class OnshapeClient:
         self._ensure_client()
         logger.debug(f"GET {url} with params: {self._sanitize_for_logging(params)}")
         response = await self._client.get(url, params=params, headers=headers)
-        response.raise_for_status()
+        self._check_response(response, "GET", url)
         result = response.json()
         logger.debug(f"GET {url} response: {self._sanitize_for_logging(result, max_length=500)}")
         return result
@@ -138,6 +211,7 @@ class OnshapeClient:
         Returns:
             Raw response bytes
         """
+        path, params = self._apply_version_read("GET", path, params)
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -148,7 +222,7 @@ class OnshapeClient:
         response = await self._client.get(
             url, params=params, headers=headers, follow_redirects=follow_redirects
         )
-        response.raise_for_status()
+        self._check_response(response, "GET", url)
         logger.debug(f"GET (raw) {url} returned {len(response.content)} bytes")
         return response.content
 
@@ -168,6 +242,7 @@ class OnshapeClient:
         Returns:
             JSON response data
         """
+        path, params = self._apply_version_read("POST", path, params)
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -179,20 +254,7 @@ class OnshapeClient:
         logger.debug(f"POST {url} with params: {self._sanitize_for_logging(params)}")
         logger.debug(f"POST {url} data: {self._sanitize_for_logging(data, max_length=1000)}")
         response = await self._client.post(url, json=data, params=params, headers=headers)
-
-        # Log error details if request failed
-        if response.status_code >= 400:
-            try:
-                error_body = response.json()
-                logger.error(
-                    f"POST {url} failed with status {response.status_code}: {self._sanitize_for_logging(error_body)}"
-                )
-            except Exception:
-                logger.error(
-                    f"POST {url} failed with status {response.status_code}: {response.text[:500]}"
-                )
-
-        response.raise_for_status()
+        self._check_response(response, "POST", url)
         if not response.content:
             logger.debug(f"POST {url} returned empty body (status {response.status_code})")
             return {}
@@ -210,6 +272,7 @@ class OnshapeClient:
         Returns:
             JSON response data
         """
+        path, params = self._apply_version_read("DELETE", path, params)
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -218,7 +281,7 @@ class OnshapeClient:
 
         self._ensure_client()
         response = await self._client.delete(url, params=params, headers=headers)
-        response.raise_for_status()
+        self._check_response(response, "DELETE", url)
         if not response.content:
             return {}
         return response.json()

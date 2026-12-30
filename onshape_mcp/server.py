@@ -21,7 +21,7 @@ load_dotenv(os.path.join(_package_dir, ".env"))
 from .api.client import OnshapeClient, OnshapeCredentials
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
-from .api.documents import DocumentManager
+from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .api.sketch_inspect import inspect_sketch as _inspect_sketch_feature, list_sketches as _list_sketches
 from .api.sketch_render import render_sketch_png as _render_sketch_png
@@ -482,11 +482,19 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         Tool(
@@ -656,11 +664,19 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         Tool(
@@ -692,6 +708,38 @@ async def list_tools() -> list[Tool]:
                     "elementId": {"type": "string", "description": "Assembly element ID"},
                 },
                 "required": ["documentId", "workspaceId", "elementId"],
+            },
+        ),
+        Tool(
+            name="copiar_documento",
+            description=(
+                "Copy an Onshape document (e.g. someone's public document) into a new PRIVATE "
+                "document in your account, from its link. Workspace links (/w/) and bare "
+                "document links copy that workspace / the main workspace. Version (/v/) and "
+                "microversion (/m/) links cannot be copied as-is: Onshape only copies "
+                "workspaces, and branching a version needs write access to the source. By "
+                "default such links are refused with an explanation and NO API call; pass "
+                "copiarWorkspacePrincipal=true to copy the main workspace instead (its current "
+                "state may differ from the linked version)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Onshape document link, e.g. https://cad.onshape.com/documents/<did>/w/<wid>",
+                    },
+                    "novoNome": {
+                        "type": "string",
+                        "description": "Optional name for the copy (Onshape picks one if omitted)",
+                    },
+                    "copiarWorkspacePrincipal": {
+                        "type": "boolean",
+                        "description": "For /v/ or /m/ links: copy the main workspace instead of refusing",
+                        "default": False,
+                    },
+                },
+                "required": ["url"],
             },
         ),
         Tool(
@@ -1672,11 +1720,19 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         # === Export Tools ===
@@ -1819,11 +1875,19 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         Tool(
@@ -2119,6 +2183,14 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string"},
                     "workspaceId": {"type": "string"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
@@ -2131,7 +2203,7 @@ async def list_tools() -> list[Tool]:
                     "renderWidth": {"type": "integer", "default": 1200},
                     "renderHeight": {"type": "integer", "default": 800},
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         Tool(
@@ -2169,6 +2241,14 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "versionId": {
+                        "type": "string",
+                        "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "linkDocumentId": {
+                        "type": "string",
+                        "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
+                    },
                     "documentId": {"type": "string"},
                     "workspaceId": {"type": "string"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
@@ -2177,7 +2257,7 @@ async def list_tools() -> list[Tool]:
                         "description": "Optional specific part ID. Omit for all parts.",
                     },
                 },
-                "required": ["documentId", "workspaceId", "elementId"],
+                "required": ["documentId", "elementId"],
             },
         ),
         Tool(
@@ -2780,9 +2860,29 @@ async def _create_mate(
     )
 
 
+_VERSION_READ_TOOLS = frozenset(
+    {"get_parts", "get_features", "get_mass_properties", "get_bounding_box",
+     "get_body_details", "describe_part_studio"}
+)
+
+
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageContent]:
     """Handle tool calls."""
+
+    if name in _VERSION_READ_TOOLS:
+        version_id = arguments.get("versionId")
+        if version_id:
+            # Re-dispatch inside a version-read scope: the client rewrites the /w/
+            # placeholder to /v/{version_id} and blocks writes.
+            inner = {k: v for k, v in arguments.items() if k not in ("versionId", "linkDocumentId")}
+            inner.setdefault("workspaceId", "version-read")
+            with client.version_read(
+                arguments["documentId"], version_id, arguments.get("linkDocumentId")
+            ):
+                return await call_tool(name, inner)
+        if not arguments.get("workspaceId"):
+            return [TextContent(type="text", text="Error: pass workspaceId or versionId")]
 
     if name == "create_sketch_rectangle":
         try:
@@ -3001,7 +3101,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting variables: API returned {e.response.status_code}. Check that the document/workspace/element IDs are valid.",
+                    text=f"Error getting variables: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3037,7 +3137,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error creating Variable Studio: API returned {e.response.status_code}.",
+                    text=f"Error creating Variable Studio: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3085,7 +3185,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 TextContent(
                     type="text",
                     text=(
-                        f"Error setting variable: API returned {e.response.status_code}. "
+                        f"Error setting variable: API returned {e.response.status_code}: {e}. "
                         f"Check the variable expression format (e.g., '0.75 in').{hint}"
                     ),
                 )
@@ -3113,7 +3213,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting features: API returned {e.response.status_code}. Check that the document/workspace/element IDs are valid.",
+                    text=f"Error getting features: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3263,7 +3363,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error listing documents: API returned {e.response.status_code}. Please check your API credentials.",
+                    text=f"Error listing documents: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3306,7 +3406,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error searching documents: API returned {e.response.status_code}.",
+                    text=f"Error searching documents: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3339,7 +3439,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting document: API returned {e.response.status_code}. Check that the document ID is valid.",
+                    text=f"Error getting document: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3390,7 +3490,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting document summary: API returned {e.response.status_code}. Check that the document ID is valid.",
+                    text=f"Error getting document summary: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3434,7 +3534,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error finding part studios: API returned {e.response.status_code}. Check that the document/workspace IDs are valid.",
+                    text=f"Error finding part studios: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3476,7 +3576,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting parts: API returned {e.response.status_code}. Check that the document/workspace/element IDs are valid.",
+                    text=f"Error getting parts: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3526,7 +3626,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting elements: API returned {e.response.status_code}. Check that the document/workspace IDs are valid.",
+                    text=f"Error getting elements: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3561,6 +3661,11 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     inst_info += f"\n  Part ID: {instance['partId']}"
                 if "elementId" in instance:
                     inst_info += f"\n  Element ID: {instance['elementId']}"
+                # Linked parts live in other documents; without these the source can't be found.
+                if "documentId" in instance:
+                    inst_info += f"\n  Document ID: {instance['documentId']}"
+                if instance.get("documentVersion"):
+                    inst_info += f"\n  Document Version: {instance['documentVersion']}"
                 if "suppressed" in instance:
                     inst_info += f"\n  Suppressed: {instance['suppressed']}"
                 instance_list.append(inst_info)
@@ -3579,7 +3684,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error getting assembly: API returned {e.response.status_code}. Check that the document/workspace/element IDs are valid.",
+                    text=f"Error getting assembly: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -3590,6 +3695,43 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     text=f"Error getting assembly: {str(e)}",
                 )
             ]
+
+    elif name == "copiar_documento":
+        try:
+            link = parse_document_url(arguments["url"])
+        except ValueError as e:
+            return [TextContent(type="text", text=f"Error: {e}")]
+        try:
+            did, kind, ref_id = link["document_id"], link["kind"], link["ref_id"]
+            warning = ""
+            if kind in ("v", "m"):
+                label = "version" if kind == "v" else "microversion"
+                if not arguments.get("copiarWorkspacePrincipal", False):
+                    return [TextContent(type="text", text=(
+                        f"Not copied: this link points to a {label} (/{kind}/), and Onshape can only "
+                        "copy workspaces. Copying the exact version would need a new workspace "
+                        "branched from it inside the source document, which requires write access "
+                        "you normally don't have on someone else's public document. Call again "
+                        "with copiarWorkspacePrincipal=true to copy the document's main workspace "
+                        f"instead (its current state may differ from this {label})."
+                    ))]
+                warning = (
+                    f"\nWarning: the link pointed to a {label}; the main workspace was copied "
+                    f"instead, and its current state may differ from that {label}."
+                )
+            workspace_id = ref_id if kind == "w" else await document_manager.get_default_workspace_id(did)
+            copy = await document_manager.copy_workspace(did, workspace_id, arguments.get("novoNome"))
+            new_did, new_wid = copy.get("newDocumentId"), copy.get("newWorkspaceId")
+            return [TextContent(type="text", text=(
+                f"Copied to a new private document: {copy.get('newDocumentName') or '(unnamed)'}\n"
+                f"Document ID: {new_did}\nWorkspace ID: {new_wid}\n"
+                f"Link: https://cad.onshape.com/documents/{new_did}/w/{new_wid}{warning}"
+            ))]
+        except httpx.HTTPStatusError as e:
+            return [TextContent(type="text", text=f"Error copying document: API returned {e.response.status_code}: {e}")]
+        except Exception as e:
+            logger.exception("Unexpected error copying document")
+            return [TextContent(type="text", text=f"Error copying document: {e}")]
 
     elif name == "create_document":
         try:
@@ -3637,7 +3779,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [
                 TextContent(
                     type="text",
-                    text=f"Error creating document: API returned {e.response.status_code}. Check your API credentials and permissions.",
+                    text=f"Error creating document: API returned {e.response.status_code}: {e}",
                 )
             ]
         except Exception as e:
@@ -4542,7 +4684,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 text=f"{prefix}FeatureScript result:\n{json.dumps(result, indent=2)}",
             )]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error evaluating FeatureScript: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error evaluating FeatureScript: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error evaluating FeatureScript: {str(e)}")]
 
@@ -4555,7 +4697,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             )
             return [TextContent(type="text", text=f"Bounding box:\n{json.dumps(result, indent=2)}")]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error getting bounding box: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error getting bounding box: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error getting bounding box: {str(e)}")]
 
@@ -4577,7 +4719,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 )
             ]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error exporting: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error exporting: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             logger.exception("Unexpected error exporting Part Studio")
             return [TextContent(type="text", text=f"Error exporting: {str(e)}")]
@@ -4599,7 +4741,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 )
             ]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error exporting: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error exporting: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             logger.exception("Unexpected error exporting Assembly")
             return [TextContent(type="text", text=f"Error exporting: {str(e)}")]
@@ -4615,7 +4757,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             )
             return [TextContent(type="text", text=format_interference_result(result))]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error checking interference: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error checking interference: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error checking interference: {str(e)}")]
 
@@ -4630,7 +4772,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             )
             return [TextContent(type="text", text=report)]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error getting positions: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error getting positions: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error getting positions: {str(e)}")]
 
@@ -4794,7 +4936,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 )
             ]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error getting body details: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error getting body details: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error getting body details: {str(e)}")]
 
@@ -4840,7 +4982,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 )
             ]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error getting assembly features: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error getting assembly features: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error getting assembly features: {str(e)}")]
 
@@ -4873,7 +5015,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
         except RuntimeError as e:
             return [TextContent(type="text", text=f"Error querying face CS: {str(e)}")]
         except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error querying face CS: API returned {e.response.status_code}.")]
+            return [TextContent(type="text", text=f"Error querying face CS: API returned {e.response.status_code}: {e}")]
         except Exception as e:
             return [TextContent(type="text", text=f"Error querying face CS: {str(e)}")]
 

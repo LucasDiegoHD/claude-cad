@@ -144,6 +144,16 @@ class TestExtrudeBuilder:
         assert sketch_id in query["queryString"]
         assert "qSketchRegion" in query["queryString"]
 
+    def test_build_omits_fields_onshape_v9_rejects(self):
+        """Onshape v9 returned HTTP 400 BTWeirdStringValueException for these fields."""
+        result = ExtrudeBuilder(sketch_feature_id="sketch1", depth=8).build()
+
+        rejected = {"queryStatement", "parameterName", "libraryRelationType", "deterministicIds"}
+        for param in result["feature"]["parameters"]:
+            assert not rejected & param.keys(), param
+            for query in param.get("queries", []):
+                assert not rejected & query.keys(), query
+
     def test_build_includes_operation_type_parameter(self):
         """Test that build() includes operation type parameter."""
         extrude = ExtrudeBuilder(sketch_feature_id="sketch1", operation_type=ExtrudeType.ADD)

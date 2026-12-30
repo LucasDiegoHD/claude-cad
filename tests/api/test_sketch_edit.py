@@ -256,3 +256,37 @@ def test_merge_combined_diff_in_one_call():
     remaining_constraint_ids = {wire_entity_id(c) for c in mc}
     assert remaining_constraint_ids == {"coin_v2"}
     assert any(c.referenced == "line1" for c in cascaded)
+
+
+def test_merge_cascades_constraints_without_ids():
+    """create_sketch writes constraints with an empty entityId; removing an
+    entity must still drop them, or Onshape reports SKETCH_MISSING_LOCAL_REFERENCE."""
+    unnamed_tangent = {**WIRE_TANGENT, "entityId": ""}
+    unnamed_horizontal = {**WIRE_HORIZONTAL_STANDALONE, "entityId": ""}
+
+    _, mc, _, cascaded = _merge(
+        existing_entities=[LINE1, LINE2, CIRCLE1],
+        existing_constraints=[unnamed_tangent, unnamed_horizontal],
+        add_entities=[],
+        add_constraints=[],
+        remove_ids=["circle1"],
+    )
+
+    assert mc == [unnamed_horizontal]
+    assert [(c.constraint_id, c.referenced) for c in cascaded] == [("<unnamed #0>", "circle1")]
+
+
+def test_merge_remove_ids_clean_up_refs_to_already_missing_entities():
+    """A constraint left pointing at a deleted entity is dropped by naming that id."""
+    dangling = {**WIRE_TANGENT, "entityId": ""}  # refs line1 + circle1; circle1 is gone
+
+    _, mc, _, cascaded = _merge(
+        existing_entities=[LINE1, LINE2],
+        existing_constraints=[dangling, WIRE_HORIZONTAL_STANDALONE],
+        add_entities=[],
+        add_constraints=[],
+        remove_ids=["circle1"],
+    )
+
+    assert mc == [WIRE_HORIZONTAL_STANDALONE]
+    assert [c.referenced for c in cascaded] == ["circle1"]

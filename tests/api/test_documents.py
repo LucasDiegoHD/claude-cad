@@ -172,6 +172,41 @@ class TestDocumentManager:
         assert params["offset"] == 5
 
     @pytest.mark.asyncio
+    async def test_list_documents_pages_past_onshape_max_limit(
+        self, document_manager, onshape_client
+    ):
+        """Onshape rejects limit > 20 (HTTP 400), so limit=50 must page in chunks of 20."""
+
+        def page(start, count):
+            return {
+                "items": [
+                    {"id": f"d{i}", "name": f"Doc {i}", "owner": {"id": "o"}, "createdAt": "2024-01-01T00:00:00Z", "modifiedAt": "2024-01-01T00:00:00Z"}
+                    for i in range(start, start + count)
+                ]
+            }
+
+        onshape_client.get = AsyncMock(side_effect=[page(0, 20), page(20, 20), page(40, 20)])
+
+        documents = await document_manager.list_documents(limit=50)
+
+        assert [d.id for d in documents] == [f"d{i}" for i in range(50)]
+        sent = [c.kwargs["params"] for c in onshape_client.get.call_args_list]
+        assert [p["offset"] for p in sent] == [0, 20, 40]
+        assert all(p["limit"] <= 20 for p in sent)
+
+    @pytest.mark.asyncio
+    async def test_list_documents_stops_on_short_page(self, document_manager, onshape_client):
+        """A page shorter than the page size means there are no more documents."""
+        onshape_client.get = AsyncMock(
+            return_value={"items": [{"id": "d0", "name": "Only", "owner": {"id": "o"}, "createdAt": "2024-01-01T00:00:00Z", "modifiedAt": "2024-01-01T00:00:00Z"}]}
+        )
+
+        documents = await document_manager.list_documents(limit=50)
+
+        assert len(documents) == 1
+        onshape_client.get.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_list_documents_empty_result(self, document_manager, onshape_client):
         """Test listing documents with empty result."""
         onshape_client.get = AsyncMock(return_value={"items": []})

@@ -230,3 +230,19 @@ def test_validate_rejects_unknown():
 def test_validate_strips_subpoint_on_lookup():
     # "tip.center" base is "tip", which IS known — no raise.
     validate_entity_refs(["tip.center"], known_entity_ids={"tip"})
+
+
+@pytest.mark.parametrize(
+    "ctype,kwargs",
+    [
+        ("HORIZONTAL", {"entity": "line1"}),
+        ("DIAMETER", {"entity": "c1", "value": "#furo_d"}),
+        ("DISTANCE", {"entities": ["p1", "line1"], "value": "6 mm", "direction": "HORIZONTAL"}),
+    ],
+)
+def test_parameters_omit_fields_onshape_v9_rejects(ctype, kwargs):
+    """Onshape v9 returned HTTP 400 BTWeirdStringValueException for these fields."""
+    r = serialize(ctype, **kwargs)
+    for p in r["parameters"]:
+        assert "libraryRelationType" not in p, p
+        assert "parameterName" not in p, p
