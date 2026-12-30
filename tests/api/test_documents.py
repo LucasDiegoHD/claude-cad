@@ -4,6 +4,8 @@ import pytest
 from datetime import datetime
 from unittest.mock import AsyncMock
 
+from loguru import logger
+
 from onshape_mcp.api.documents import DocumentManager, DocumentInfo, WorkspaceInfo, ElementInfo
 
 
@@ -321,6 +323,28 @@ class TestDocumentManager:
         sent = [c.kwargs["params"] for c in onshape_client.get.call_args_list]
         assert [p["offset"] for p in sent] == [0, 20, 40]
         assert all(p["limit"] <= 20 and p["q"] == "x" for p in sent)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method, args", [("list_documents", ()), ("search_documents", ("q",))])
+    async def test_skipped_document_is_logged(self, document_manager, onshape_client, method, args):
+        """A document that fails to parse is skipped with a warning naming it."""
+        bad = {
+            "id": "doc-bad",
+            "name": "Bad",
+            "createdAt": "2024-01-01T00:00:00Z",
+            "modifiedAt": "2024-01-02T00:00:00Z",
+            "owner": None,
+        }
+        onshape_client.get = AsyncMock(return_value={"items": [bad]})
+        logged = []
+        sink = logger.add(lambda m: logged.append(str(m)), level="WARNING")
+        try:
+            assert await getattr(document_manager, method)(*args) == []
+        finally:
+            logger.remove(sink)
+
+        assert len(logged) == 1
+        assert "doc-bad" in logged[0]
 
     @pytest.mark.asyncio
     async def test_search_documents_filters_non_documents(self, document_manager, onshape_client):

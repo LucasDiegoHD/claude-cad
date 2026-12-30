@@ -21,7 +21,7 @@ Branch: `feat/roadmap-velocidade-auditoria`. Base: 745 testes passando. Final: 7
 | S1 | feito | snapshots em paralelo |
 | S2 | descartado | conflita com S1: pular o massproperties de antes exige esperar o bodydetails |
 | S3 | feito | GET 1 retry em 429; POST nunca |
-| A1 | feito | AUDIT.md; achados 1-4 corrigidos com teste; 5-6 pendentes |
+| A1 | feito | AUDIT.md; achados 1-5 corrigidos com teste; 6 adiado de propósito |
 
 ## Requisições reais (limite 60, parar em 55)
 

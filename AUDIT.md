@@ -104,4 +104,5 @@ requisição do Onshape além do 429.
 - 1, 2, 3, 4: corrigidos nesta branch, cada um com teste. Os campos
   `curve.origin`/`curve.direction` não têm fixture real; falta conferir na
   API real.
-- 5, 6: pendentes.
+- 5: corrigido, com teste.
+- 6: adiado de propósito, conforme a própria correção ("não mexer agora").

@@ -62,8 +62,8 @@ not have permission").
 
 ### 12. Achados da auditoria ainda em aberto
 
-Ver `AUDIT.md`: busca que descarta itens em silêncio (5) e `server.py` com
-schema e execução separados (6). Os achados 1 a 4 foram corrigidos. Na
+Ver `AUDIT.md`: `server.py` com schema e execução separados (6), adiado de
+propósito. Os achados 1 a 5 foram corrigidos. Na
 correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.

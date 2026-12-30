@@ -4,6 +4,7 @@ import re
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 from urllib.parse import urlparse
+from loguru import logger
 from pydantic import BaseModel, Field
 from .client import OnshapeClient
 
@@ -141,10 +142,7 @@ class DocumentManager:
                 )
                 documents.append(doc)
             except Exception as e:
-                # Skip documents with invalid data - but log for debugging
-                import sys
-
-                print(f"Warning: Failed to parse document: {e}", file=sys.stderr)
+                logger.warning(f"Skipping document {doc_data.get('id')}: {e}")
                 continue
 
         return documents
@@ -228,7 +226,8 @@ class DocumentManager:
                     thumbnail=thumbnail_url,
                 )
                 documents.append(doc)
-            except Exception:
+            except Exception as e:
+                logger.warning(f"Skipping document {doc_data.get('id')}: {e}")
                 continue
 
         return documents
