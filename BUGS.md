@@ -60,11 +60,6 @@ not have permission").
   4. Para o 403: `get_document` no documento do link. Se der 403, não é
      público para a conta.
 
-### 9. Descrição do documento não editável
-
-Não existe ferramenta para editar a descrição de um documento já criado. A
-skill recriar-peca registra equipe e origem só na criação.
-
 ### 10. Schema de ferramenta em cache no cliente
 
 Depois de reconectar o servidor, a sessão do Claude Code continuou com o
@@ -80,6 +75,11 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- Descrição não editável (antigo item 9): nova ferramenta `editar_documento`
+  (`POST /api/v10/documents/{did}`, operationId updateDocumentAttributes,
+  confirmado na documentação do Onshape). Manda só `name`/`description`
+  dados; sem campos, recusa sem chamar a API. Falta o teste real.
 
 - Leitura de microversão (antigo item 7): as 6 ferramentas de leitura
   aceitam `microversionId` (exclusivo com `versionId`) e leem `/m/`, com

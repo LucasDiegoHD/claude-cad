@@ -379,6 +379,23 @@ class DocumentManager:
             f"/api/v6/documents/{document_id}/workspaces/{workspace_id}/copy", data=data
         )
 
+    async def update_document(
+        self, document_id: str, name: Optional[str] = None, description: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Update a document's name and/or description.
+
+        POST /api/v10/documents/{did} (operationId updateDocumentAttributes).
+        Only the fields given are sent.
+        """
+        data: Dict[str, Any] = {}
+        if name is not None:
+            data["name"] = name
+        if description is not None:
+            data["description"] = description
+        if not data:
+            raise ValueError("pass name and/or description")
+        return await self.client.post(f"/api/v10/documents/{document_id}", data=data)
+
     async def delete_document(self, document_id: str) -> Dict[str, Any]:
         """Delete (trash) a document.
 

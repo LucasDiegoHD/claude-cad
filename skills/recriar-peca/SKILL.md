@@ -122,8 +122,8 @@ Equipe: <equipe>
 Data: <AAAA-MM-DD>
 ```
 
-Se o documento já existir sem descrição, informe o usuário; o plugin ainda não
-tem ferramenta para editar a descrição.
+Se o documento já existir sem descrição, grave-a com `editar_documento`
+(`documentId` + `descricao`), só no documento da equipe, nunca na origem.
 
 ## Pendências conhecidas (ver BUGS.md)
 
@@ -143,8 +143,8 @@ tem ferramenta para editar a descrição.
   trocar uma entidade, remova-a por id (a cascata leva as restrições dela) e
   adicione de novo com ids novos. Se sobrar referência pendurada
   (`SKETCH_MISSING_LOCAL_REFERENCE`), passe o id que sumiu em `removeIds`.
-- Descrição do documento: só dá para gravar na criação. Confira o texto de
-  registro antes do `create_document`.
+- `editar_documento` (descrição depois da criação): testado só com mocks.
+  Confira o texto no Onshape na primeira vez.
 - Tipos de restrição: `VERTICAL`, `PARALLEL`, `PERPENDICULAR` e `EQUAL`
   entre linhas foram confirmados na API real. `ANGLE` ou `EQUAL` entre
   círculos falha (não se sabe qual), e `MIDPOINT` não foi validado. Para

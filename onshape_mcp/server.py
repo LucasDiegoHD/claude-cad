@@ -751,6 +751,23 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="editar_documento",
+            description=(
+                "Edit the name and/or description of an existing Onshape document you can "
+                "edit (e.g. to record team and source link after creation). Only the fields "
+                "given change. Never use it on a source document you were asked to keep read-only."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "nome": {"type": "string", "description": "New document name"},
+                    "descricao": {"type": "string", "description": "New document description"},
+                },
+                "required": ["documentId"],
+            },
+        ),
+        Tool(
             name="create_document",
             description=(
                 "Create a new Onshape document. Returns the documentId AND the main workspaceId "
@@ -3765,6 +3782,26 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
         except Exception as e:
             logger.exception("Unexpected error copying document")
             return [TextContent(type="text", text=f"Error copying document: {e}")]
+
+    elif name == "editar_documento":
+        if arguments.get("nome") is None and arguments.get("descricao") is None:
+            return [TextContent(type="text", text="Error: pass nome and/or descricao")]
+        try:
+            doc = await document_manager.update_document(
+                arguments["documentId"],
+                name=arguments.get("nome"),
+                description=arguments.get("descricao"),
+            )
+            return [TextContent(type="text", text=(
+                f"Document updated: {doc.get('name', '')}\n"
+                f"Document ID: {arguments['documentId']}\n"
+                f"Description: {doc.get('description', '')}"
+            ))]
+        except httpx.HTTPStatusError as e:
+            return [TextContent(type="text", text=f"Error updating document: API returned {e.response.status_code}: {e}")]
+        except Exception as e:
+            logger.exception("Unexpected error updating document")
+            return [TextContent(type="text", text=f"Error updating document: {e}")]
 
     elif name == "create_document":
         try:
