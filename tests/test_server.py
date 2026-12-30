@@ -2932,3 +2932,20 @@ class TestPlaneFeatureIdAsFaceId:
             })
         assert "expected 1" in result[0].text
         apply.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@patch("onshape_mcp.server.assembly_manager")
+async def test_get_assembly_features_shows_mate_limits(mock_manager):
+    mock_manager.get_features = AsyncMock(return_value={"features": [{
+        "btType": "BTMMate-64", "name": "Slider 1", "featureId": "m1",
+        "parameters": [
+            {"parameterId": "mateType", "value": "SLIDER"},
+            {"parameterId": "limitsEnabled", "value": True},
+            {"parameterId": "limitZMin", "expression": "0 mm", "value": 0.0},
+            {"parameterId": "limitZMax", "expression": "400 mm", "value": 0.0},
+        ],
+    }]})
+    result = await call_tool(
+        "get_assembly_features", {"documentId": "d", "workspaceId": "w", "elementId": "e"})
+    assert "limitsEnabled=True, limitZMin=0 mm, limitZMax=400 mm" in result[0].text

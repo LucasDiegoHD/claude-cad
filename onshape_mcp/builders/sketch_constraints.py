@@ -223,6 +223,25 @@ def _distance(refs: List[str], value: str,
     )
 
 
+def _half_space(ctype: str, refs: List[str], direction: Optional[str],
+                side: str) -> Dict[str, Any]:
+    """Which side of the line the point stays on.
+
+    Measured on Onshape's solver: halfSpace0 goes with a line in the first
+    ref, halfSpace1 with a line in the second.
+    """
+    lines = [i for i, r in enumerate(refs)
+             if r != "ext:origin" and not r.endswith((".start", ".end", ".center"))]
+    if ctype != "DISTANCE" or (direction or "MINIMUM").upper() != "MINIMUM" or len(lines) != 1:
+        raise ValueError(
+            "`side` only works on a DISTANCE without direction, between a line "
+            f"and a .start/.end/.center point; got {ctype} {refs}"
+        )
+    if side.upper() not in ("LEFT", "RIGHT"):
+        raise ValueError(f"`side` must be LEFT|RIGHT; got {side!r}")
+    return _enum_param(f"halfSpace{lines[0]}", "DimensionHalfSpace", side.upper())
+
+
 def _horizontal_distance(refs: List[str], value: str) -> Dict[str, Any]:
     return _distance(refs, value, direction="HORIZONTAL")
 
@@ -391,6 +410,7 @@ def serialize(
     entity: Optional[str] = None,
     value: Optional[Any] = None,
     direction: Optional[str] = None,
+    side: Optional[str] = None,
     constraint_id: Optional[str] = None,
     wire_entities: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
@@ -407,6 +427,8 @@ def serialize(
             VERTICAL_DISTANCE, ANGLE.
         direction: DISTANCE direction enum override (MINIMUM | HORIZONTAL | VERTICAL).
             Only read for DISTANCE.
+        side: LEFT | RIGHT of the line, seen from its start to its end. Only
+            for a point-to-line DISTANCE, which otherwise keeps the seed side.
         constraint_id: Optional stable user-level id for this constraint.
             Stamped onto the wire dict's `entityId` field so edit_sketch can
             find + remove this constraint by that id later. Leave None for
@@ -480,6 +502,8 @@ def serialize(
             f"Supported: {sorted(list(_ENTITY_REF_ONLY) + list(_DIMENSIONED) + list(_BINARY_PAIR))}"
         )
 
+    if side is not None:
+        out["parameters"].append(_half_space(ctype, refs, direction, side))
     if constraint_id:
         out["entityId"] = constraint_id
     return out

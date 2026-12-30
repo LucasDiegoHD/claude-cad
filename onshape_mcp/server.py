@@ -1227,7 +1227,9 @@ async def list_tools() -> list[Tool]:
                 "Supported types:\n"
                 "  Entity-ref only: HORIZONTAL, VERTICAL (LINES ONLY — not points), "
                 "COINCIDENT, TANGENT, CONCENTRIC, PARALLEL, PERPENDICULAR, EQUAL, MIDPOINT\n"
-                "  Dimensioned: DIAMETER, RADIUS, DISTANCE (add `direction: HORIZONTAL|VERTICAL|MINIMUM`), "
+                "  Dimensioned: DIAMETER, RADIUS, DISTANCE (add `direction: HORIZONTAL|VERTICAL|MINIMUM`; "
+                "point-to-line: add `side: LEFT|RIGHT` of the line seen start→end, "
+                "or the point may flip when the model moves), "
                 "ANGLE (value in degrees by default — string \"90 deg\" / \"1.57 rad\" for explicit units)\n"
                 "  Binary pair: OFFSET (offset entity + master — pair it with a DISTANCE "
                 "constraint on the same two for the offset length)\n"
@@ -1308,6 +1310,7 @@ async def list_tools() -> list[Tool]:
                                     "type": "string",
                                     "enum": ["MINIMUM", "HORIZONTAL", "VERTICAL"],
                                 },
+                                "side": {"type": "string", "enum": ["LEFT", "RIGHT"]},
                             },
                             "required": ["type"],
                         },
@@ -5083,6 +5086,13 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                         if p.get("parameterId") == "mateType":
                             line += f" | Type: {p.get('value', 'N/A')}"
                             break
+                    limits = [
+                        f"{p['parameterId']}={p.get('expression') or p.get('value')}"
+                        for p in params
+                        if str(p.get("parameterId", "")).startswith("limit")
+                    ]
+                    if limits:
+                        line += "\n   Limits: " + ", ".join(limits)
 
                 feature_lines.append(line)
 

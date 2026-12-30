@@ -115,7 +115,9 @@ Entity-ref only (no value): `HORIZONTAL`, `VERTICAL` (lines only),
 `EQUAL`, `MIDPOINT`.
 
 Dimensioned (require `value`): `DIAMETER`, `RADIUS`,
-`DISTANCE` (with `direction`: `MINIMUM | HORIZONTAL | VERTICAL`),
+`DISTANCE` (with `direction`: `MINIMUM | HORIZONTAL | VERTICAL`; for a
+point to a line, always add `side`: `LEFT | RIGHT` of the line seen from
+start to end, or the point can flip sides when a variable changes),
 `ANGLE` (value in degrees default; `"90 deg"` / `"1.57 rad"` for units).
 `ANGLE` keeps the side the seeds are on, so seed the lines near the final
 angle. With a `#variable`, the value is the angle between the two

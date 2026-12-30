@@ -1159,6 +1159,7 @@ class SketchBuilder:
                 entity=spec.get("entity"),
                 value=spec.get("value"),
                 direction=spec.get("direction"),
+                side=spec.get("side"),
                 constraint_id=spec.get("id"),
                 wire_entities=self.entities,
             )

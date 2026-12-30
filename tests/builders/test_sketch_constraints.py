@@ -399,3 +399,21 @@ def test_create_sketch_and_inspect_accept_external_refs():
     feature = {**sketch.build()["feature"], "featureId": "F1"}
     text = inspect_sketch({"features": [feature]})["text"]
     assert "l.start <-> external=" in text and "Origin" in text
+
+
+def test_distance_side_goes_with_the_line_ref():
+    r = serialize("DISTANCE", entities=["p.start", "ext:Fabc_0/l"], value="5 mm", side="LEFT")
+    assert _param(r, "halfSpace1")["value"] == "LEFT"
+    r = serialize("DISTANCE", entities=["l", "p.center"], value="5 mm", side="right")
+    assert _param(r, "halfSpace0")["value"] == "RIGHT"
+
+
+@pytest.mark.parametrize("ctype, refs, extra", [
+    ("DISTANCE", ["a.start", "b.end"], {"side": "LEFT"}),
+    ("DISTANCE", ["a", "b.end"], {"side": "UP"}),
+    ("DISTANCE", ["a", "b.end"], {"side": "LEFT", "direction": "VERTICAL"}),
+    ("RADIUS", ["a"], {"side": "LEFT"}),
+])
+def test_bad_side_is_refused(ctype, refs, extra):
+    with pytest.raises(ValueError):
+        serialize(ctype, entities=refs, value="5 mm", **extra)
