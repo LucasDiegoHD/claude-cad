@@ -8,11 +8,12 @@ arg, change a few numbers, and ship.
 **Use this BEFORE writing a custom FS feature from scratch.** Direct
 authorship of less-common ops (opHelix, opBlend, opThicken with non-
 trivial bodies) burns 5-15 turns on opaque REGEN_ERRORs. The recipes
-here have all been verified end-to-end against the live Onshape API.
+here were verified end-to-end against the live Onshape API, unless the table says otherwise.
 
 | Recipe | When to use |
 |---|---|
 | [`helix.fs`](helix.fs) | Threads (internal/external), springs (compression/extension), augers, screw conveyors, helical ribs. Anything where a 2D profile sweeps along a helical path. Avoids the broken `opHelix` API in favor of `opFitSpline + opSweep`. |
+| [`descrever-peca.fs`](descrever-peca.fs) | Prints a part as text (size, faces, holes, outline) for a person to paste in the chat. Used without the API, see [the walkthrough](../peca-publica-passo-a-passo.md). Not tested in Onshape yet. |
 
 ## Adding a new recipe
 
