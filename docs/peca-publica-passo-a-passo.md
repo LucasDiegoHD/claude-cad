@@ -18,13 +18,19 @@ Os botões do Onshape aparecem em inglês, em **negrito**. Se algum nome estiver
 2. Apague todo o texto que vier na aba nova.
 3. Copie todo o conteúdo do arquivo `docs/fs-cookbook/descrever-peca.fs`, cole na aba e clique em **Commit**. Se aparecer erro em vermelho, copie o erro e mande no chat.
 4. Abra a aba do Part Studio onde está a peça.
-5. Na barra de ferramentas, clique em **Add custom features**. Escolha o documento atual e depois **Descrever peça**.
+5. No fim da barra de ferramentas, abra a setinha do menu de features personalizadas. **Descrever peça** aparece em **Custom features in this workspace**. Não use **Add custom features**: esse botão busca em outros documentos e pede para criar uma versão.
 6. Clique na peça. Preencha o nome, a equipe e o link. Confirme no ✓.
 7. Abra o painel de avisos do FeatureScript, no ícone `{✓}` do lado direito.
 8. Copie da linha `001| PECA` até a linha `FIM`. Se o texto aparecer repetido, copie só a última vez.
 9. Cole no chat e diga o que quer mudar.
 
 A feature não altera a peça. Se quiser, apague-a da lista depois de copiar o texto.
+
+Se **Descrever peça** não aparecer, confira três coisas:
+
+- O Feature Studio e o Part Studio estão no **mesmo documento**.
+- Você clicou em **Commit** depois de colar.
+- O ícone `{✓}` do Feature Studio não está vermelho. Se estiver, clique nele e mande a mensagem no chat.
 
 ### O que o texto não conta
 
@@ -40,7 +46,7 @@ Antes desta etapa, o chat mostra o plano da peça e espera a sua aprovação.
 
 1. Crie um documento novo no Onshape, privado.
 2. Crie um Feature Studio, cole o arquivo da peça nova e clique em **Commit**, como na etapa 2.
-3. No Part Studio, clique em **Add custom features**, escolha a feature da peça e confirme no ✓.
+3. No Part Studio do mesmo documento, abra o menu de features personalizadas, escolha a feature da peça e confirme no ✓.
 4. Repita a etapa 2 na peça nova e cole o texto no chat, para a conferência.
 
 ## 4. Mudar uma medida
