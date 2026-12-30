@@ -117,6 +117,9 @@ Entity-ref only (no value): `HORIZONTAL`, `VERTICAL` (lines only),
 Dimensioned (require `value`): `DIAMETER`, `RADIUS`,
 `DISTANCE` (with `direction`: `MINIMUM | HORIZONTAL | VERTICAL`),
 `ANGLE` (value in degrees default; `"90 deg"` / `"1.57 rad"` for units).
+`ANGLE` keeps the side the seeds are on, so seed the lines near the final
+angle. With a `#variable`, the value is the angle between the two
+start→end directions.
 
 Binary pair: `OFFSET` (offset entity ↔ master; pair with a `DISTANCE`
 constraint on the same two entities for the offset length).
@@ -176,10 +179,11 @@ orders the two refs from the seeds, so seed the points on the side you want.
 - **Over-constraint surfaces as `SKETCH_SOLVE_FAILED` /
   `SKETCH_UNSOLVABLE_CONSTRAINT` WARNING.** Onshape's REST API does
   NOT return per-constraint diagnostics — silence is a platform
-  limitation. Recovery is client-side bisection: give every
-  `addConstraint` an explicit `id`, and when a solve fails use
-  `edit_sketch` with `removeIds` to drop half the last-added
-  constraints, re-POST, and binary-search. Typical culprits:
+  limitation. The plugin undoes the failed call (`rolled_back: true`):
+  a new sketch is deleted, an edited one returns to its previous
+  version. Recovery: create the sketch with few constraints, then add
+  the rest in small groups with `edit_sketch`. The group that fails
+  contains the culprit. Typical culprits:
   mutually exclusive pairs (PARALLEL + PERPENDICULAR on the same
   two lines), redundant positional constraints (COINCIDENT chain
   over-specifying endpoints), or tangent-line geometry that forces
@@ -224,6 +228,7 @@ Face/edge IDs are strings like `JHK`, `JNC`, `JHl`. Drop them verbatim into tool
 
 - `status == "OK"` → feature built cleanly.
 - `status == "INFO"` → Onshape auto-adjusted something. `ok=True` but READ `error_message`: common notes include "extrude was through-all auto-clamped" (fine) and "nothing was cut" (bad — you probably got the extrude direction wrong).
+- `rolled_back == true` → a sketch failed and was undone; the tree is as it was before the call. Fix the cause and call again. Do not reuse the `feature_id` of a failed `create_sketch`.
 - `status == "WARNING"` → feature built but Onshape is concerned. Read and decide.
 - `status == "ERROR"` → feature did not build. Do NOT add more features on top of it. Either fix the parameters and re-POST via `update_feature`, or `delete_feature_by_name` and retry.
 

@@ -388,6 +388,27 @@ async def edit_sketch(
         feature_id=sketch_feature_id,
     )
 
+    # An edit that breaks a healthy sketch is undone. A sketch that was already
+    # broken keeps the edit, so it can be repaired step by step.
+    state_before = (features_doc.get("featureStates") or {}).get(sketch_feature_id) or {}
+    if (
+        apply_result.status in ("WARNING", "ERROR")
+        and state_before.get("featureStatus") in ("OK", "INFO")
+    ):
+        try:
+            restored = await apply_feature_and_check(
+                client,
+                document_id,
+                workspace_id,
+                element_id,
+                {"feature": target},
+                operation="update",
+                feature_id=sketch_feature_id,
+            )
+            apply_result.rolled_back = restored.ok
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Could not restore sketch {sketch_feature_id}: {e}")
+
     # Recompute removed_entity_ids from the diff for the bookkeeping
     # field so the caller sees exactly what disappeared (mirrors what
     # _merge already used internally).

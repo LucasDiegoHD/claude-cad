@@ -24,17 +24,17 @@ Binary-pair constraint (ref + enum, no Quantity):
 Types confirmed against the clevis probe: HORIZONTAL, COINCIDENT,
 TANGENT, CONCENTRIC, DIAMETER, RADIUS, DISTANCE, OFFSET.
 Confirmed by the 2026-12-30 live probe (PROGRESS.md, A2): VERTICAL (line),
-PARALLEL, PERPENDICULAR, EQUAL (two lines).
-Suspect: ANGLE or EQUAL (two circles) -- one of them made a solvable sketch
-report SKETCH_UNSOLVABLE_CONSTRAINT; the probe stopped before telling which.
-Unverified: MIDPOINT.
+PARALLEL, PERPENDICULAR, EQUAL (two lines, two circles).
+ANGLE and MIDPOINT parameter names were confirmed on Onshape's solver through
+FeatureScript skConstraint (PROGRESS.md, R5).
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
-from ._units import parse_length
+from ._units import parse_angle_radians, parse_length
 
 
 _CONSTRAINT_DEFAULTS = {
@@ -88,6 +88,14 @@ def _enum_param(parameter_id: str, enum_name: str, value: str) -> Dict[str, Any]
         "btType": "BTMParameterEnum-145",
         "namespace": "",
         "enumName": enum_name,
+        "value": value,
+        "parameterId": parameter_id,
+    }
+
+
+def _bool_param(parameter_id: str, value: bool) -> Dict[str, Any]:
+    return {
+        "btType": "BTMParameterBoolean-144",
         "value": value,
         "parameterId": parameter_id,
     }
@@ -189,7 +197,21 @@ def _vertical_distance(refs: List[str], value: str) -> Dict[str, Any]:
     return _distance(refs, value, direction="VERTICAL")
 
 
-def _angle(refs: List[str], value: str) -> Dict[str, Any]:
+def _midpoint(refs: List[str]) -> Dict[str, Any]:
+    """Point at the middle of a line. Onshape rejects localFirst/localSecond here."""
+    if len(refs) != 2:
+        raise ValueError(f"MIDPOINT takes exactly 2 entity refs; got {len(refs)}")
+    return _wrap(
+        "MIDPOINT",
+        [
+            _ref_param("localEntity1", refs[0]),
+            _ref_param("localEntity2", refs[1]),
+        ],
+    )
+
+
+def _angle(refs: List[str], value: str,
+           wire_entities: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     if len(refs) != 2:
         raise ValueError(f"ANGLE takes 2 entity refs; got {len(refs)}")
     # Angle expressions should carry a unit ("90 deg", "1.57 rad"); bare
@@ -201,8 +223,31 @@ def _angle(refs: List[str], value: str) -> Dict[str, Any]:
             _ref_param("localFirst", refs[0]),
             _ref_param("localSecond", refs[1]),
             _quantity_param("angle", expr),
+            *_angle_sense(refs, expr, wire_entities or []),
         ],
     )
+
+
+def _angle_sense(refs: List[str], expr: str,
+                 wire_entities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`aligned` + `clockwise` flags, without which the solver rejects ANGLE.
+
+    Measured on Onshape: the angle from the first line's direction to the
+    second's solves to +v (aligned), -v (aligned, clockwise), v-180 (neither)
+    or 180-v (clockwise). Pick the one nearest the seeds.
+    """
+    a, b = (_seed_direction(r, wire_entities) for r in refs)
+    seed = 0.0
+    if a is not None and b is not None:
+        seed = math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+    try:
+        v = parse_angle_radians(expr)
+        aligned = abs(abs(seed) - v) <= abs(abs(seed) - (math.pi - v))
+    except ValueError:
+        # "#variable": value unknown here, so read it as start->end to start->end.
+        aligned = True
+    clockwise = seed < 0 if aligned else seed > 0
+    return [_bool_param("aligned", aligned), _bool_param("clockwise", clockwise)]
 
 
 # -----------------------------------------------------------------------
@@ -284,9 +329,8 @@ _ENTITY_REF_ONLY = {
     # EQUAL accepts two lines (equal length) OR two circles/arcs
     # (equal radius) — no type marker, same wire shape.
     "EQUAL": "pair",
-    # MIDPOINT: localFirst is a point sub-ref (.start/.end/etc), localSecond
-    # is a curve entity. Pins the point to the curve's midpoint.
-    "MIDPOINT": "pair",
+    # MIDPOINT: a point ref (.start/.center/point id) and a line, in any order.
+    "MIDPOINT": "midpoint",
     # POINT_ON is intentionally NOT a distinct type — it's just COINCIDENT
     # with a point sub-ref as the first arg. Callers should use COINCIDENT.
     # We reject the alias explicitly in serialize() to keep the surface small.
@@ -335,7 +379,8 @@ def serialize(
             one-shot create_sketch constraints that won't be edited.
         wire_entities: Optional BTMSketch-151 entities of the same sketch.
             Used to order point-to-point HORIZONTAL/VERTICAL DISTANCE refs
-            so the signed wire dimension matches the seeds.
+            so the signed wire dimension matches the seeds, and to pick the
+            side of an ANGLE.
     """
     ctype = constraint_type.upper().replace("-", "_").replace(" ", "_")
     if entity is not None:
@@ -370,6 +415,8 @@ def serialize(
         shape = _ENTITY_REF_ONLY[ctype]
         if shape == "single":
             out = _single_ref(ctype, refs)
+        elif shape == "midpoint":
+            out = _midpoint(refs)
         else:
             out = _pair_ref(ctype, refs)
     elif ctype in _DIMENSIONED:
@@ -380,6 +427,8 @@ def serialize(
             if wire_entities and direction.upper() in ("HORIZONTAL", "VERTICAL"):
                 refs = _order_by_seed(refs, direction.upper(), wire_entities)
             out = _distance(refs, value, direction=direction)
+        elif ctype == "ANGLE":
+            out = _angle(refs, value, wire_entities)
         else:
             out = fn(refs, value)
     elif ctype in _BINARY_PAIR:
@@ -410,6 +459,15 @@ def _seed_point(ref: str, wire_entities: List[Dict[str, Any]]) -> Optional[tuple
         t = ent.get("startParam" if sub == "start" else "endParam", 0.0)
         return (g["pntX"] + g["dirX"] * t, g["pntY"] + g["dirY"] * t)
     return None  # shortcut: arc start/end seeds not computed, add if a sketch needs it
+
+
+def _seed_direction(ref: str, wire_entities: List[Dict[str, Any]]) -> Optional[tuple]:
+    """Seed unit direction (x, y) of a line, or None if `ref` is not a line."""
+    ent = next((e for e in wire_entities if e.get("entityId") == ref), None)
+    g = (ent or {}).get("geometry") or {}
+    if g.get("btType") != "BTCurveGeometryLine-117":
+        return None
+    return (g["dirX"], g["dirY"])
 
 
 def _order_by_seed(refs: List[str], direction: str,

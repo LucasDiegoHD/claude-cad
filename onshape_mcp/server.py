@@ -2489,9 +2489,8 @@ def _enum_specific_hints(error_message: Optional[str]) -> list[str]:
     # satisfy the constraint set. Onshape's API does NOT surface per-constraint
     # diagnostics anywhere in the response (live-probed 2026-04-18; featureState
     # is just WARNING with no detail, entity geometry is still the seed values).
-    # Best recovery is client-side bisection — remove half the added constraints
-    # via edit_sketch.removeIds, re-POST; binary search narrows the offender
-    # in log(N) turns. Typical culprits: mutually exclusive pairs (PARALLEL +
+    # Best recovery is to add constraints in small groups via edit_sketch: a
+    # failing group is rolled back and contains the offender. Typical culprits: mutually exclusive pairs (PARALLEL +
     # PERPENDICULAR on same entity pair), redundant positional constraints
     # (COINCIDENT chain over-specifying endpoints), or an arc whose endpoints
     # are already pinned by tangent lines to different circles.
@@ -2501,10 +2500,10 @@ def _enum_specific_hints(error_message: Optional[str]) -> list[str]:
             "SKETCH_SOLVE_FAILED / SKETCH_UNSOLVABLE_CONSTRAINT: Onshape's solver "
             "couldn't satisfy the constraint set. Onshape's REST API does NOT "
             "return per-constraint diagnostics — silence here is a platform "
-            "limit, not a missing feature. Recovery: use edit_sketch with "
-            "removeIds to bisect. Remove ~half the last-added constraint ids, "
-            "re-POST; whichever half regens is the safe half, repeat on the "
-            "failing half. Most common triggers: mutually exclusive pairs "
+            "limit, not a missing feature. Recovery: create the sketch with the "
+            "entities and few constraints, then add the rest in small groups "
+            "with edit_sketch. A group that fails is undone automatically and "
+            "contains the culprit. Most common triggers: mutually exclusive pairs "
             "(PARALLEL + PERPENDICULAR on the same pair of lines), redundant "
             "positional constraints (COINCIDENT chain over-specifying endpoints), "
             "or tangent lines forcing an arc into an impossible geometry. "
@@ -2536,6 +2535,14 @@ def _hints_for_result(result: FeatureApplyResult) -> list[str]:
     """
     status = result.status
     enum_hints = _enum_specific_hints(result.error_message)
+
+    if result.rolled_back:
+        return enum_hints + [
+            "The change was undone: the feature tree is as it was before this "
+            "call. A sketch that failed on creation was deleted, so its "
+            "feature_id is gone: fix the cause and call create_sketch again. A "
+            "sketch that failed on edit_sketch is back to its previous version."
+        ]
 
     if status in ("OK", "INFO"):
         generic = [
@@ -2607,6 +2614,8 @@ def _feature_apply_json(
         "feature_name": result.feature_name,
         "error_message": result.error_message,
     }
+    if result.rolled_back:
+        payload["rolled_back"] = True
     if tool_name:
         payload["tool"] = tool_name
     if warnings:
@@ -4365,6 +4374,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 "feature_type": apply.feature_type,
                 "feature_name": apply.feature_name,
                 "error_message": apply.error_message,
+                "rolled_back": apply.rolled_back,
                 "added_entity_ids": result.added_entity_ids,
                 "added_constraint_ids": result.added_constraint_ids,
                 "removed_entity_ids": result.removed_entity_ids,

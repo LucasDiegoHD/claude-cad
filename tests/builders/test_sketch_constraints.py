@@ -9,6 +9,8 @@ the serializer output.
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from onshape_mcp.builders.sketch_constraints import (
@@ -56,7 +58,7 @@ def test_single_ref_rejects_pair_input():
 
 @pytest.mark.parametrize("ctype", [
     "COINCIDENT", "TANGENT", "CONCENTRIC", "PARALLEL", "PERPENDICULAR",
-    "EQUAL", "MIDPOINT",
+    "EQUAL",
 ])
 def test_pair_ref_constraints(ctype):
     r = serialize(ctype, entities=["a", "b"])
@@ -64,6 +66,13 @@ def test_pair_ref_constraints(ctype):
     assert _refs(r) == ["a", "b"]
     assert _param(r, "localFirst")["value"] == "a"
     assert _param(r, "localSecond")["value"] == "b"
+
+
+def test_midpoint_uses_its_own_parameter_names():
+    r = serialize("MIDPOINT", entities=["p", "line1"])
+    assert _param(r, "localEntity1")["value"] == "p"
+    assert _param(r, "localEntity2")["value"] == "line1"
+    assert _refs(r) == ["p", "line1"]
 
 
 def test_coincident_with_subpoint():
@@ -293,3 +302,44 @@ def test_point_to_line_and_minimum_are_untouched():
     r = serialize("DISTANCE", entities=["origin", "c.center"], value="30 mm",
                   wire_entities=_WIRE)
     assert _refs(r) == ["origin", "c.center"]
+
+
+# Solver results measured on Onshape for (aligned, clockwise), PROGRESS.md R5.
+_SOLVED = {
+    (True, False): lambda v: v,
+    (True, True): lambda v: -v,
+    (False, False): lambda v: v - 180,
+    (False, True): lambda v: 180 - v,
+}
+
+
+@pytest.mark.parametrize("seed, value, solved", [
+    (36, "30 deg", 30),
+    (-36, "30 deg", -30),
+    (144, "30 deg", 150),
+    (-144, "30 deg", -150),
+    (118, "120 deg", 120),
+    (-62, "120", -60),
+    (95, "90 deg", 90),
+    (36, "#tilt", None),
+    (-36, "#tilt", None),
+])
+def test_angle_solves_on_the_seeded_side(seed, value, solved):
+    rad = math.radians(seed)
+    wire = [
+        serialize_entity_spec({"id": "a", "type": "line", "start": [0, 0], "end": [40, 0]}),
+        serialize_entity_spec({"id": "b", "type": "line", "start": [60, 0],
+                               "end": [60 + 30 * math.cos(rad), 30 * math.sin(rad)]}),
+    ]
+    r = serialize("ANGLE", entities=["a", "b"], value=value, wire_entities=wire)
+    sense = (_param(r, "aligned")["value"], _param(r, "clockwise")["value"])
+    if solved is None:
+        assert sense == (True, seed < 0)
+    else:
+        assert _SOLVED[sense](float(value.split()[0])) == solved
+
+
+def test_angle_without_seeds_still_sends_the_required_flags():
+    r = serialize("ANGLE", entities=["a", "b"], value="30 deg")
+    assert _param(r, "aligned")["value"] is True
+    assert _param(r, "clockwise")["value"] is False

@@ -23,20 +23,13 @@ shell. thicken, pattern e revolve não mandam mais `queryStatement: null`,
 `deterministicIds: []` nem `queryString: ""`, o mesmo formato que deu 400 no
 extrude (teste `tests/builders/test_v9_payload_fields.py`).
 
-### 5. Tipos de restrição: ANGLE ou EQUAL de círculos falha
+### 5. ANGLE e MIDPOINT: falta conferir pelo create_sketch
 
-Na API real (PROGRESS.md, A2) funcionaram VERTICAL (linha), PARALLEL,
-PERPENDICULAR e EQUAL entre linhas. Num sketch sem conflito geométrico,
-ANGLE (30° entre duas linhas) e EQUAL entre dois círculos, juntos, deram
-`SKETCH_UNSOLVABLE_CONSTRAINT`. A bissecção parou antes de separar os dois.
-MIDPOINT ficou indeterminado.
-
-- Contorno: em vez de EQUAL entre círculos, use DIAMETER nos dois com a mesma
-  variável. Evite ANGLE e MIDPOINT até fechar o item.
-- Para fechar (cerca de 6 requisições): um sketch só com duas linhas e um
-  ANGLE; outro só com dois círculos e um EQUAL; outro com MIDPOINT. Se o
-  ANGLE falhar, suspeite de sinal, como na DISTANCE (troque a ordem das
-  linhas).
+Os dois eram recusados com `SKETCH_UNSOLVABLE_CONSTRAINT` por erro no formato
+enviado. ANGLE exige `aligned` e `clockwise`; MIDPOINT usa `localEntity1` e
+`localEntity2`. O formato novo foi provado no solver do Onshape por
+FeatureScript (PROGRESS.md, R5), mas ainda não por REST com o `create_sketch`
+corrigido. EQUAL entre círculos sempre funcionou.
 
 ### 8. copiar_documento: casos não testados na API real
 

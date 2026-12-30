@@ -177,8 +177,8 @@ def _summarize_constraint(constraint: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "id": cid,
         "constraintType": ctype,
-        "localFirst": _s("localFirst"),
-        "localSecond": _s("localSecond"),
+        "localFirst": _s("localFirst") or _s("localEntity1"),  # MIDPOINT
+        "localSecond": _s("localSecond") or _s("localEntity2"),
         "externalFirst": _s("externalFirst"),
         "externalSecond": _s("externalSecond"),
     }

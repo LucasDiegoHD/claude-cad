@@ -10,7 +10,7 @@ Branch: `feat/roadmap-velocidade-auditoria`. Base: 745 testes passando. Final: 7
 | R2 | feito (mock) | bbox por GET boundingboxes; FS via link recusado |
 | R3 | feito | reclassificado, sem investigar |
 | R4 | parcial | fillet/chamfer/offset_plane OK real; thicken/pattern/revolve sem campos vazios; shell/pattern/revolve/thicken/boolean sem teste real |
-| R5 | parcial | 4 tipos confirmados; ANGLE ou EQUAL círculos falha; MIDPOINT indeterminado |
+| R5 | feito (solver) | ANGLE e MIDPOINT corrigidos; EQUAL círculos OK; falta conferir pelo create_sketch |
 | R6 | feito | paginação de 20 |
 | R7 | feito (mock) | microversionId |
 | R8 | feito (docs) | passos de teste real no BUGS #8 |
@@ -73,6 +73,24 @@ A6 (describe final) pulado para ficar longe do limite.
 - **A4 (R2).** POST `/featurescript` em versão vinculada (`linkDocumentId`)
   dá 403.
 - **A5 (R6).** `limit=30` dá 400.
+
+## R5: ANGLE e MIDPOINT
+
+- Isolados pelo `create_sketch` antigo: EQUAL (círculos) OK; ANGLE e MIDPOINT
+  dão `SKETCH_UNSOLVABLE_CONSTRAINT`, em qualquer ordem das referências.
+- Testado com `skConstraint` em `eval_featurescript`, que não grava nada.
+  ANGLE sem `aligned`/`clockwise` falha. Com eles, 16 de 16 casos OK. O ângulo
+  da 1ª para a 2ª linha, para um valor v, resolve em:
+
+  | aligned | clockwise | ângulo |
+  |---------|-----------|--------|
+  | true | false | v |
+  | true | true | −v |
+  | false | false | v − 180 |
+  | false | true | 180 − v |
+
+- MIDPOINT com `localEntity1`/`localEntity2` OK nas duas ordens, erro 0 mm.
+- Os sketches de teste e o "A2 tipos" foram apagados do documento.
 
 ## Corpos de erro
 

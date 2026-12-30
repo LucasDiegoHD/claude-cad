@@ -11,9 +11,11 @@ import pytest
 
 from onshape_mcp.api.feature_apply import (
     apply_assembly_feature_and_check,
+    apply_feature_and_check,
     update_feature_params_and_check,
     FeatureApplyResult,
 )
+from onshape_mcp.api.sketch_edit import edit_sketch
 
 
 class TestApplyAssemblyFeatureAndCheck:
@@ -277,3 +279,83 @@ async def test_update_reports_post_error_status(onshape_client):
     assert result.ok is False
     assert result.status == "ERROR"
     assert "positive" in (result.error_message or "")
+
+
+def _sketch_client(onshape_client, statuses, state_before="OK"):
+    """Client whose feature POSTs report `statuses` in order; records feature POST bodies."""
+    states = iter(statuses)
+    posted = []
+
+    async def post(path, data=None, **_):
+        if path.endswith("/featurescript"):
+            return {}
+        posted.append(data["feature"])
+        return {
+            "feature": {"featureId": "F/1", "name": "s", "btType": "BTMSketch-151"},
+            "featureState": {"featureStatus": next(states)},
+        }
+
+    onshape_client.post = AsyncMock(side_effect=post)
+    onshape_client.delete = AsyncMock(return_value={})
+    onshape_client.get = AsyncMock(return_value={
+        "features": [{
+            "featureId": "F/1", "btType": "BTMSketch-151",
+            "entities": [{"entityId": "l1"}], "constraints": [],
+        }],
+        "featureStates": {"F/1": {"featureStatus": state_before}},
+    })
+    return posted
+
+
+class TestFailedSketchRollback:
+    """A rejected sketch must not stay red in the user's feature tree."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status, bt_type, deleted", [
+        ("WARNING", "BTMSketch-151", True),
+        ("ERROR", "BTMSketch-151", True),
+        ("OK", "BTMSketch-151", False),
+        ("INFO", "BTMSketch-151", False),
+        ("STRANGE", "BTMSketch-151", False),
+        ("ERROR", "BTMFeature-134", False),
+    ])
+    async def test_create(self, onshape_client, status, bt_type, deleted):
+        _sketch_client(onshape_client, [status])
+        result = await apply_feature_and_check(
+            onshape_client, "d", "w", "e", {"feature": {"btType": bt_type}},
+        )
+        assert result.rolled_back is deleted
+        assert onshape_client.delete.await_count == int(deleted)
+        if deleted:
+            assert onshape_client.delete.await_args[0][0].endswith("/features/featureid/F%2F1")
+
+    @pytest.mark.asyncio
+    async def test_delete_failure_keeps_the_original_error(self, onshape_client):
+        _sketch_client(onshape_client, ["WARNING"])
+        onshape_client.delete = AsyncMock(side_effect=RuntimeError("boom"))
+        result = await apply_feature_and_check(
+            onshape_client, "d", "w", "e", {"feature": {"btType": "BTMSketch-151"}},
+        )
+        assert result.status == "WARNING"
+        assert result.rolled_back is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("before, statuses, rolled_back", [
+        ("OK", ["WARNING", "OK"], True),
+        ("OK", ["WARNING", "WARNING"], False),
+        ("OK", ["OK"], False),
+        ("WARNING", ["WARNING"], False),
+    ])
+    async def test_edit(self, onshape_client, before, statuses, rolled_back):
+        posted = _sketch_client(onshape_client, statuses, state_before=before)
+        result = await edit_sketch(
+            onshape_client, "d", "w", "e", "F/1",
+            add_constraints=[{"id": "h", "type": "HORIZONTAL", "entity": "l1"}],
+        )
+        assert result.apply.status == statuses[0]
+        assert result.apply.rolled_back is rolled_back
+        assert len(posted) == len(statuses)
+        assert len(posted[0]["constraints"]) == 1
+        if len(posted) == 2:
+            assert posted[1]["constraints"] == []
+        onshape_client.delete.assert_not_awaited()

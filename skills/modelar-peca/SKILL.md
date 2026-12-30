@@ -81,14 +81,16 @@ pedir mudanças, refaça o plano e pergunte de novo.
      `changes` ou com `describe_part_studio`;
    - se der ERROR ou WARNING, pare e corrija a mesma feature
      (`update_feature` ou `edit_sketch`). Não empilhe features de correção.
+     Com `rolled_back: true`, o sketch já foi desfeito: corrija a causa e
+     chame a ferramenta de novo.
 4. Sketches constraint-first, com `#variavel` nas dimensões. Pendências
    conhecidas (BUGS.md):
    - O ponto `origin` do sketch é livre, não a origem do plano. Ancore furos
      com cota ponto-linha num contorno já posicionado.
    - Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal. O builder ordena pelas
      sementes, então ponha cada semente do lado certo.
-   - Evite `ANGLE`, `MIDPOINT` e `EQUAL` entre círculos. Para círculos
-     iguais, use `DIAMETER` com a mesma variável.
+   - `ANGLE` segue as sementes: desenhe as linhas já perto do ângulo final.
+     Com `#variavel`, o valor é o ângulo entre os sentidos início→fim.
    - O bloco `changes` pode trazer a bbox errada. Para medir, use
      `get_bounding_box`.
 5. Se mudar de ideia no meio (uma feature do plano não funciona), pare e

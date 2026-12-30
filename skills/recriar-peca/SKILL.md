@@ -93,7 +93,9 @@ explícita. Não modele nada sem ela.
    - crie a feature;
    - confira status OK e o efeito esperado (corpos, faces novas, volume);
    - se der ERROR ou WARNING, pare, diagnostique e corrija a mesma feature
-     antes de seguir. Não empilhe features de correção.
+     antes de seguir. Não empilhe features de correção. Com
+     `rolled_back: true`, o sketch já foi desfeito: corrija a causa e chame
+     a ferramenta de novo.
 4. Prefira sketches com restrições (constraint-first), ancorados na origem,
    com dimensões como `#variavel`. Furos podem sair no mesmo sketch do
    contorno: o extrude NEW deixa os laços internos vazados.
@@ -146,9 +148,10 @@ Se o documento já existir sem descrição, grave-a com `editar_documento`
 - `editar_documento` (descrição depois da criação): testado só com mocks.
   Confira o texto no Onshape na primeira vez.
 - Tipos de restrição: `VERTICAL`, `PARALLEL`, `PERPENDICULAR` e `EQUAL`
-  entre linhas foram confirmados na API real. `ANGLE` ou `EQUAL` entre
-  círculos falha (não se sabe qual), e `MIDPOINT` não foi validado. Para
-  círculos iguais, use `DIAMETER` com a mesma variável em cada um.
+  entre linhas ou círculos foram confirmados na API real. `ANGLE` e
+  `MIDPOINT` foram corrigidos e provados só no solver: confira o resultado
+  na primeira vez. `ANGLE` segue as sementes; com `#variavel`, o valor é o
+  ângulo entre os sentidos início→fim.
 - Fillet, chamfer e offset_plane foram validados na API real. Pattern,
   revolve, thicken, shell e boolean ainda não: na primeira vez, confira o
   resultado com mais cuidado.

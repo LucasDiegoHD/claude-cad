@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -44,6 +45,8 @@ class FeatureApplyResult(BaseModel):
     feature_type: str
     error_message: Optional[str] = None
     changes: Optional[Dict[str, Any]] = None
+    # True when a failed sketch was undone, so the tree is as it was before the call.
+    rolled_back: bool = False
     raw: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -157,6 +160,22 @@ async def apply_feature_and_check(
         )
         error_message = _extract_error_message(state or {}, fs_status=fs_status)
 
+    # A sketch the solver rejects is useless downstream and stays red in the
+    # user's tree, so remove it. UNKNOWN is left alone: it may have built.
+    rolled_back = False
+    sent = feature_payload.get("feature") or {}
+    if (
+        operation == "create"
+        and status in ("WARNING", "ERROR")
+        and sent.get("btType") == "BTMSketch-151"
+        and real_feature_id
+    ):
+        try:
+            await client.delete(f"{base}/featureid/{quote(real_feature_id, safe='')}")
+            rolled_back = True
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Could not remove failed sketch {real_feature_id}: {e}")
+
     # After-snapshot + diff. Only if caller asked AND before-snapshot succeeded
     # AND the feature actually built (diffing after an ERROR would likely just
     # show the pre-feature state unchanged).
@@ -182,6 +201,7 @@ async def apply_feature_and_check(
         feature_type=feature_type,
         error_message=error_message,
         changes=changes,
+        rolled_back=rolled_back,
         raw=response if isinstance(response, dict) else {},
     )
 
