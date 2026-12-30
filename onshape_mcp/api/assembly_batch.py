@@ -1,4 +1,4 @@
-"""Insert several instances in an assembly and place each one, in one call."""
+"""Insert several instances in an assembly and place each one, in one request."""
 
 from __future__ import annotations
 
@@ -22,35 +22,37 @@ def placement(spec: Dict[str, Any]) -> List[float]:
     return m
 
 
+def _instance(spec: Dict[str, Any], document_id: str) -> Dict[str, Any]:
+    source = spec.get("documentId") or document_id
+    if source != document_id and not spec.get("versionId"):
+        raise ValueError("a part of another document needs versionId (see find_library_parts)")
+    if not spec.get("isAssembly") and not spec.get("partId"):
+        raise ValueError("pass partId, or isAssembly for an assembly")
+    out = {"documentId": source, "elementId": spec["partStudioElementId"],
+           "isAssembly": bool(spec.get("isAssembly")), "isWholePartStudio": False}
+    for key, value in (("partId", spec.get("partId")), ("versionId", spec.get("versionId")),
+                       ("configuration", spec.get("configuration")), ("isFixed", spec.get("fixed"))):
+        if value:
+            out[key] = value
+    return out
+
+
 async def add_instances(
     assemblies: AssemblyManager, document_id: str, workspace_id: str, element_id: str,
     specs: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Returns one row per spec. A failure names the instances already inserted."""
+    """Returns one row per spec, in order. Onshape inserts all of them or none."""
     where = (document_id, workspace_id, element_id)
-    matrices = [placement(s) for s in specs]  # a bad spec must fail before the first insert
-
-    async def instances() -> List[Dict[str, Any]]:
-        doc = await assemblies.get_assembly_definition(*where)
-        return doc.get("rootAssembly", {}).get("instances", [])
-
-    known = {i["id"] for i in await instances()}
-    done: List[Dict[str, Any]] = []
-    try:
-        for spec, matrix in zip(specs, matrices):
-            await assemblies.add_instance(*where, spec["partStudioElementId"], spec["partId"])
-            # The insert answers {}, so the new id comes from the instance list.
-            new = [i for i in await instances() if i["id"] not in known]
-            if len(new) != 1:
-                raise RuntimeError(f"expected 1 new instance, found {len(new)}")
-            known.add(new[0]["id"])
-            done.append({"instance_id": new[0]["id"], "name": new[0].get("name"), "placed": False})
-            await assemblies.transform_occurrences(
-                *where, [{"path": [new[0]["id"]], "transform": matrix}], is_relative=False)
-            done[-1]["placed"] = True
-    except Exception as e:
+    groups = [{"transform": placement(s), "instances": [_instance(s, document_id)]} for s in specs]
+    answer = await assemblies.client.post(
+        f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}/transformedinstances",
+        data={"transformGroups": groups})
+    rows = answer.get("insertInstanceResponses") or []
+    ids = [((r.get("occurrences") or [{}])[0].get("path") or [None])[0] for r in rows]
+    if len(ids) != len(specs) or None in ids:
         raise RuntimeError(
-            f"Stopped at instance {len(done) + (not done or done[-1]['placed'])} of {len(specs)}: {e}. "
-            f"Already in the assembly: {done}. Do not send those again."
-        ) from e
-    return done
+            "Onshape accepted the insert but did not return the instance ids. "
+            "Read them with get_assembly and do not send the insert again.")
+    doc = await assemblies.get_assembly_definition(*where)
+    names = {i["id"]: i.get("name") for i in doc.get("rootAssembly", {}).get("instances", [])}
+    return [{"instance_id": i, "name": names.get(i)} for i in ids]

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import quote
 
@@ -50,12 +51,31 @@ class FeatureApplyResult(BaseModel):
     raw: Dict[str, Any] = Field(default_factory=dict)
 
 
-async def _snapshot(client: OnshapeClient, did: str, wid: str, eid: str):
-    """bodydetails + massproperties in parallel: one round trip instead of two."""
+# (document, workspace, element) -> (client, client.writes, time, snapshot)
+_last_snapshot: Dict[tuple, tuple] = {}
+_SNAPSHOT_SECONDS = 120
+
+
+async def _snapshot(client: OnshapeClient, did: str, wid: str, eid: str, *, reuse: bool = False):
+    """bodydetails + massproperties in parallel: one round trip instead of two.
+
+    `reuse` accepts the snapshot taken after the previous feature, which saves
+    2 calls of the annual quota. An edit made in the browser within the time
+    limit would show up in the next `changes`.
+    """
+    key = (did, wid, eid)
+    kept = _last_snapshot.get(key)
+    if (reuse and kept and kept[0] is client and kept[1] == client.writes
+            and time.monotonic() - kept[2] < _SNAPSHOT_SECONDS):
+        return kept[3]
+    writes = getattr(client, "writes", None)
     base = f"/api/v9/partstudios/d/{did}/w/{wid}/e/{eid}"
-    return await asyncio.gather(
+    snapshot = await asyncio.gather(
         client.get(f"{base}/bodydetails"), client.get(f"{base}/massproperties")
     )
+    if isinstance(client, OnshapeClient):
+        _last_snapshot[key] = (client, writes, time.monotonic(), snapshot)
+    return snapshot
 
 
 async def apply_feature_and_check(
@@ -112,13 +132,18 @@ async def apply_feature_and_check(
     mass_before: Optional[Dict[str, Any]] = None
     if track_changes:
         try:
-            bd, mass_before = await _snapshot(client, document_id, workspace_id, element_id)
+            bd, mass_before = await _snapshot(
+                client, document_id, workspace_id, element_id, reuse=True)
             bodies_before = bd.get("bodies") or []
         except Exception as e:  # noqa: BLE001
             logger.warning(f"track_changes: before-snapshot failed ({e}); skipping diff")
             bodies_before = None
 
     response = await client.post(path, data=feature_payload)
+    sent = feature_payload.get("feature") or {}
+    if (operation == "create" and isinstance(client, OnshapeClient)
+            and (sent.get("btType") == "BTMSketch-151" or sent.get("featureType") == "cPlane")):
+        client.writes -= 1  # a new sketch or plane leaves the bodies as they were
 
     # Primary source: top-level featureState in the POST response.
     state = response.get("featureState") if isinstance(response, dict) else None
@@ -163,7 +188,6 @@ async def apply_feature_and_check(
     # A sketch the solver rejects is useless downstream and stays red in the
     # user's tree, so remove it. UNKNOWN is left alone: it may have built.
     rolled_back = False
-    sent = feature_payload.get("feature") or {}
     if (
         operation == "create"
         and status in ("WARNING", "ERROR")

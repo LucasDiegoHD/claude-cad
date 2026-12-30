@@ -10,6 +10,8 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 from pydantic import BaseModel
 from loguru import logger
 
+from .usage import record_call
+
 
 class OnshapeCredentials(BaseModel):
     """Onshape API credentials."""
@@ -63,6 +65,9 @@ class OnshapeClient:
         self.base_url = credentials.base_url
         self._client: Optional[httpx.AsyncClient] = None
         self._own_client = False
+        # Goes up with each request that can change a model. feature_apply reuses a
+        # snapshot while it stands still.
+        self.writes = 0
 
     async def __aenter__(self):
         """Async context manager entry."""
@@ -151,9 +156,12 @@ class OnshapeClient:
             body_text = self._redact_secrets(self._sanitize_for_logging(body, max_length=2000))
             logger.error(f"{method} {url} failed with status {response.status_code}: {body_text}")
             limit = f" | {_rate_limit_text(response)}" if response.status_code == 429 else ""
+            if response.status_code == 402:
+                limit = " | The annual limit of API calls is spent. See get_api_usage."
             raise httpx.HTTPStatusError(
                 f"{e}{limit} | response body: {body_text}", request=e.request, response=e.response
             ) from e
+        record_call()
 
     @contextmanager
     def version_read(
@@ -287,6 +295,8 @@ class OnshapeClient:
             JSON response data
         """
         path, params = self._apply_version_read("POST", path, params)
+        if not path.endswith("/featurescript"):
+            self.writes += 1
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -323,6 +333,7 @@ class OnshapeClient:
             JSON response data
         """
         path, params = self._apply_version_read("DELETE", path, params)
+        self.writes += 1
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),

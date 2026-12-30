@@ -284,6 +284,31 @@ Parametric variables live in a separate **Variable Studio** element, not in the 
 - For parametric hole positions, use **two explicit coordinates per hole**. Write `#hole_offset` and `#minus_hole_offset` variables, set the second to `-hole_offset` in your VS, and pass them as separate values in each hole's `center` field: `center: ["#hole_offset", "#hole_offset"]` for the +,+ corner, `["#minus_hole_offset", "#hole_offset"]` for -,+, etc. Bare numbers still work for non-parametric cases.
 - The `variableRadius` path is safe — it uses a RADIUS constraint that resolves correctly.
 
+## API calls are a yearly budget
+
+Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
+([limits](https://onshape-public.github.io/docs/auth/limits/)). Only 2xx and
+3xx answers count. `get_api_usage` shows what this plugin spent.
+
+- A tracked feature costs 3 to 5 calls. A sketch costs 1. A view costs 1.
+- Put all the geometry of a sketch in one `create_sketch`.
+- Insert parts with one `add_assembly_instances` (2 calls for any number).
+- Render at milestones, not after each feature. `changes` already shows the
+  volume and faces that moved.
+- Read a public library only for the parts you need. Onshape forbids
+  automated data gathering from public documents.
+
+## Mechanisms
+
+1. Insert the parts already in position, with one part `fixed: true`.
+2. Lock each rigid set with `create_mate_group`.
+3. One slider or revolute per motion, with `minLimit` and `maxLimit`. On a hole
+   or shaft the connector goes to the axis by itself. If the part comes out
+   turned, delete the mate and pass `rotation` or `flip`.
+4. Couple motions with `create_mate_relation`.
+5. Run `check_motion` at both ends and in the middle. `clear: true` means that
+   no solids overlap and every part was checked.
+
 ## When to use FeatureScript
 
 The plugin wraps sketches, extrudes, revolves, thickens, fillets, chamfers, patterns, booleans, mates, **shells** (`create_shell`), and **offset planes** (`create_offset_plane`). Anything else — threads (ISO, UTS), drafts, lofts, sweeps, helical cuts, patterns along a path, variable-radius fillets — needs FeatureScript via `write_featurescript_feature`.

@@ -5,6 +5,12 @@ from unittest.mock import Mock, AsyncMock
 from onshape_mcp.api.client import OnshapeClient, OnshapeCredentials
 
 
+@pytest.fixture(autouse=True)
+def usage_file(tmp_path, monkeypatch):
+    """Tests must not count as real API calls."""
+    monkeypatch.setattr("onshape_mcp.api.usage.USAGE_FILE", tmp_path / "usage.json")
+
+
 @pytest.fixture
 def mock_credentials():
     """Provide mock Onshape credentials."""

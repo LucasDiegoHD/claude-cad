@@ -1,6 +1,6 @@
 """Part Studio management for Onshape."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 from .client import OnshapeClient
 
@@ -116,9 +116,14 @@ class PartStudioManager:
         return response
 
     async def get_part_bounding_box(
-        self, document_id: str, workspace_id: str, element_id: str, part_id: str
+        self, document_id: str, workspace_id: str, element_id: str, part_id: str,
+        *, version_id: Optional[str] = None, link_document_id: Optional[str] = None,
+        configuration: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Get the bounding box for a specific part.
+
+        A part of another document needs its `version_id` and, in
+        `link_document_id`, the document that uses it.
 
         Args:
             document_id: Document ID
@@ -130,10 +135,11 @@ class PartStudioManager:
             Bounding box with lowX/Y/Z and highX/Y/Z in meters
         """
         path = (
-            f"/api/v6/parts/d/{document_id}/w/{workspace_id}"
+            f"/api/v6/parts/d/{document_id}/{f'v/{version_id}' if version_id else f'w/{workspace_id}'}"
             f"/e/{element_id}/partid/{part_id}/boundingboxes"
         )
-        return await self.client.get(path)
+        params = {k: v for k, v in (("linkDocumentId", link_document_id), ("configuration", configuration)) if v}
+        return await self.client.get(path, params=params) if params else await self.client.get(path)
 
     async def create_part_studio(
         self, document_id: str, workspace_id: str, name: str

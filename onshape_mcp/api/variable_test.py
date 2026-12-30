@@ -12,38 +12,31 @@ from typing import Any, Dict, List
 import anyio
 
 from .client import OnshapeClient
-from .featurescript import FeatureScriptManager
+from .geometry_diff import _body_bbox
 from .partstudio import PartStudioManager
 from .variables import VariableManager
 
-# Per solid body: volume (mm3), faces, min xyz, max xyz (mm).
-_MEASURE_FS = """
-function(context is Context, queries) {
-    var out = "";
-    for (var b in evaluateQuery(context, qAllModifiableSolidBodies())) {
-        const bounds = evBox3d(context, { "topology" : b, "tight" : true });
-        const lo = bounds.minCorner / millimeter;
-        const hi = bounds.maxCorner / millimeter;
-        out = out ~ (evVolume(context, { "entities" : b, "accuracy" : VolumeAccuracy.HIGH }) / millimeter ^ 3)
-            ~ "," ~ size(evaluateQuery(context, qOwnedByBody(b, EntityType.FACE)))
-            ~ "," ~ lo[0] ~ "," ~ lo[1] ~ "," ~ lo[2] ~ "," ~ hi[0] ~ "," ~ hi[1] ~ "," ~ hi[2] ~ ";";
-    }
-    return out;
-}
-""".strip()
-
-
 async def _measure(client: OnshapeClient, did: str, wid: str, eid: str) -> Dict[str, Any]:
-    fs, features = await asyncio.gather(
-        FeatureScriptManager(client).evaluate(did, wid, eid, _MEASURE_FS),
+    """Per solid body: volume (mm3), faces, min xyz, max xyz (mm). No FeatureScript: it has a low limit."""
+    base = f"/api/v9/partstudios/d/{did}/w/{wid}/e/{eid}"
+    details, mass, features = await asyncio.gather(
+        client.get(f"{base}/bodydetails"),
+        client.get(f"{base}/massproperties", params={"massAsGroup": False}),
         PartStudioManager(client).get_features(did, wid, eid),
     )
-    text = (fs.get("result") or {}).get("value")
-    if not isinstance(text, str):
-        raise RuntimeError(f"Could not measure the Part Studio: {fs.get('notices')}")
+    bodies = {}
+    for body in details.get("bodies") or []:
+        volume = ((mass.get("bodies") or {}).get(body.get("id")) or {}).get("volume")
+        # shortcut: size comes from vertices and full circles, so a domed face reads small
+        box = _body_bbox([body])
+        if volume and box:
+            bodies[body["id"]] = [volume[0] * 1e9, len(body.get("faces") or []),
+                                  *(box[f"{a}_{end}_mm"] for end in ("min", "max") for a in "xyz")]
+    if details.get("bodies") and not bodies:
+        raise RuntimeError("Could not measure the Part Studio: no volume per body")
     states = features.get("featureStates") or {}
     return {
-        "bodies": [[float(n) for n in row.split(",")] for row in text.split(";") if row],
+        "bodies": bodies,
         "not_ok": [
             f"{f.get('name')} ({states[f['featureId']].get('featureStatus')})"
             for f in features.get("features") or []
@@ -55,17 +48,18 @@ async def _measure(client: OnshapeClient, did: str, wid: str, eid: str) -> Dict[
 def _compare(base: Dict[str, Any], now: Dict[str, Any]) -> Dict[str, Any]:
     """What changed against the current value of the variable."""
     out: Dict[str, Any] = {"features_not_ok": now["not_ok"]}
-    if len(base["bodies"]) != len(now["bodies"]):
+    if base["bodies"].keys() != now["bodies"].keys():
         out["body_count"] = [len(base["bodies"]), len(now["bodies"])]
         return out
     out["bodies"] = []
-    # shortcut: bodies pair up by order, match by id if a variable reorders them
-    for a, b in zip(base["bodies"], now["bodies"]):
+    for body_id, a in base["bodies"].items():
+        b = now["bodies"][body_id]
         moved = [round(b[i] - a[i], 3) + 0.0 for i in (2, 3, 4)]
         resized = [round((b[i + 3] - b[i]) - (a[i + 3] - a[i]), 3) + 0.0 for i in (2, 3, 4)]
         d_volume = round(b[0] - a[0], 2) + 0.0
         same = not any(resized) and abs(d_volume) <= 1e-4 * a[0] and a[1] == b[1]
         out["bodies"].append({
+            "body_id": body_id,
             "same_shape": same,
             "min_corner_moved_mm": moved,
             "size_change_mm": resized,

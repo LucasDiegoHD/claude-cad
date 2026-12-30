@@ -22,17 +22,22 @@ class FakeOnshape:
     async def get(self, path, params=None):
         if path.endswith("/variables"):
             return [{"variables": self.rows}]
+        y, vol = self.x * 25.4 / 1e3, 900 if self.x == 9 else 1000
+        if path.endswith("/massproperties"):
+            assert params == {"massAsGroup": False}
+            return {"bodies": {"J": {"volume": [vol / 1e9, 0, 0]}}}
+        if path.endswith("/bodydetails"):
+            corners = [{"x": 0, "y": y, "z": 0}, {"x": 0.003, "y": y + 0.05, "z": 0.01}]
+            return {"bodies": [{"id": "J", "faces": [{}] * 6, "vertices": [{"point": p} for p in corners]}]}
         return {"features": [{"featureId": "f", "name": "Cut"}],
                 "featureStates": {"f": {"featureStatus": "ERROR" if self.x == 20 else "OK"}}}
 
     async def post(self, path, data=None, params=None):
-        if path.endswith("/variables"):
-            if data[0]["expression"] in self.fail:
-                raise RuntimeError("post failed")
-            self.rows = data
-            return {}
-        y, vol = self.x * 25.4, 900 if self.x == 9 else 1000
-        return {"result": {"value": f"{vol},6,0,{y},0,3,{y + 50},10;"}}
+        assert path.endswith("/variables"), "no FeatureScript here"
+        if data[0]["expression"] in self.fail:
+            raise RuntimeError("post failed")
+        self.rows = data
+        return {}
 
 
 @pytest.mark.asyncio

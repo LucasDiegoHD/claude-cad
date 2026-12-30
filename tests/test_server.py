@@ -1366,29 +1366,66 @@ class TestAssemblyTools:
         )
         assert "0.0127 m" in tx["expression"]  # 0.5 in = 12.7 mm = 0.0127 m
 
+    MATE = {
+        "documentId": "d", "workspaceId": "w", "elementId": "e",
+        "firstInstanceId": "a", "secondInstanceId": "b",
+        "firstFaceId": "f1", "secondFaceId": "f2",
+    }
+
+    @staticmethod
+    def _anchors(mock_apply):
+        return [
+            next(p for p in c.args[4]["feature"]["parameters"] if p["parameterId"] == "originQuery")["queries"][0]["inferenceType"]
+            for c in mock_apply.await_args_list if c.args[4]["feature"]["featureType"] == "mateConnector"
+        ]
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.AssemblyManager.delete_feature")
+    @patch("onshape_mcp.server.apply_assembly_feature_and_check")
+    async def test_mate_on_a_hole_falls_back_to_its_axis(self, mock_apply, mock_delete):
+        bad = self._mk_result(ok=False, status="ERROR", feature_id="bad")
+        mock_apply.side_effect = [self._mk_result(feature_id="mc1"), bad, self._mk_result(feature_id="mc2"),
+                                  self._mk_result(feature_id="mate")]
+        result = await call_tool("create_fastened_mate", self.MATE)
+        assert json.loads(result[0].text)["feature_id"] == "mate"
+        assert self._anchors(mock_apply) == ["CENTROID", "CENTROID", "MID_AXIS_POINT"]
+        assert [c.args[-1] for c in mock_delete.await_args_list] == ["bad"]
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.AssemblyManager.delete_feature")
+    @patch("onshape_mcp.server.apply_assembly_feature_and_check")
+    async def test_failed_mate_leaves_nothing_behind(self, mock_apply, mock_delete):
+        mock_apply.side_effect = [
+            self._mk_result(feature_id="mc1"), self._mk_result(feature_id="mc2"),
+            self._mk_result(ok=False, status="ERROR", feature_id="mate", error_message="overdefined"),
+        ]
+        result = await call_tool("create_slider_mate", {**self.MATE, "rotation": 90, "flip": True, "firstAnchor": "CENTER"})
+        parsed = json.loads(result[0].text)
+        assert parsed["ok"] is False and "overdefined" in parsed["error_message"]
+        assert [c.args[-1] for c in mock_delete.await_args_list] == ["mate", "mc2", "mc1"]
+        assert self._anchors(mock_apply) == ["CENTER", "CENTROID"]
+        first, second = ({p["parameterId"] for p in c.args[4]["feature"]["parameters"]} for c in mock_apply.await_args_list[:2])
+        assert {"rotation", "flipPrimary"} <= first and not {"rotation", "flipPrimary"} & second
+
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.apply_assembly_feature_and_check")
-    async def test_create_fastened_mate_mc1_error_short_circuits(self, mock_apply):
-        """If MC1 errors, the helper returns that result and doesn't call MC2 or mate."""
-        mock_apply.side_effect = [
-            self._mk_result(
-                ok=False, status="ERROR", feature_id="mc1_bad",
-                feature_type="mateConnector",
-                error_message="Face id invalid",
-            ),
-        ]
-        result = await call_tool("create_fastened_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "bogus", "secondFaceId": "f2",
-        })
-        import json as _json
-        parsed = _json.loads(result[0].text)
-        assert parsed["ok"] is False
-        assert parsed["status"] == "ERROR"
-        assert "Face id invalid" in (parsed["error_message"] or "")
-        # Only MC1 attempted.
-        assert mock_apply.await_count == 1
+    async def test_bad_connector_stops_before_the_mate(self, mock_apply):
+        mock_apply.return_value = self._mk_result(
+            ok=False, status="ERROR", feature_id="", feature_type="mateConnector", error_message="Face id invalid")
+        parsed = json.loads((await call_tool("create_fastened_mate", self.MATE))[0].text)
+        assert parsed["status"] == "ERROR" and "Face id invalid" in parsed["error_message"]
+        assert self._anchors(mock_apply) == ["CENTROID", "MID_AXIS_POINT"]
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.run_positions")
+    async def test_new_tools_reach_their_code(self, mock_run):
+        ids = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
+        mock_run.return_value = {"results": [], "restored": True}
+        assert json.loads((await call_tool("check_motion", {**ids, "positions": [{"S": 1}]}))[0].text)["ok"]
+        assert mock_run.await_args.args[1:] == (("d", "w", "e"), [{"S": 1}]) and mock_run.await_args.kwargs["check"]
+        mock_run.return_value = {"results": [], "not_restored": ["x"]}
+        assert not json.loads((await call_tool("move_mates", {**ids, "position": {"S": 1}}))[0].text)["ok"]
+        assert "annual_limits" in json.loads((await call_tool("get_api_usage", {}))[0].text)
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.apply_assembly_feature_and_check")

@@ -15,42 +15,42 @@ def test_rotation_about_a_point_then_translation():
     assert _apply(m, [0.0889, -0.1524, 0]) == pytest.approx([-0.0889, -0.1524, 0])
 
 
-class FakeAssembly:
-    def __init__(self, fail_at=None):
-        self.ids, self.fail_at, self.moved = ["old"], fail_at, []
-
-    async def get_assembly_definition(self, *_):
-        return {"rootAssembly": {"instances": [{"id": i, "name": i} for i in self.ids]}}
-
-    async def add_instance(self, *_):
-        if len(self.ids) == self.fail_at:
-            raise RuntimeError("429")
-        self.ids.append(f"n{len(self.ids)}")
-
-    async def transform_occurrences(self, _d, _w, _e, occurrences, is_relative):
-        assert is_relative is False
-        self.moved.append(occurrences[0]["path"][0])
+def _assembly(answer):
+    a = AsyncMock()
+    a.client.post.return_value = answer
+    a.get_assembly_definition.return_value = {"rootAssembly": {"instances": [{"id": "n1", "name": "A <1>"}, {"id": "n2", "name": "B <1>"}]}}
+    return a
 
 
 SPEC = {"partStudioElementId": "ps", "partId": "J"}
 
 
 @pytest.mark.asyncio
-async def test_inserts_and_places_each_instance():
-    a = FakeAssembly()
-    rows = await add_instances(a, "d", "w", "e", [SPEC, SPEC])
-    assert [r["instance_id"] for r in rows] == a.moved == ["n1", "n2"]
+async def test_one_request_and_library_fields():
+    a = _assembly({"insertInstanceResponses": [{"occurrences": [{"path": ["n1"]}]}, {"occurrences": [{"path": ["n2"]}]}]})
+    lib = {"partStudioElementId": "lib", "isAssembly": True, "documentId": "L", "versionId": "V",
+           "configuration": "Size=X", "fixed": True, "translateX": 10}
+    rows = await add_instances(a, "d", "w", "e", [SPEC, lib])
+    assert rows == [{"instance_id": "n1", "name": "A <1>"}, {"instance_id": "n2", "name": "B <1>"}]
+    assert a.client.post.await_count == 1
+    first, second = a.client.post.await_args.kwargs["data"]["transformGroups"]
+    assert first["instances"] == [{"documentId": "d", "elementId": "ps", "isAssembly": False,
+                                   "isWholePartStudio": False, "partId": "J"}]
+    assert second["instances"] == [{"documentId": "L", "elementId": "lib", "isAssembly": True, "isWholePartStudio": False,
+                                    "versionId": "V", "configuration": "Size=X", "isFixed": True}]
+    assert second["transform"][3] == pytest.approx(0.01)
 
 
 @pytest.mark.asyncio
-async def test_failure_names_what_is_already_there():
-    with pytest.raises(RuntimeError, match="instance 2 of 3.*n1.*Do not send"):
-        await add_instances(FakeAssembly(fail_at=2), "d", "w", "e", [SPEC] * 3)
+async def test_answer_without_ids_says_do_not_repeat():
+    with pytest.raises(RuntimeError, match="do not send the insert again"):
+        await add_instances(_assembly({}), "d", "w", "e", [SPEC])
 
 
 @pytest.mark.asyncio
-async def test_bad_spec_fails_before_the_first_insert():
-    a = AsyncMock()
+@pytest.mark.parametrize("bad", [{"translateX": "5 bananas"}, {"documentId": "L"}, {"partId": None}])
+async def test_bad_spec_fails_before_the_insert(bad):
+    a = _assembly({})
     with pytest.raises(ValueError):
-        await add_instances(a, "d", "w", "e", [SPEC, {**SPEC, "translateX": "5 bananas"}])
-    a.add_instance.assert_not_awaited()
+        await add_instances(a, "d", "w", "e", [SPEC, {**SPEC, **bad}])
+    a.client.post.assert_not_awaited()

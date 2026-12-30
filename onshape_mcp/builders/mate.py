@@ -47,6 +47,9 @@ class MateConnectorBuilder:
         self.name = name
         self.face_id = face_id
         self.occurrence_path = occurrence_path
+        # Where on the entity: CENTROID (plane), MID_AXIS_POINT, TOP_AXIS_POINT or
+        # BOTTOM_AXIS_POINT (cylinder), CENTER (circular edge), MID_POINT (edge).
+        self.anchor = "CENTROID"
         self._flip_primary = False
         self._secondary_axis_type = "PLUS_X"
         self._transform_enabled = False
@@ -180,7 +183,7 @@ class MateConnectorBuilder:
                 "queries": [
                     {
                         "btType": "BTMInferenceQueryWithOccurrence-1083",
-                        "inferenceType": "CENTROID",
+                        "inferenceType": self.anchor,
                         "path": self.occurrence_path or [],
                         "deterministicIds": [self.face_id] if self.face_id else [],
                     }
@@ -368,6 +371,13 @@ class MateBuilder:
                             },
                         ],
                     },
+                    # A relation regenerates with a bare ERROR on a mate without this.
+                    {
+                        "btType": "BTMParameterEnum-145",
+                        "parameterId": "secondaryAxisAlignment",
+                        "enumName": "Reorient secondary axis",
+                        "value": "PLUS_X",
+                    },
                 ],
             }
         }
@@ -476,3 +486,64 @@ def build_transform_matrix(
         r20, r21, r22, tz_m,
         0.0, 0.0, 0.0, 1.0,
     ]
+
+
+# relation type -> (motions it couples, uses a length per turn instead of a ratio)
+_RELATIONS = {
+    "GEAR": (("Rz", "Rz"), False),
+    "LINEAR": (("Tz", "Tz"), False),
+    "RACK_AND_PINION": (("Rz", "Tz"), True),
+    "SCREW": (("Rz",), True),
+}
+_MOTIONS = {"REVOLUTE": ("Rz",), "SLIDER": ("Tz",), "CYLINDRICAL": ("Rz", "Tz")}
+
+
+def build_mate_relation(
+    relation_type: str,
+    mates: List[tuple],
+    *,
+    name: str = "Relation",
+    ratio: float = 1.0,
+    distance_per_turn: Optional[LengthLike] = None,
+    reverse: bool = False,
+) -> Dict[str, Any]:
+    """Couple two mates (one, for SCREW). `mates` holds (feature id, mate type)."""
+    if relation_type not in _RELATIONS:
+        raise ValueError(f"relation type must be one of {list(_RELATIONS)}")
+    motions, uses_length = _RELATIONS[relation_type]
+    kinds = [kind for _, kind in mates]
+    fits = [m for m in (motions, motions[::-1])
+            if len(m) == len(kinds) and all(x in _MOTIONS.get(k, ()) for x, k in zip(m, kinds))]
+    if not fits or (relation_type == "SCREW" and kinds != ["CYLINDRICAL"]):
+        raise ValueError(f"{relation_type} couples {motions} (Rz turns, Tz slides); got mates {kinds}")
+    if uses_length:
+        if distance_per_turn is None or parse_length(distance_per_turn).meters <= 0:
+            raise ValueError(f"{relation_type} needs a positive distancePerTurn")
+        amount = ("relationLength", f"{parse_length(distance_per_turn).meters} m")
+    else:
+        if ratio <= 0:
+            raise ValueError("ratio must be positive; use reverse to invert the motion")
+        amount = ("relationRatio", str(ratio))
+    return {"feature": {
+        "btType": "BTMMateRelation-1412", "featureType": "mateRelation", "name": name, "suppressed": False,
+        "parameters": [
+            {"btType": "BTMParameterEnum-145", "parameterId": "relationType",
+             "enumName": "Relation type", "value": relation_type},
+            {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "matesQuery", "queries": [
+                {"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": fid, "path": [], "queryData": motion}
+                for (fid, _), motion in zip(mates, fits[0])]},
+            {"btType": "BTMParameterQuantity-147", "parameterId": amount[0], "expression": amount[1],
+             "isInteger": False},
+            {"btType": "BTMParameterBoolean-144", "parameterId": "reverseDirection", "value": reverse},
+        ]}}
+
+
+def build_mate_group(instance_ids: List[str], name: str = "Group") -> Dict[str, Any]:
+    """Lock instances to each other at their current positions."""
+    if len(instance_ids) < 2:
+        raise ValueError("a group needs at least 2 instances")
+    return {"feature": {
+        "btType": "BTMMateGroup-65", "featureType": "mateGroup", "name": name, "suppressed": False,
+        "parameters": [{
+            "btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "occurrencesQuery",
+            "queries": [{"btType": "BTMIndividualOccurrenceQuery-626", "path": [i]} for i in instance_ids]}]}}

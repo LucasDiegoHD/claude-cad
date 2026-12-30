@@ -51,7 +51,7 @@ benchmark data behind that workflow.
   at the fix (`BOOLEAN_SUBTRACT_NO_OP → oppositeDirection`,
   `SKETCH_DIMENSION_MISSING_PARAMETER → add missing variable`, …).
 - **Assembly.** Fastened, slider, revolute, cylindrical mates; face-coordinate
-  systems; instance alignment; bounding-box interference checks.
+  systems; instance alignment; solid interference and motion checks.
 
 ## Install
 

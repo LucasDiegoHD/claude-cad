@@ -31,6 +31,12 @@ from .builders.plate import expand_plate
 from .builders.tube import expand_tube
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
+from .api.library import find_library_parts as _find_library_parts
+from .api.mechanism import (
+    MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
+)
+from .api.usage import usage_summary
+from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
     find_sketch as _find_sketch,
     inspect_sketch as _inspect_sketch_feature,
@@ -64,7 +70,9 @@ from .api.rendering import (
     load_local_image,
     _put_image,
 )
-from .builders.mate import MateBuilder, MateConnectorBuilder, MateType, build_transform_matrix
+from .builders.mate import (
+    MateBuilder, MateConnectorBuilder, MateType, build_mate_group, build_transform_matrix,
+)
 from .builders.fillet import FilletBuilder
 from .builders.chamfer import ChamferBuilder, ChamferType
 from .builders.shell import ShellBuilder
@@ -72,7 +80,7 @@ from .builders.offset_plane import OffsetPlaneBuilder
 from .builders.revolve import RevolveBuilder, RevolveType
 from .builders.pattern import LinearPatternBuilder, CircularPatternBuilder
 from .builders.boolean import BooleanBuilder, BooleanType
-from .analysis.interference import check_assembly_interference, format_interference_result
+from .analysis.collision import MeshStore, check_collisions
 from .analysis.positioning import get_assembly_positions, set_absolute_position, align_to_face
 
 # Configure loguru to output to stderr
@@ -148,7 +156,12 @@ list_entities, or from create_offset_plane).
 - create_assembly / add_assembly_instance
 - create_fastened_mate / _revolute_mate / _cylindrical_mate / _slider_mate / _mate_connector
 - transform_instance / set_instance_position / align_instance_to_face
-- add_assembly_instances — insert and place several parts in one call
+- add_assembly_instances — insert and place several parts in one call, also from a library
+- find_library_parts — COTS parts of a document the user pointed to
+- create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
+- get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
+- get_assembly_report — mass, center of mass, part list
+- get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
 - check_part_studio — delivery check: names, materials, statuses, hole sizes
 - delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part
 - get_assembly / get_assembly_features / get_assembly_positions
@@ -194,6 +207,35 @@ entity_manager = EntityManager(client)
 measurement_manager = MeasurementManager(client)
 describe_manager = DescribeManager(client)
 custom_feature_manager = CustomFeatureManager(client)
+
+
+
+_ANCHOR = {
+    "type": "string",
+    "enum": ["CENTROID", "MID_AXIS_POINT", "TOP_AXIS_POINT", "BOTTOM_AXIS_POINT", "CENTER", "MID_POINT"],
+    "description": "Point of the entity that holds the connector. Default: CENTROID for a flat "
+                   "face, MID_AXIS_POINT for a hole or shaft. CENTER and MID_POINT are for edges.",
+}
+_MATE_OPTIONS = {
+    "firstAnchor": _ANCHOR,
+    "secondAnchor": _ANCHOR,
+    "rotation": {"type": "number", "description": "Turns the first connector about its Z axis, in degrees. Use it when the part comes out rotated."},
+    "flip": {"type": "boolean", "description": "Inverts the Z axis of the first connector. Use it when the part comes out upside down."},
+}
+_LENGTH = {"type": ["number", "string"]}
+
+
+def _element_schema(element: str, properties: dict, required: list[str]) -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "documentId": {"type": "string", "description": "Document ID"},
+            "workspaceId": {"type": "string", "description": "Workspace ID"},
+            "elementId": {"type": "string", "description": f"{element} element ID"},
+            **properties,
+        },
+        "required": ["documentId", "workspaceId", "elementId", *required],
+    }
 
 
 @app.list_tools()
@@ -945,7 +987,9 @@ async def list_tools() -> list[Tool]:
                 "Insert several parts in an assembly and place each one, in one call. "
                 "A part goes in at its Part Studio position; then it rotates (degrees) "
                 "about the point `rotateAbout` (default: the origin) and moves by "
-                "translateX/Y/Z. Use it for the copies of a part."
+                "translateX/Y/Z. Use it for the copies of a part. Costs 2 API calls for any "
+                "number of parts. A part of a library also needs documentId and versionId "
+                "(from find_library_parts)."
             ),
             inputSchema={
                 "type": "object",
@@ -961,17 +1005,116 @@ async def list_tools() -> list[Tool]:
                             "properties": {
                                 "partStudioElementId": {"type": "string"},
                                 "partId": {"type": "string"},
+                                "isAssembly": {"type": "boolean", "description": "partStudioElementId is an assembly"},
+                                "documentId": {"type": "string", "description": "Only for another document"},
+                                "versionId": {"type": "string", "description": "Required with documentId"},
+                                "configuration": {"type": "string", "description": "id=value;id=value"},
+                                "fixed": {"type": "boolean", "description": "Ground it. Fix one part of the assembly."},
                                 **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},
                                 **{f"rotate{a}": {"type": "number"} for a in "XYZ"},
                                 "rotateAbout": {"type": "array", "items": {"type": ["number", "string"]},
                                                 "minItems": 3, "maxItems": 3},
                             },
-                            "required": ["partStudioElementId", "partId"],
+                            "required": ["partStudioElementId"],
                         },
                     },
                 },
                 "required": ["documentId", "workspaceId", "elementId", "instances"],
             },
+        ),
+        Tool(
+            name="create_mate_relation",
+            description=(
+                "Couple the motion of two mates. LINEAR: two sliders, such as the stages of a "
+                "cascade elevator (ratio 1). GEAR: two revolutes. RACK_AND_PINION: a revolute and "
+                "a slider, such as sprocket and chain. SCREW: one cylindrical."
+            ),
+            inputSchema=_element_schema("Assembly", {
+                "type": {"type": "string", "enum": ["LINEAR", "GEAR", "RACK_AND_PINION", "SCREW"]},
+                "mates": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 2,
+                          "description": "Mate names or feature IDs"},
+                "ratio": {"type": "number", "description": "LINEAR and GEAR. Default 1."},
+                "distancePerTurn": {**_LENGTH, "description": "RACK_AND_PINION and SCREW: travel per turn. Bare = mm."},
+                "reverse": {"type": "boolean"},
+                "name": {"type": "string"},
+            }, ["type", "mates"]),
+        ),
+        Tool(
+            name="create_mate_group",
+            description="Lock instances to each other where they are now. Use one group per rigid set, instead of many fastened mates.",
+            inputSchema=_element_schema("Assembly", {
+                "instanceIds": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "name": {"type": "string"},
+            }, ["instanceIds"]),
+        ),
+        Tool(
+            name="get_mate_values",
+            description="Current position of each mate that moves, in mm and degrees.",
+            inputSchema=_element_schema("Assembly", {}, []),
+        ),
+        Tool(
+            name="move_mates",
+            description=(
+                "Put mates at a position and leave them there. Works with limits on and refuses a "
+                "value past them. Mates driven by a relation follow; do not list them."
+            ),
+            inputSchema=_element_schema("Assembly", {
+                "position": {"type": "object", "additionalProperties": _LENGTH,
+                             "description": 'Mate name or ID -> value, e.g. {"Stage 1": "385 mm"} or {"Arm": "90 deg"}. Bare = mm for a slider, degrees for a revolute.'},
+            }, ["position"]),
+        ),
+        Tool(
+            name="check_motion",
+            description=(
+                "Prove that a mechanism works along its travel: goes to each position, looks for "
+                "solids that overlap, measures the size of the assembly (compare it with the height "
+                "and extension limits) and puts everything back. Pass both ends and one middle point."
+            ),
+            inputSchema=_element_schema("Assembly", {
+                "positions": {"type": "array", "minItems": 1, "maxItems": 12,
+                              "items": {"type": "object", "additionalProperties": _LENGTH},
+                              "description": "Each item as in move_mates"},
+                "toleranceMm": {"type": "number", "description": "Overlap to ignore. Default 0.1."},
+            }, ["positions"]),
+        ),
+        Tool(
+            name="get_assembly_report",
+            description="Mass, center of mass, part list with quantities, parts without mass and mates not OK, at any depth.",
+            inputSchema=_element_schema("Assembly", {}, []),
+        ),
+        Tool(
+            name="find_library_parts",
+            description=(
+                "Look in ONE document that the user pointed to, such as a COTS library, for parts to "
+                "insert. Returns the ids that add_assembly_instances takes. Pass elementId to read "
+                "the configuration options of a tab."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Library document ID"},
+                    "query": {"type": "string", "description": "Words that must all be in the part or tab name"},
+                    "versionId": {"type": "string", "description": "Default: the newest version"},
+                    "elementId": {"type": "string", "description": "Read only this tab, and its configuration"},
+                },
+                "required": ["documentId"],
+            },
+        ),
+        Tool(
+            name="create_mirror",
+            description="Mirror bodies or features about a plane or flat face. Not for a second copy of the same part: that is an instance in the assembly.",
+            inputSchema=_element_schema("Part Studio", {
+                "plane": {"type": "string", "description": "Face ID or feature ID of a plane, or Front/Top/Right"},
+                "bodyIds": {"type": "array", "items": {"type": "string"}, "description": "Bodies to mirror"},
+                "featureIds": {"type": "array", "items": {"type": "string"}, "description": "Or features to repeat on the other side"},
+                "operationType": {"type": "string", "enum": ["NEW", "ADD", "REMOVE", "INTERSECT"], "description": "For bodies. Default NEW."},
+                "name": {"type": "string"},
+            }, ["plane"]),
+        ),
+        Tool(
+            name="get_api_usage",
+            description="Onshape API calls made by this plugin, and the annual limit of each plan. Costs no call.",
+            inputSchema={"type": "object", "properties": {}},
         ),
         Tool(
             name="check_part_studio",
@@ -1031,6 +1174,7 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    **_MATE_OPTIONS,
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
@@ -1055,6 +1199,7 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    **_MATE_OPTIONS,
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
@@ -1081,6 +1226,7 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    **_MATE_OPTIONS,
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
@@ -1107,6 +1253,7 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    **_MATE_OPTIONS,
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
@@ -2009,7 +2156,11 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="check_assembly_interference",
-            description="Check for overlapping/interfering parts in an assembly using bounding box detection. Returns which parts overlap and by how much.",
+            description=(
+                "Find solids that overlap in an assembly, at any depth, from the real shape of the "
+                "parts: a part inside a tube without touching it is clear. Also returns the size of "
+                "the assembly. For a mechanism that moves, use check_motion."
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -3072,81 +3223,86 @@ def _extract_offsets(arguments: dict, prefix: str) -> tuple[float, float, float]
     return (x, y, z)
 
 
-async def _create_mate(
-    onshape_client,
-    document_id: str,
-    workspace_id: str,
-    element_id: str,
-    first_instance_id: str,
-    second_instance_id: str,
-    first_face_id: str,
-    second_face_id: str,
-    mate_name: str,
-    mate_type: MateType,
-    min_limit: float | None = None,
-    max_limit: float | None = None,
-    first_offset: tuple[float, float, float] | None = None,
-    second_offset: tuple[float, float, float] | None = None,
-) -> FeatureApplyResult:
-    """Create a mate between two instances using explicit mate connectors.
+async def _create_mate(onshape_client, arguments: dict, mate_type: MateType) -> FeatureApplyResult:
+    """Create two mate connectors and the mate that joins them.
 
-    Creates mate connector MC1 on a face of instance 1, mate connector MC2 on
-    a face of instance 2, then the BTMMate-64 that binds them. Each POST
-    rides through `apply_assembly_feature_and_check`, so a MC or mate that
-    the solver rejects surfaces as `status=ERROR` instead of the old prose
-    "Created fastened mate ..." silent-success return.
-
-    Fail-fast: if MC1 or MC2 errors at featureStatus level, the function
-    returns that result without trying to build the mate on top of broken
-    connectors. The returned result carries the feature_id/status of the
-    first failing step, so the caller can surface it verbatim.
-
-    Args:
-        first_offset: Optional (x, y, z) offset in meters from first face
-            centroid. mm-default conversion happens at the tool-handler layer.
-        second_offset: Same for the second connector.
-
-    Returns:
-        FeatureApplyResult representing the final mate (or the first failing
-        MC/mate step if something earlier broke).
+    A connector placed with the default anchor that fails is tried again on the
+    axis of the face, because CENTROID does not exist on a cylinder. If any step
+    fails, the connectors made here are deleted, so the tree stays as it was.
     """
-    # MC1
-    mc1 = MateConnectorBuilder(
-        name=f"{mate_name} - MC1",
-        face_id=first_face_id,
-        occurrence_path=[first_instance_id],
-    )
-    if first_offset:
-        mc1.set_translation(*first_offset)
-    mc1_result = await apply_assembly_feature_and_check(
-        onshape_client, document_id, workspace_id, element_id, mc1.build(),
-    )
-    if not mc1_result.ok:
-        return mc1_result
+    where = (arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
+    mate_name = arguments.get("name") or f"{mate_type.value.capitalize()} mate"
+    made: list[str] = []
 
-    # MC2
-    mc2 = MateConnectorBuilder(
-        name=f"{mate_name} - MC2",
-        face_id=second_face_id,
-        occurrence_path=[second_instance_id],
-    )
-    if second_offset:
-        mc2.set_translation(*second_offset)
-    mc2_result = await apply_assembly_feature_and_check(
-        onshape_client, document_id, workspace_id, element_id, mc2.build(),
-    )
-    if not mc2_result.ok:
-        return mc2_result
+    async def apply(payload: dict) -> FeatureApplyResult:
+        result = await apply_assembly_feature_and_check(onshape_client, *where, payload)
+        if result.feature_id:
+            made.append(result.feature_id)
+        return result
 
-    # The mate itself
-    mate = MateBuilder(name=mate_name, mate_type=mate_type)
-    mate.set_first_connector(mc1_result.feature_id)
-    mate.set_second_connector(mc2_result.feature_id)
-    if min_limit is not None and max_limit is not None:
-        mate.set_limits(min_limit, max_limit)
-    return await apply_assembly_feature_and_check(
-        onshape_client, document_id, workspace_id, element_id, mate.build(),
-    )
+    async def undo(keep: int = 0) -> bool:
+        clean = True
+        while len(made) > keep:
+            try:
+                await AssemblyManager(onshape_client).delete_feature(*where, made.pop())
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"Could not delete a leftover of {mate_name!r}: {e}")
+                clean = False
+        return clean
+
+    async def connector(side: str, number: int) -> FeatureApplyResult:
+        anchor = arguments.get(f"{side}Anchor")
+        kept = len(made)
+        for attempt in ([anchor] if anchor else ["CENTROID", "MID_AXIS_POINT"]):
+            mc = MateConnectorBuilder(
+                name=f"{mate_name} - MC{number}",
+                face_id=arguments[f"{side}FaceId"],
+                occurrence_path=[arguments[f"{side}InstanceId"]],
+            )
+            mc.anchor = attempt
+            offset = _extract_offsets(arguments, side)
+            if offset:
+                mc.set_translation(*offset)
+            if number == 1 and arguments.get("rotation"):
+                mc.set_rotation("ABOUT_Z", arguments["rotation"])
+            if number == 1 and arguments.get("flip"):
+                mc.set_flip_primary(True)
+            result = await apply(mc.build())
+            if result.ok:
+                break
+            await undo(kept)
+        return result
+
+    try:
+        result = await connector("first", 1)
+        ids = [result.feature_id]
+        if result.ok:
+            result = await connector("second", 2)
+            ids.append(result.feature_id)
+        if result.ok:
+            mate = MateBuilder(name=mate_name, mate_type=mate_type)
+            mate.set_first_connector(ids[0])
+            mate.set_second_connector(ids[1])
+            low, high = arguments.get("minLimit"), arguments.get("maxLimit")
+            if (low is None) != (high is None):
+                raise ValueError("pass minLimit and maxLimit together")
+            if low is not None:
+                mate.set_limits(low, high)
+            result = await apply(mate.build())
+    except Exception:
+        await undo()
+        raise
+    if result.status == "ERROR":
+        result.rolled_back = await undo()
+    return result
+
+
+_MATE_TOOLS = {
+    "create_fastened_mate": MateType.FASTENED,
+    "create_revolute_mate": MateType.REVOLUTE,
+    "create_slider_mate": MateType.SLIDER,
+    "create_cylindrical_mate": MateType.CYLINDRICAL,
+}
 
 
 _VERSION_READ_TOOLS = frozenset(
@@ -4271,10 +4427,57 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     elif name in ("test_variable", "set_part_properties", "delete_instance",
-                  "add_assembly_instances", "check_part_studio"):
+                  "add_assembly_instances", "check_part_studio", "create_mate_relation",
+                  "create_mate_group", "get_mate_values", "move_mates", "check_motion",
+                  "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage",
+                  "check_assembly_interference"):
         try:
             payload = {"ok": True, "tool": name}
-            if name == "test_variable":
+            where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
+            if name in ("create_mate_relation", "create_mate_group", "create_mirror"):
+                if name == "create_mate_relation":
+                    options = {"ratio": "ratio", "distancePerTurn": "distance_per_turn",
+                               "reverse": "reverse", "name": "name"}
+                    result = await create_relation(
+                        client, where, arguments["type"], arguments["mates"],
+                        **{v: arguments[k] for k, v in options.items() if k in arguments})
+                elif name == "create_mate_group":
+                    result = await apply_assembly_feature_and_check(
+                        client, *where, build_mate_group(arguments["instanceIds"], arguments.get("name") or "Group"))
+                else:
+                    plane = arguments["plane"]
+                    if plane in ("Front", "Top", "Right"):
+                        plane = await partstudio_manager.get_plane_id(*where, plane)
+                    else:
+                        plane = await _resolve_face_id(arguments, plane)
+                    result = await apply_feature_and_check(
+                        client, *where,
+                        build_mirror(plane, body_ids=arguments.get("bodyIds"),
+                                     feature_ids=arguments.get("featureIds"),
+                                     operation=arguments.get("operationType", "NEW"),
+                                     name=arguments.get("name") or "Mirror"),
+                        track_changes=True)
+                return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
+            if name == "get_mate_values":
+                payload["mates"] = values_for_reading(await MateDriver(client, where).read())
+            elif name in ("move_mates", "check_motion"):
+                check = name == "check_motion"
+                payload.update(await run_positions(
+                    client, where, arguments["positions"] if check else [arguments["position"]],
+                    check=check, tolerance_mm=arguments.get("toleranceMm", 0.1)))
+                payload["ok"] = "not_restored" not in payload
+            elif name == "check_assembly_interference":
+                payload.update(await check_collisions(
+                    MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where)))
+            elif name == "get_assembly_report":
+                payload.update(await assembly_report(client, where))
+            elif name == "find_library_parts":
+                payload.update(await _find_library_parts(
+                    client, arguments["documentId"], arguments.get("query", ""),
+                    arguments.get("versionId"), arguments.get("elementId")))
+            elif name == "get_api_usage":
+                payload.update(usage_summary())
+            elif name == "test_variable":
                 payload.update(await _test_variable(
                     client, arguments["documentId"], arguments["workspaceId"],
                     arguments["variableStudioId"], arguments["elementId"],
@@ -4339,79 +4542,14 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             logger.exception("Unexpected error transforming instance")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
-    elif name == "create_fastened_mate":
+    elif name in _MATE_TOOLS:
         try:
-            mate_result = await _create_mate(
-                client,
-                arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
-                arguments["firstInstanceId"], arguments["secondInstanceId"],
-                arguments["firstFaceId"], arguments["secondFaceId"],
-                arguments.get("name", "Fastened mate"), MateType.FASTENED,
-                first_offset=_extract_offsets(arguments, "first"),
-                second_offset=_extract_offsets(arguments, "second"),
-            )
+            mate_result = await _create_mate(client, arguments, _MATE_TOOLS[name])
             return [TextContent(type="text", text=_feature_apply_json(mate_result, tool_name=name))]
         except httpx.HTTPStatusError as e:
             return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
         except Exception as e:
-            logger.exception("Unexpected error creating fastened mate")
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
-
-    elif name == "create_revolute_mate":
-        try:
-            mate_result = await _create_mate(
-                client,
-                arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
-                arguments["firstInstanceId"], arguments["secondInstanceId"],
-                arguments["firstFaceId"], arguments["secondFaceId"],
-                arguments.get("name", "Revolute mate"), MateType.REVOLUTE,
-                min_limit=arguments.get("minLimit"), max_limit=arguments.get("maxLimit"),
-                first_offset=_extract_offsets(arguments, "first"),
-                second_offset=_extract_offsets(arguments, "second"),
-            )
-            return [TextContent(type="text", text=_feature_apply_json(mate_result, tool_name=name))]
-        except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
-        except Exception as e:
-            logger.exception("Unexpected error creating revolute mate")
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
-
-    elif name == "create_slider_mate":
-        try:
-            mate_result = await _create_mate(
-                client,
-                arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
-                arguments["firstInstanceId"], arguments["secondInstanceId"],
-                arguments["firstFaceId"], arguments["secondFaceId"],
-                arguments.get("name", "Slider mate"), MateType.SLIDER,
-                min_limit=arguments.get("minLimit"), max_limit=arguments.get("maxLimit"),
-                first_offset=_extract_offsets(arguments, "first"),
-                second_offset=_extract_offsets(arguments, "second"),
-            )
-            return [TextContent(type="text", text=_feature_apply_json(mate_result, tool_name=name))]
-        except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
-        except Exception as e:
-            logger.exception("Unexpected error creating slider mate")
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
-
-    elif name == "create_cylindrical_mate":
-        try:
-            mate_result = await _create_mate(
-                client,
-                arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
-                arguments["firstInstanceId"], arguments["secondInstanceId"],
-                arguments["firstFaceId"], arguments["secondFaceId"],
-                arguments.get("name", "Cylindrical mate"), MateType.CYLINDRICAL,
-                min_limit=arguments.get("minLimit"), max_limit=arguments.get("maxLimit"),
-                first_offset=_extract_offsets(arguments, "first"),
-                second_offset=_extract_offsets(arguments, "second"),
-            )
-            return [TextContent(type="text", text=_feature_apply_json(mate_result, tool_name=name))]
-        except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
-        except Exception as e:
-            logger.exception("Unexpected error creating cylindrical mate")
+            logger.exception(f"{name} failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     elif name == "create_mate_connector":
@@ -5097,21 +5235,6 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
         except Exception as e:
             logger.exception("Unexpected error exporting Assembly")
             return [TextContent(type="text", text=f"Error exporting: {str(e)}")]
-
-    elif name == "check_assembly_interference":
-        try:
-            result = await check_assembly_interference(
-                assembly_manager=assembly_manager,
-                partstudio_manager=partstudio_manager,
-                document_id=arguments["documentId"],
-                workspace_id=arguments["workspaceId"],
-                element_id=arguments["elementId"],
-            )
-            return [TextContent(type="text", text=format_interference_result(result))]
-        except httpx.HTTPStatusError as e:
-            return [TextContent(type="text", text=f"Error checking interference: API returned {e.response.status_code}: {e}")]
-        except Exception as e:
-            return [TextContent(type="text", text=f"Error checking interference: {str(e)}")]
 
     elif name == "get_assembly_positions":
         try:

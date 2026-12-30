@@ -61,17 +61,20 @@ correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.
 
-### 14. Mate em face cilíndrica falha
+### 14. Ferramentas de mecanismo sem teste na API real
 
-`create_fastened_mate` com a face de um furo dá ERROR no segundo mate
-connector. `MateConnectorBuilder` manda sempre `inferenceType: CENTROID`, e a
-suspeita é que cilindro precise de outro tipo. As ferramentas de mate também
-não giram o conector, e sobram conectores soltos quando o mate falha.
+Testadas só com respostas simuladas: âncora de mate em furo
+(`MID_AXIS_POINT`), `rotation` e `flip`, grupo, relação, `move_mates`,
+`check_motion`, `check_assembly_interference` pela forma real,
+`get_assembly_report`, `find_library_parts`, `create_mirror` e a inserção por
+`transformedinstances`. O formato da relação e do `matevalues` segue o plugin
+público `gpambrozio/onshape-mcp` (MIT), que declara tê-los conferido.
 
-### 15. `test_variable` para quando o FeatureScript está no limite
+### 15. Cota anual de chamadas
 
-A medição usa FeatureScript. Ela para antes de trocar a variável, então o
-modelo fica intacto. Dá para medir por `bodydetails` e `massproperties`.
+O Onshape limita as chamadas por ano e responde 402 depois (2.500 nos planos
+Free e EDU). Uma feature com `changes` caiu de 5 para 3 chamadas quando vem
+logo depois de outra. O contador local não enxerga o que foi gasto antes dele.
 
 ### 16. Instância girada não acompanha variável de posição
 
@@ -82,6 +85,12 @@ para o lado contrário. Visto na torre esquerda com `dist_torre` de 7 para
 o giro for necessário, precisa de mate (item 14).
 
 ## Corrigido neste fork
+
+- Mate em face de furo dava ERROR e deixava conectores soltos na árvore.
+  Agora tenta o eixo da face e apaga o que sobrou quando falha.
+- `check_assembly_interference` usava caixas, ignorava submontagem e pulava
+  sem avisar peça de outro documento. Agora compara os sólidos.
+- `test_variable` não usa mais FeatureScript, que tem limite baixo.
 
 - `create_linear_pattern` e `create_circular_pattern` mandavam parâmetros que
   o Onshape não tem (`entities`, `directionQuery`, `axisQuery`). Agora usam

@@ -229,11 +229,16 @@ async def get_assembly_positions(
         inst_part_id = inst.get("partId")
         if not inst_elem_id or not inst_part_id:
             continue
-        cache_key = (inst_doc_id, inst_elem_id, inst_part_id)
+        cache_key = (inst_doc_id, inst_elem_id, inst_part_id, inst.get("fullConfiguration"))
         if cache_key not in bbox_cache:
             try:
+                source = {}
+                if inst_doc_id != document_id:
+                    source = {"version_id": inst.get("documentVersion"), "link_document_id": document_id}
+                if inst.get("fullConfiguration") not in (None, "", "default"):
+                    source["configuration"] = inst["fullConfiguration"]
                 bbox_data = await partstudio_manager.get_part_bounding_box(
-                    inst_doc_id, workspace_id, inst_elem_id, inst_part_id
+                    inst_doc_id, workspace_id, inst_elem_id, inst_part_id, **source
                 )
                 bbox_cache[cache_key] = BoundingBox.from_api_response(bbox_data)
             except Exception as e:
@@ -247,7 +252,7 @@ async def get_assembly_positions(
         inst_doc_id = inst.get("documentId", document_id)
         inst_elem_id = inst.get("elementId")
         inst_part_id = inst.get("partId")
-        cache_key = (inst_doc_id, inst_elem_id, inst_part_id)
+        cache_key = (inst_doc_id, inst_elem_id, inst_part_id, inst.get("fullConfiguration"))
         if cache_key not in bbox_cache:
             continue
 
@@ -275,7 +280,12 @@ async def get_assembly_positions(
             )
         )
 
-    return format_positions_report(positions)
+    listed = {p.instance_id for p in positions}
+    left_out = [i.get("name", i["id"]) for i in instances if i["id"] not in listed and not i.get("suppressed")]
+    report = format_positions_report(positions)
+    if left_out:
+        report += f"\nNOT LISTED (sub-assembly, or its size could not be read): {left_out}"
+    return report
 
 
 async def set_absolute_position(

@@ -232,8 +232,15 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 Dê nome e material à peça com `set_part_properties`. O material é copiado de
 uma peça que já o tenha; sem uma, deixe para o usuário.
 
-O plugin não faz group mate, replicate nem pasta. Liste esses passos para o
-usuário na entrega.
+Mecanismo que se move: siga "Mechanisms" da skill `onshape`. Elevador em
+cascata usa um slider por estágio, ligados por `create_mate_relation` LINEAR.
+
+COTS (rolamento, bloco, motor, engrenagem) vem de um documento que o usuário
+indicar: `find_library_parts` e depois `add_assembly_instances`. Não modele
+COTS nem procure biblioteca por conta própria.
+
+O plugin não faz replicate nem pasta. Liste esses passos para o usuário na
+entrega.
 
 ## 10. No plano
 
@@ -273,6 +280,10 @@ você. Mostre o resultado item a item:
 - [ ] Furos sobre tubo no passo de 0.5".
 - [ ] A peça sai na máquina escolhida (seção 8).
 - [ ] Cópias feitas na Assembly, não no Part Studio.
+- [ ] `check_assembly_interference` com `clear: true`.
+- [ ] Mecanismo que se move: `check_motion` nos dois extremos e no meio, com
+      `assembly_box_mm` dentro dos limites de altura e extensão.
+- [ ] Massa e lista de peças de `get_assembly_report` mostradas ao usuário.
 
 Item reprovado: corrija dentro do plano aprovado, ou pare e mostre o que
 mudaria. Não entregue como pronto.
