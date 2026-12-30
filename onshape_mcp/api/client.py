@@ -19,7 +19,7 @@ class OnshapeCredentials(BaseModel):
 
 
 # (document_id, version_id, link_document_id) while reading a version; see version_read().
-_version_read: ContextVar[Optional[Tuple[str, str, Optional[str]]]] = ContextVar(
+_version_read: ContextVar[Optional[Tuple[str, str, Optional[str], str]]] = ContextVar(
     "onshape_version_read", default=None
 )
 
@@ -135,16 +135,22 @@ class OnshapeClient:
 
     @contextmanager
     def version_read(
-        self, document_id: str, version_id: str, link_document_id: Optional[str] = None
+        self,
+        document_id: str,
+        version_id: str,
+        link_document_id: Optional[str] = None,
+        kind: str = "v",
     ) -> Iterator[None]:
         """Within this block, requests on `document_id` read `version_id` instead of a workspace.
 
         Paths built as /d/{did}/w/<anything> become /d/{did}/v/{version_id}, and
-        `linkDocumentId` is added so a version referenced by a public document can be
+        `kind="m"` reads a microversion (/m/) the same way. `linkDocumentId` is added so a version referenced by a public document can be
         read through that document's sharing. Only GETs and FeatureScript evaluation
         are allowed: versions are immutable and the source must stay read-only.
         """
-        token = _version_read.set((document_id, version_id, link_document_id))
+        if kind not in ("v", "m"):
+            raise ValueError(f"kind must be 'v' or 'm'; got {kind!r}")
+        token = _version_read.set((document_id, version_id, link_document_id, kind))
         try:
             yield
         finally:
@@ -160,7 +166,7 @@ class OnshapeClient:
         scope = _version_read.get()
         if scope is None:
             return path, params
-        document_id, version_id, link_document_id = scope
+        document_id, version_id, link_document_id, kind = scope
         if method != "GET" and not path.endswith("/featurescript"):
             raise PermissionError(f"{method} {path} refused: version reads are read-only")
         if method != "GET" and link_document_id:
@@ -169,7 +175,7 @@ class OnshapeClient:
                 f"{method} {path} refused: FeatureScript eval is not available through linkDocumentId"
             )
         new_path, n = re.subn(
-            rf"/d/{re.escape(document_id)}/w/[^/]+", f"/d/{document_id}/v/{version_id}", path
+            rf"/d/{re.escape(document_id)}/w/[^/]+", f"/d/{document_id}/{kind}/{version_id}", path
         )
         if n and link_document_id:
             params = {**(params or {}), "linkDocumentId": link_document_id}

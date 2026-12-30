@@ -486,6 +486,10 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
                     },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
+                    },
                     "linkDocumentId": {
                         "type": "string",
                         "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
@@ -667,6 +671,10 @@ async def list_tools() -> list[Tool]:
                     "versionId": {
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
                     },
                     "linkDocumentId": {
                         "type": "string",
@@ -1724,6 +1732,10 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
                     },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
+                    },
                     "linkDocumentId": {
                         "type": "string",
                         "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
@@ -1878,6 +1890,10 @@ async def list_tools() -> list[Tool]:
                     "versionId": {
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
                     },
                     "linkDocumentId": {
                         "type": "string",
@@ -2187,6 +2203,10 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
                     },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
+                    },
                     "linkDocumentId": {
                         "type": "string",
                         "description": "With versionId: id of the (e.g. public) document that links to this one, granting read access through it",
@@ -2244,6 +2264,10 @@ async def list_tools() -> list[Tool]:
                     "versionId": {
                         "type": "string",
                         "description": "Read this version (/v/) instead of a workspace; workspaceId is then not needed",
+                    },
+                    "microversionId": {
+                        "type": "string",
+                        "description": "Read this microversion (/m/) instead of a workspace; exclusive with versionId",
                     },
                     "linkDocumentId": {
                         "type": "string",
@@ -2872,13 +2896,22 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
 
     if name in _VERSION_READ_TOOLS:
         version_id = arguments.get("versionId")
-        if version_id:
+        microversion_id = arguments.get("microversionId")
+        if version_id and microversion_id:
+            return [TextContent(type="text", text="Error: pass versionId or microversionId, not both")]
+        if version_id or microversion_id:
             # Re-dispatch inside a version-read scope: the client rewrites the /w/
-            # placeholder to /v/{version_id} and blocks writes.
-            inner = {k: v for k, v in arguments.items() if k not in ("versionId", "linkDocumentId")}
+            # placeholder to /v/ (or /m/) and blocks writes.
+            inner = {
+                k: v for k, v in arguments.items()
+                if k not in ("versionId", "microversionId", "linkDocumentId")
+            }
             inner.setdefault("workspaceId", "version-read")
             with client.version_read(
-                arguments["documentId"], version_id, arguments.get("linkDocumentId")
+                arguments["documentId"],
+                version_id or microversion_id,
+                arguments.get("linkDocumentId"),
+                kind="v" if version_id else "m",
             ):
                 return await call_tool(name, inner)
         if not arguments.get("workspaceId"):

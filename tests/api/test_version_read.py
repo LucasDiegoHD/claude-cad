@@ -127,3 +127,46 @@ class TestServerVersionRead:
         )
 
         assert "no access via link" in result[0].text
+
+
+class TestMicroversionRead:
+    MID = "d" * 24
+
+    @pytest.mark.asyncio
+    async def test_client_rewrites_to_m_path(self, client):
+        with client.version_read(DID, self.MID, kind="m"):
+            await client.get(f"/api/v9/parts/d/{DID}/w/x/e/{EID}")
+        assert client._client.get.await_args.args[0] == f"https://x/api/v9/parts/d/{DID}/m/{self.MID}/e/{EID}"
+
+    @pytest.mark.asyncio
+    async def test_writes_refused_in_microversion(self, client):
+        with client.version_read(DID, self.MID, kind="m"):
+            with pytest.raises(PermissionError):
+                await client.post(f"/api/v9/partstudios/d/{DID}/w/x/e/{EID}/features", data={})
+
+    @pytest.mark.asyncio
+    async def test_server_get_parts_by_microversion(self, monkeypatch):
+        http = AsyncMock()
+        http.get.return_value = _ok([{"partId": "P", "name": "peca"}])
+        monkeypatch.setattr(server.client, "_client", http)
+
+        result = await server.call_tool(
+            "get_parts", {"documentId": DID, "elementId": EID, "microversionId": self.MID}
+        )
+
+        assert f"/api/v9/parts/d/{DID}/m/{self.MID}/e/{EID}" in http.get.await_args.args[0]
+        assert "peca" in result[0].text
+
+    @pytest.mark.asyncio
+    async def test_version_and_microversion_together_is_an_error(self):
+        result = await server.call_tool(
+            "get_parts",
+            {"documentId": DID, "elementId": EID, "versionId": VID, "microversionId": self.MID},
+        )
+        assert result[0].text.startswith("Error")
+
+    @pytest.mark.asyncio
+    async def test_every_version_read_tool_advertises_microversion(self):
+        tools = {t.name: t for t in await server.list_tools()}
+        for name in server._VERSION_READ_TOOLS:
+            assert "microversionId" in tools[name].inputSchema["properties"], name

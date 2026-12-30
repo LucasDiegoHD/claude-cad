@@ -33,8 +33,8 @@ total no fim.
 
 Interprete o link com as mesmas regras de copiar_documento: /w/ usa esse
 workspace; link sem workspace usa o principal. Link /v/: passe o id da versão
-como `versionId` nas ferramentas de leitura (veja a etapa 2). Link /m/ ainda
-não tem leitura direta: avise e leia o workspace principal, que pode diferir.
+como `versionId` nas ferramentas de leitura (veja a etapa 2). Link /m/: passe
+o id como `microversionId` nas mesmas ferramentas.
 
 ## 2. Ler a original (sem alterar)
 
@@ -137,7 +137,8 @@ tem ferramenta para editar a descrição.
 - Leitura por versão com `linkDocumentId`: FeatureScript não roda (403). A
   caixa envolvente vem de GET `boundingboxes` (get_bounding_box e
   describe). As áreas de face não aparecem.
-- Link `/m/`: sem leitura direta; avise e leia o workspace principal.
+- Link `/m/` com `microversionId`: testado só com mocks. Se der 403 com
+  `linkDocumentId`, avise e leia o workspace principal.
 - `edit_sketch`: restrições criadas pelo `create_sketch` não têm id. Para
   trocar uma entidade, remova-a por id (a cascata leva as restrições dela) e
   adicione de novo com ids novos. Se sobrar referência pendurada

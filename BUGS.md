@@ -38,10 +38,6 @@ MIDPOINT ficou indeterminado.
   ANGLE falhar, suspeite de sinal, como na DISTANCE (troque a ordem das
   linhas).
 
-### 7. Leitura de microversão (`/m/`)
-
-O modo versão só cobre `/v/`. Links `/m/` ainda não têm leitura direta.
-
 ### 8. copiar_documento: casos não testados na API real
 
 Testado de verdade só com link `/w/` de documento público. Links `/v/` (com
@@ -69,6 +65,11 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- Leitura de microversão (antigo item 7): as 6 ferramentas de leitura
+  aceitam `microversionId` (exclusivo com `versionId`) e leem `/m/`, com
+  escrita bloqueada. Só testado com mocks; falta conferir na API real se o
+  Onshape aceita `linkDocumentId` com `/m/`.
 
 - `search_documents` e o limite de 20 (antigo item 6): `limit=30` dá 400
   (PROGRESS.md, A5). Agora pagina de 20 em 20, com o mesmo laço de
