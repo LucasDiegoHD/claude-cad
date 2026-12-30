@@ -60,14 +60,6 @@ not have permission").
   4. Para o 403: `get_document` no documento do link. Se der 403, não é
      público para a conta.
 
-### 10. Schema de ferramenta em cache no cliente
-
-Depois de reconectar o servidor, a sessão do Claude Code continuou com o
-schema antigo das ferramentas (sem `versionId`, com `workspaceId`
-obrigatório). O servidor estava certo; foi preciso passar
-`workspaceId: "version-read"` como marcador. Não é bug do plugin, mas afeta
-quem usa as ferramentas novas sem reiniciar a sessão.
-
 ### 11. Lint antigo em `server.py`
 
 Três avisos do ruff que já existiam: dois imports sem uso
@@ -75,6 +67,10 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- Schema em cache no cliente (antigo item 10): não é bug do plugin.
+  Documentado no README (seção Development): `/mcp` e, se preciso,
+  reiniciar a sessão.
 
 - Descrição não editável (antigo item 9): nova ferramenta `editar_documento`
   (`POST /api/v10/documents/{did}`, operationId updateDocumentAttributes,

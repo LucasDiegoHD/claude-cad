@@ -168,6 +168,11 @@ uv run onshape-mcp         # launch the MCP server on stdio
 uv run pytest              # unit tests
 ```
 
+After changing the server code, reconnect it in Claude Code with `/mcp`
+(and `/reload-plugins` for skill changes). If tools still show the old
+schema (for example a missing new argument), restart the Claude Code
+session: the client can keep the old tool schemas cached.
+
 ## Attribution
 
 Scaffolding (Onshape REST client + HMAC auth, BTMFeature-134 /
