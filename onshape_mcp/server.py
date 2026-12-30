@@ -2410,7 +2410,8 @@ def _write_export_to_disk(result, element_id: str) -> str:
     base = result.filename or f"{result.translation_id}.{result.format_name.lower()}"
     # Keep filenames short and recognizable.
     short_elem = element_id[:8] if element_id else "x"
-    safe_base = base.replace("/", "_").replace(" ", "_")
+    # The name can come from someone else's public document: keep only its last part.
+    safe_base = os.path.basename(base.replace("\\", "/")).replace(" ", "_") or "export"
     out_path = os.path.join(EXPORT_DIR, f"{ts}-{short_elem}-{safe_base}")
     with open(out_path, "wb") as f:
         f.write(result.data)
