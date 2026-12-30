@@ -2883,3 +2883,52 @@ class TestCopiarDocumentoTool:
 
         assert "403" in result[0].text
         assert "no copy permission" in result[0].text
+
+
+class TestPlaneFeatureIdAsFaceId:
+    """The feature_id of an offset plane is translated to its face ID."""
+
+    DOC = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
+
+    @staticmethod
+    def _fs(*ids):
+        return AsyncMock(return_value={"result": {"value": [{"value": i} for i in ids]}})
+
+    @pytest.mark.asyncio
+    async def test_sketch_uses_the_face_of_the_plane(self):
+        with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs("JHC")) as fs, \
+             patch("onshape_mcp.server.apply_feature_and_check", AsyncMock()) as apply:
+            await call_tool("create_sketch_circle", {
+                **self.DOC, "faceId": "FcAG0zh2X8AmlN0_0", "center": [0, 0], "radius": 5,
+            })
+        assert "FcAG0zh2X8AmlN0_0" in fs.await_args.args[3]
+        payload = str(apply.await_args)
+        assert "JHC" in payload and "FcAG0zh2X8AmlN0_0" not in payload
+
+    @pytest.mark.asyncio
+    async def test_offset_plane_from_another_plane(self):
+        with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs("JHC")), \
+             patch("onshape_mcp.server.apply_feature_and_check", AsyncMock()) as apply:
+            await call_tool("create_offset_plane", {
+                **self.DOC, "referenceFaceId": "FcAG0zh2X8AmlN0_0", "offset": 5,
+            })
+        assert "JHC" in str(apply.await_args)
+
+    @pytest.mark.asyncio
+    async def test_real_face_id_is_not_looked_up(self):
+        from onshape_mcp.server import _resolve_face_id
+        with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs()) as fs:
+            for face in ("JHC", "KKGB", "JK+"):
+                assert await _resolve_face_id(self.DOC, face) == face
+        fs.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("ids", [(), ("JKG", "JKK")])
+    async def test_feature_without_a_single_face_is_refused(self, ids):
+        with patch("onshape_mcp.server.featurescript_manager.evaluate", self._fs(*ids)), \
+             patch("onshape_mcp.server.apply_feature_and_check", AsyncMock()) as apply:
+            result = await call_tool("create_sketch_circle", {
+                **self.DOC, "faceId": "Fv9rba41lFYyRRZ_0", "center": [0, 0], "radius": 5,
+            })
+        assert "expected 1" in result[0].text
+        apply.assert_not_awaited()

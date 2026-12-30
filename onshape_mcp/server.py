@@ -5,6 +5,7 @@ import sys
 import asyncio
 import base64
 import json
+import re
 from typing import Any, Dict, Optional
 import httpx
 from dotenv import load_dotenv
@@ -2680,6 +2681,30 @@ async def _sketch_is_on_face(
         return False
 
 
+async def _resolve_face_id(arguments: dict, face_id: str) -> str:
+    """Return a deterministic face ID, translating the feature_id of a plane.
+
+    Onshape answers SKETCH_NO_PLANE when a feature_id is sent as a face ID.
+    Feature IDs look like `FcAG0zh2X8AmlN0_0`; face IDs like `JHC`.
+    """
+    if not re.fullmatch(r"F\w{10,}_\d+", face_id):
+        return face_id
+    response = await featurescript_manager.evaluate(
+        arguments["documentId"],
+        arguments["workspaceId"],
+        arguments["elementId"],
+        "function(context is Context, queries) { return transientQueriesToStrings("
+        f'evaluateQuery(context, qCreatedBy(makeId("{face_id}"), EntityType.FACE))); }}',
+    )
+    faces = [v["value"] for v in (response.get("result") or {}).get("value") or []]
+    if len(faces) != 1:
+        raise ValueError(
+            f"Feature `{face_id}` has {len(faces)} faces, expected 1 (a plane). "
+            "Pass a face ID from `list_entities`."
+        )
+    return faces[0]
+
+
 async def _resolve_sketch_plane_id(
     arguments: dict,
 ) -> tuple[str, SketchPlane, list[str]]:
@@ -2697,7 +2722,7 @@ async def _resolve_sketch_plane_id(
             warnings.append(
                 "Both `plane` and `faceId` provided; using `faceId`."
             )
-        return face_id, SketchPlane.FRONT, warnings
+        return await _resolve_face_id(arguments, face_id), SketchPlane.FRONT, warnings
     plane_name = arguments.get("plane", "Front")
     plane_enum = SketchPlane[plane_name.upper()]
     plane_id = await partstudio_manager.get_plane_id(
@@ -4609,7 +4634,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     arguments["elementId"], plane_name,
                 )
             else:
-                reference_id = face_id
+                reference_id = await _resolve_face_id(arguments, face_id)
             builder = OffsetPlaneBuilder(
                 name=arguments.get("name", "Offset Plane"),
                 reference_id=reference_id,
