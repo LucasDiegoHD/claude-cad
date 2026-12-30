@@ -5,11 +5,12 @@ Cada item diz como foi descoberto e o que falta para fechá-lo.
 
 ## Em aberto
 
-### 3. Qual campo o Onshape v9 rejeita
+### 3. Qual campo o Onshape v9 rejeita (não será investigado)
 
 `parameterName: ""` e `libraryRelationType: "NONE"` foram removidos juntos de
 todos os builders depois do HTTP 400 `BTWeirdStringValueException`. Não se
-sabe qual dos dois é o culpado.
+sabe qual dos dois é o culpado. Decisão: os dois ficam removidos. Separar os
+dois exige um payload cru fora das ferramentas e não muda nada no plugin.
 
 ### 4. Builders sem teste na API real
 
