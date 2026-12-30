@@ -41,10 +41,37 @@ class TestClientVersionRead:
 
     @pytest.mark.asyncio
     async def test_featurescript_eval_allowed_and_rewritten(self, client):
-        with client.version_read(DID, VID, LINK):
+        with client.version_read(DID, VID):
             await client.post(f"/api/v8/partstudios/d/{DID}/w/x/e/{EID}/featurescript", data={})
 
         assert f"/d/{DID}/v/{VID}/" in client._client.post.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_featurescript_eval_refused_through_link(self, client):
+        # Live probe (PROGRESS.md A4): Onshape answers 403 for FS eval via linkDocumentId.
+        with client.version_read(DID, VID, LINK):
+            with pytest.raises(PermissionError, match="linkDocumentId"):
+                await client.post(f"/api/v8/partstudios/d/{DID}/w/x/e/{EID}/featurescript", data={})
+        client._client.post.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_bounding_box_uses_get_in_version_mode(self, client):
+        from onshape_mcp.api.featurescript import FeatureScriptManager
+        from onshape_mcp.api.describe import _parse_bbox_response
+
+        client._client.get.return_value = _ok(
+            {"lowX": -0.01, "lowY": 0.0, "lowZ": 0.0, "highX": 0.02, "highY": 0.005, "highZ": 0.127}
+        )
+        with client.version_read(DID, VID, LINK):
+            raw = await FeatureScriptManager(client).get_bounding_box(DID, "x", EID)
+
+        url = client._client.get.await_args.args[0]
+        assert url == f"https://x/api/v9/partstudios/d/{DID}/v/{VID}/e/{EID}/boundingboxes"
+        client._client.post.assert_not_called()
+        assert _parse_bbox_response(raw) == {
+            "minCorner": {"x": -0.01, "y": 0.0, "z": 0.0},
+            "maxCorner": {"x": 0.02, "y": 0.005, "z": 0.127},
+        }
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("path", [f"/api/v9/partstudios/d/{DID}/w/x/e/{EID}/features", "/api/v10/documents"])

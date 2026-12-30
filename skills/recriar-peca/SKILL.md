@@ -134,9 +134,9 @@ tem ferramenta para editar a descrição.
   plano: o solver pode movê-lo. Prefira ancorar furos com cota ponto-linha
   num contorno já posicionado. Depois de cada extrude, confira a contagem
   de cilindros e o volume dos dois lados.
-- Leitura por versão: a avaliação de FeatureScript falha, então o describe
-  da origem não traz caixa envolvente nem áreas de face. Calcule a caixa a
-  partir das faces planas e declare a precisão (0,1 mm) na comparação.
+- Leitura por versão com `linkDocumentId`: FeatureScript não roda (403). A
+  caixa envolvente vem de GET `boundingboxes` (get_bounding_box e
+  describe). As áreas de face não aparecem.
 - Link `/m/`: sem leitura direta; avise e leia o workspace principal.
 - `edit_sketch`: restrições criadas pelo `create_sketch` não têm id. Para
   trocar uma entidade, remova-a por id (a cascata leva as restrições dela) e

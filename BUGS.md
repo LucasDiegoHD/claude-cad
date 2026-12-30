@@ -5,21 +5,6 @@ Cada item diz como foi descoberto e o que falta para fechá-lo.
 
 ## Em aberto
 
-### 2. Avaliação de FeatureScript falha na leitura por versão
-
-Com `versionId` + `linkDocumentId`, `describe_part_studio` devolve
-`bbox: unknown` e `face areas: (FS probe unavailable)`. GET de peças,
-features, massproperties e bodydetails funcionam.
-
-- O cliente permite o POST `/featurescript` em modo versão e reescreve o
-  caminho para `/v/`. O corpo do erro não foi lido (o describe engole a
-  falha).
-- `get_bounding_box` tem um fallback que exporta a peça (POST); em modo
-  versão ele é bloqueado de propósito e vira erro.
-- Para fechar: chamar `eval_featurescript` em modo versão e ler o corpo do
-  erro; se a versão não aceitar avaliação, usar GET
-  `/partstudios/.../boundingboxes` (aceita `linkDocumentId`).
-
 ### 3. Qual campo o Onshape v9 rejeita
 
 `parameterName: ""` e `libraryRelationType: "NONE"` foram removidos juntos de
@@ -88,6 +73,13 @@ Três avisos do ruff que já existiam: dois imports sem uso
 `create_document` (anotação local, não quebra em execução).
 
 ## Corrigido neste fork
+
+- Bbox na leitura por versão (antigo item 2): o POST `/featurescript` por
+  `linkDocumentId` dá 403 (PROGRESS.md, A4). Em modo versão, a bbox agora
+  vem de GET `/partstudios/.../boundingboxes`. O POST de FS por link é
+  recusado no cliente, sem gastar requisição. As áreas de face do describe
+  continuam indisponíveis nesse modo. Falta conferir na API real depois do
+  `/mcp`.
 
 - Sinal das cotas ponto-ponto (antigo item 1): confirmado na API real
   (PROGRESS.md, A1/A1b). `DISTANCE HORIZONTAL/VERTICAL` entre dois pontos

@@ -460,6 +460,11 @@ def _parse_bbox_response(
     """
     if not isinstance(bbox_raw, dict):
         return None
+    if "lowX" in bbox_raw:  # GET /boundingboxes shape (version reads)
+        return {
+            "minCorner": {k: bbox_raw[f"low{k.upper()}"] for k in "xyz"},
+            "maxCorner": {k: bbox_raw[f"high{k.upper()}"] for k in "xyz"},
+        }
     result = bbox_raw.get("result")
     entries = result.get("value") if isinstance(result, dict) else None
     if not isinstance(entries, list):

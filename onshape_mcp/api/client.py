@@ -150,6 +150,10 @@ class OnshapeClient:
         finally:
             _version_read.reset(token)
 
+    def in_version_read(self) -> bool:
+        """True inside a `version_read` block."""
+        return _version_read.get() is not None
+
     def _apply_version_read(
         self, method: str, path: str, params: Optional[Dict[str, Any]]
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
@@ -159,6 +163,11 @@ class OnshapeClient:
         document_id, version_id, link_document_id = scope
         if method != "GET" and not path.endswith("/featurescript"):
             raise PermissionError(f"{method} {path} refused: version reads are read-only")
+        if method != "GET" and link_document_id:
+            # Live probe: Onshape answers 403 for FS eval through linkDocumentId.
+            raise PermissionError(
+                f"{method} {path} refused: FeatureScript eval is not available through linkDocumentId"
+            )
         new_path, n = re.subn(
             rf"/d/{re.escape(document_id)}/w/[^/]+", f"/d/{document_id}/v/{version_id}", path
         )

@@ -57,6 +57,11 @@ class FeatureScriptManager:
         Returns:
             Bounding box data with minCorner and maxCorner
         """
+        if self.client.in_version_read():
+            # Versions linked from public docs refuse FS eval; this GET works there.
+            return await self.client.get(
+                f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/boundingboxes"
+            )
         script = """
 function(context is Context, queries) {
     var allParts = qAllModifiableSolidBodies();
