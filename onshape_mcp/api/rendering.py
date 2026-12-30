@@ -51,6 +51,7 @@ ViewName = Literal["iso", "isometric", "front", "back", "top", "bottom", "left",
 # crop_image tool can find what render_views just produced.
 _IMAGE_CACHE: Dict[str, bytes] = {}
 _IMAGE_META: Dict[str, Dict[str, Any]] = {}
+_IMAGE_CACHE_MAX = 200  # renders are a few hundred KB each; keep memory bounded
 
 
 def _put_image(png_bytes: bytes, meta: Dict[str, Any]) -> str:
@@ -64,8 +65,13 @@ def _put_image(png_bytes: bytes, meta: Dict[str, Any]) -> str:
     """
     import os
     image_id = "img_" + hashlib.sha256(png_bytes).hexdigest()[:16]
+    _IMAGE_CACHE.pop(image_id, None)  # re-insert so a re-render counts as newest
     _IMAGE_CACHE[image_id] = png_bytes
     _IMAGE_META[image_id] = meta
+    while len(_IMAGE_CACHE) > _IMAGE_CACHE_MAX:
+        oldest = next(iter(_IMAGE_CACHE))
+        del _IMAGE_CACHE[oldest]
+        _IMAGE_META.pop(oldest, None)
 
     mirror_dir = os.environ.get("ONSHAPE_MCP_MIRROR_IMAGES_DIR")
     if mirror_dir:
