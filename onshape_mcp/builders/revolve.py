@@ -109,8 +109,6 @@ class RevolveBuilder:
             "queries": [
                 {
                     "btType": "BTMIndividualQuery-138",
-                    "deterministicIds": [],
-                    "queryStatement": None,
                     "queryString": f'query = qCreatedBy(makeId("{axis_value}"), EntityType.EDGE);',
                 }
             ],
@@ -147,14 +145,12 @@ class RevolveBuilder:
                         "queries": [
                             {
                                 "btType": "BTMIndividualSketchRegionQuery-140",
-                                "queryStatement": None,
                                 "filterInnerLoops": True,
                                 "queryString": (
                                     f'query = qSketchRegion(id + "{self.sketch_feature_id}"'
                                     ', true);'
                                 ),
                                 "featureId": self.sketch_feature_id,
-                                "deterministicIds": [],
                             }
                         ],
                         "parameterId": "entities",

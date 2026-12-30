@@ -28,10 +28,14 @@ sabe qual dos dois é o culpado.
 
 ### 4. Builders sem teste na API real
 
-Revolve, thicken, fillet, chamfer, pattern, boolean, shell e offset_plane
-receberam a correção do item 3, mas nenhum foi executado na API real.
-`thicken` ainda envia `queryStatement` e `deterministicIds: []` na query de
-região, os campos que foram tirados do extrude.
+Validados na API real (PROGRESS.md, A3): fillet, chamfer e offset_plane, com
+status OK e variação de volume batendo com a conta à mão. extrude e sketch já
+estavam validados.
+
+Ainda não testados: revolve, thicken, linear/circular pattern, boolean e
+shell. thicken, pattern e revolve não mandam mais `queryStatement: null`,
+`deterministicIds: []` nem `queryString: ""`, o mesmo formato que deu 400 no
+extrude (teste `tests/builders/test_v9_payload_fields.py`).
 
 ### 5. Tipos de restrição não validados
 

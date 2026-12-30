@@ -132,8 +132,6 @@ class LinearPatternBuilder:
                 {
                     "btType": "BTMIndividualQuery-138",
                     "deterministicIds": [self.direction_edge_id],
-                    "queryStatement": None,
-                    "queryString": "",
                 }
             ],
             "parameterId": "directionQuery",
@@ -296,8 +294,6 @@ class CircularPatternBuilder:
             "queries": [
                 {
                     "btType": "BTMIndividualQuery-138",
-                    "deterministicIds": [],
-                    "queryStatement": None,
                     "queryString": f'query = qCreatedBy(makeId("{axis_value}"), EntityType.EDGE);',
                 }
             ],
