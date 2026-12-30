@@ -129,36 +129,40 @@ Aliases: `HORIZONTAL_DISTANCE` → `DISTANCE(direction=HORIZONTAL)`,
 `DISTANCE(direction=MINIMUM)` (for line length or slot end-to-end).
 `POINT_ON` is rejected — use `COINCIDENT` with a point sub-ref.
 
-### Pinning to the sketch origin
+### Linking to the origin and to other sketches
 
-There's no magic `origin` keyword. To anchor a sketch to the plane
-origin (prevents drift on parametric resize), add an explicit point
-entity at `[0, 0]` and `COINCIDENT` the geometry you want anchored
-to it:
+One ref of a pair constraint may point outside the sketch:
+
+- `ext:origin`: the Part Studio origin.
+- `ext:<sketchFeatureId>/<entityId>`: a line, circle, arc or point of an
+  EARLIER sketch, optionally with `.start`, `.end` or `.center`. Get the ids
+  from `create_sketch` or `inspect_sketch`.
 
 ```json
 {
   "entities": [
-    {"id": "origin", "type": "point", "at": [0, 0]},
-    {"id": "hub",    "type": "circle", "center": [0, 0], "radius": "25 mm"}
+    {"id": "hub", "type": "circle", "center": [0, 0], "radius": "25 mm"}
   ],
   "constraints": [
-    {"type": "COINCIDENT", "entities": ["hub.center", "origin"]},
+    {"type": "COINCIDENT", "entities": ["hub.center", "ext:origin"]},
     {"type": "DIAMETER",   "entity": "hub", "value": "50 mm"}
   ]
 }
 ```
 
-**Caveat (live probe 2026-12-30):** this `origin` point is a FREE sketch
-point, not the plane origin. The solver may move it to satisfy other
-constraints (it moved 60 mm in the probe). Treat it as a shared reference,
-not as a fixed anchor. To pin geometry to real positions, dimension it from
-edges of an already-placed contour (point-to-line), or check the solved
-geometry with `get_bounding_box` after the extrude.
+The link is live: when the other sketch moves, this one follows. It works
+with COINCIDENT, CONCENTRIC, TANGENT, PARALLEL, PERPENDICULAR, EQUAL,
+MIDPOINT and DISTANCE. ANGLE and OFFSET refuse it: tie a construction line to
+the external geometry and use that line.
+
+A sketch with no `ext:` ref is not anchored. A point entity at `[0, 0]` is a
+free point: the solver moved one by 60 mm in a live probe.
 
 **Point-to-point HORIZONTAL/VERTICAL distances are signed** on the wire
 (Onshape solves `second - first = +value` along the axis). The builder now
 orders the two refs from the seeds, so seed the points on the side you want.
+It has no seed for a point of another sketch: there, list the point with the
+smaller coordinate first.
 
 ### Gotchas
 

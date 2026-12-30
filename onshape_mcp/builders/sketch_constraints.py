@@ -32,6 +32,7 @@ FeatureScript skConstraint (PROGRESS.md, R5).
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List, Optional
 
 from ._units import parse_angle_radians, parse_length
@@ -54,12 +55,45 @@ _CONSTRAINT_DEFAULTS = {
 }
 
 
+def _is_external(ref: str) -> bool:
+    return ref.startswith("ext:")
+
+
+def _external_query(ref: str) -> str:
+    """FeatureScript query for `ext:origin` or `ext:<sketchFeatureId>/<entity>`."""
+    if ref == "ext:origin":
+        return 'qCreatedBy(makeId("Origin"), EntityType.VERTEX)'
+    m = re.fullmatch(r"ext:(\w+)/([\w.\-]+)", ref)
+    if not m:
+        raise ValueError(
+            f"Bad external ref {ref!r}. Use 'ext:origin' or "
+            "'ext:<sketchFeatureId>/<entityId>[.start|.end|.center]'"
+        )
+    # A line or circle is an EDGE; a point or a sub-point is a VERTEX.
+    return "qUnion([" + ", ".join(
+        f'sketchEntityQuery(makeId("{m[1]}"), EntityType.{kind}, "{m[2]}")'
+        for kind in ("EDGE", "VERTEX")
+    ) + "])"
+
+
 def _ref_param(parameter_id: str, entity_ref: str) -> Dict[str, Any]:
     """Build a local-entity reference parameter (BTMParameterString-149).
 
     `entity_ref` is either a bare entity id ("KTaZYOC2ES0V") or an id
     with a sub-point suffix ("KTaZYOC2ES0V.center", "utTOQfstgXyH.start").
+    An `ext:` ref points outside the sketch and becomes a query parameter.
     """
+    if _is_external(entity_ref):
+        return {
+            "btType": "BTMParameterQueryList-148",
+            "queries": [
+                {
+                    "btType": "BTMIndividualQuery-138",
+                    "queryString": f"query = {_external_query(entity_ref)};",
+                }
+            ],
+            "parameterId": parameter_id.replace("local", "external", 1),
+        }
     return {
         "btType": "BTMParameterString-149",
         "value": entity_ref,
@@ -388,6 +422,13 @@ def serialize(
             raise ValueError("pass `entities` OR `entity`, not both")
         entities = [entity]
     refs = entities or []
+    if refs and all(_is_external(r) for r in refs):
+        raise ValueError(f"{ctype} needs at least one entity of this sketch; got {refs}")
+    if ctype in ("ANGLE", "OFFSET") and any(_is_external(r) for r in refs):
+        raise ValueError(
+            f"{ctype} does not support external refs. Add a construction line "
+            "tied to the external geometry and use it instead."
+        )
 
     if ctype == "POINT_ON":
         raise ValueError(
@@ -446,6 +487,9 @@ def serialize(
 
 def _seed_point(ref: str, wire_entities: List[Dict[str, Any]]) -> Optional[tuple]:
     """Seed (x, y) in meters of a point ref, or None if `ref` is not a point."""
+    if ref == "ext:origin":
+        # shortcut: true on datum and offset planes, check seeds on part faces
+        return (0.0, 0.0)
     base, _, sub = ref.partition(".")
     ent = next((e for e in wire_entities if e.get("entityId") == base), None)
     if ent is None:
@@ -501,6 +545,8 @@ def validate_entity_refs(
     """
     missing = []
     for ref in refs:
+        if _is_external(ref):
+            continue
         base = ref.split(".", 1)[0]
         if base not in known_entity_ids:
             missing.append(ref)

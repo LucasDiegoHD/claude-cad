@@ -61,21 +61,26 @@ correção 1, os campos `curve.origin`/`curve.direction` de `bodydetails` não
 têm fixture real: falta conferir na API real que a bbox do `changes` bate
 com `get_bounding_box`.
 
-### 13. Sketch não referencia geometria de outro sketch nem a origem
+### 13. inspect_sketch mostra sementes, não a geometria resolvida
 
-`create_sketch` e `edit_sketch` só aceitam constraints entre entidades do
-próprio sketch. O point em [0,0] descrito como âncora é um ponto comum: não
-prende o sketch. Nos CADs do time a ligação é um `BTMParameterQueryList-148`
-com `parameterId` `externalFirst` ou `externalSecond` e o id determinístico
-da entidade externa (a origem é `IB`). Falta provar que o REST aceita esse
-formato e expor na ferramenta.
+`inspect_sketch` lê as entidades de `/features`, que guardam as coordenadas
+enviadas na criação. Num sketch resolvido por constraints elas diferem do
+modelo: visto na API real, torre em 280,00 mm no `inspect_sketch` e 280,20 mm
+no modelo. `render_sketch` lê a mesma fonte. Para medir, use
+`eval_featurescript` com `sketchEntityQuery`.
 
 ## Corrigido neste fork
 
+- Ligação entre sketches: `create_sketch` e `edit_sketch` aceitam
+  `ext:origin` e `ext:<featureId>/<entidade>`. Testado na API real: com o
+  frame de 26 in para 30 in, o segundo sketch andou os mesmos 50,8 mm, e
+  voltou depois de reeditado. Pela API passaram COINCIDENT, DISTANCE,
+  MIDPOINT, PARALLEL, PERPENDICULAR e TANGENT; CONCENTRIC e EQUAL externos só
+  foram provados no solver. ANGLE e OFFSET externos são recusados.
 - `SKETCH_NO_PLANE` ao passar o `feature_id` de um plano offset como `faceId`
   (ou `referenceFaceId`): o servidor mandava o id da feature como se fosse id
-  de face. Agora `_resolve_face_id` traduz por FeatureScript. Testado com
-  mocks; o script usado foi conferido na API real.
+  de face. Agora `_resolve_face_id` traduz por FeatureScript. Testado na
+  API real.
 
 - Lint antigo em `server.py` (antigo item 11): imports sem uso removidos e
   `Dict` importado. `ruff check onshape_mcp/server.py` limpo.

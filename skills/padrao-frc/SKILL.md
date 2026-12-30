@@ -93,8 +93,8 @@ não as medidas.
 - **Cada sketch se prende ao anterior por constraint**, não por número
   repetido: limites na origem, drivetrain nos limites, caminho no
   drivetrain, chapa no mecanismo. Assim, mudar um limite move tudo.
-  [Simplex] A ferramenta ainda não cria essa ligação (BUGS.md, item 13):
-  use as mesmas variáveis e diga na entrega que não há vínculo.
+  [Simplex] Use as referências `ext:origin` e
+  `ext:<featureId>/<entidade>` nas constraints.
 - Distância entre centros de correia sai de função, não de número digitado:
   `#BeltCTC_5mm(64,24,30)`. Compressão é variável: `#Compressao_Shooter`.
   [Simplex]

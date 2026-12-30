@@ -137,9 +137,8 @@ Se o documento já existir sem descrição, grave-a com `editar_documento`
 - Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal no Onshape (confirmado
   na API real): o solver impõe `segundo − primeiro = +valor`. O builder
   agora ordena as duas referências pelas sementes, então ponha a semente do
-  lado certo. O ponto `origin` do sketch é um ponto livre, não a origem do
-  plano: o solver pode movê-lo. Prefira ancorar furos com cota ponto-linha
-  num contorno já posicionado. Depois de cada extrude, confira a contagem
+  lado certo. Um ponto em [0,0] é livre e não ancora: prenda o sketch com
+  `ext:origin` ou `ext:<featureId>/<entidade>`. Depois de cada extrude, confira a contagem
   de cilindros e o volume dos dois lados.
 - Leitura por versão com `linkDocumentId`: FeatureScript não roda (403). A
   caixa envolvente vem de GET `boundingboxes` (get_bounding_box e

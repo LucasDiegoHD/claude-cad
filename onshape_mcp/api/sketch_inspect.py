@@ -33,7 +33,7 @@ def _extract_param_value(p: Dict[str, Any]) -> Any:
     if btt == "BTMParameterQueryList-148":
         ids: List[str] = []
         for q in p.get("queries") or []:
-            ids.extend(q.get("deterministicIds") or [])
+            ids.extend(q.get("deterministicIds") or [q.get("queryString") or "?"])
         return ids
     if btt == "BTMParameterBoolean-144":
         return bool(p.get("value", False))
@@ -179,8 +179,8 @@ def _summarize_constraint(constraint: Dict[str, Any]) -> Dict[str, Any]:
         "constraintType": ctype,
         "localFirst": _s("localFirst") or _s("localEntity1"),  # MIDPOINT
         "localSecond": _s("localSecond") or _s("localEntity2"),
-        "externalFirst": _s("externalFirst"),
-        "externalSecond": _s("externalSecond"),
+        "externalFirst": _s("externalFirst") or _s("externalEntity1"),
+        "externalSecond": _s("externalSecond") or _s("externalEntity2"),
     }
     length_expr = _s("length")
     angle_expr = _s("angle")
@@ -193,8 +193,8 @@ def _summarize_constraint(constraint: Dict[str, Any]) -> Dict[str, Any]:
         out["direction"] = direction
 
     # Build a one-line human summary.
-    lf = out["localFirst"]
-    ls = out["localSecond"]
+    lf = out["localFirst"] or (out["externalFirst"] and f"external={out['externalFirst']}")
+    ls = out["localSecond"] or (out["externalSecond"] and f"external={out['externalSecond']}")
     ext = out["externalFirst"] or out["externalSecond"]
     parts = [f"{ctype:12s}"]
     if ctype in ("DISTANCE", "LENGTH"):
@@ -207,8 +207,6 @@ def _summarize_constraint(constraint: Dict[str, Any]) -> Dict[str, Any]:
         parts.append(f"{lf}  = {length_expr}")
     elif ctype == "ANGLE":
         parts.append(f"{lf} <-> {ls}  = {angle_expr}")
-    elif ctype == "CONCENTRIC":
-        parts.append(f"external={ext}  local={ls}")
     elif ctype in ("HORIZONTAL", "VERTICAL", "FIX"):
         parts.append(str(lf))
         if ext:

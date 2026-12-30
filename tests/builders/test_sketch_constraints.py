@@ -343,3 +343,59 @@ def test_angle_without_seeds_still_sends_the_required_flags():
     r = serialize("ANGLE", entities=["a", "b"], value="30 deg")
     assert _param(r, "aligned")["value"] is True
     assert _param(r, "clockwise")["value"] is False
+
+
+def _external(result):
+    p = next(p for p in result["parameters"] if p["parameterId"].startswith("external"))
+    return p["parameterId"], p["queries"][0]["queryString"]
+
+
+def test_external_origin():
+    r = serialize("COINCIDENT", entities=["l.start", "ext:origin"])
+    assert _external(r) == (
+        "externalSecond", 'query = qCreatedBy(makeId("Origin"), EntityType.VERTEX);')
+    assert _param(r, "localFirst")["value"] == "l.start"
+
+
+def test_external_sketch_entity_in_first_position():
+    r = serialize("DISTANCE", entities=["ext:Fabc_0/torre.end", "l"], value="#nervura")
+    pid, query = _external(r)
+    assert pid == "externalFirst"
+    assert 'sketchEntityQuery(makeId("Fabc_0"), EntityType.VERTEX, "torre.end")' in query
+    assert _param(r, "localSecond")["value"] == "l"
+
+
+def test_external_midpoint_uses_entity_parameters():
+    r = serialize("MIDPOINT", entities=["p", "ext:Fabc_0/topo"])
+    assert _external(r)[0] == "externalEntity2"
+
+
+def test_origin_distance_is_ordered_by_the_seed():
+    wire = [serialize_entity_spec({"id": "p", "type": "point", "at": [-20, 0]})]
+    r = serialize("DISTANCE", entities=["ext:origin", "p"], value="20 mm",
+                  direction="HORIZONTAL", wire_entities=wire)
+    assert _param(r, "localFirst")["value"] == "p"
+    assert _external(r)[0] == "externalSecond"
+
+
+@pytest.mark.parametrize("ctype, refs, value", [
+    ("COINCIDENT", ["ext:origin", "ext:Fabc_0/p"], None),
+    ("ANGLE", ["a", "ext:Fabc_0/b"], "30 deg"),
+    ("COINCIDENT", ["a", "ext:Fabc_0"], None),
+    ("COINCIDENT", ["a", 'ext:Fabc_0/b"); evil('], None),
+])
+def test_bad_external_refs_are_refused(ctype, refs, value):
+    with pytest.raises(ValueError):
+        serialize(ctype, entities=refs, value=value)
+
+
+def test_create_sketch_and_inspect_accept_external_refs():
+    from onshape_mcp.api.sketch_inspect import inspect_sketch
+    from onshape_mcp.builders.sketch import SketchBuilder
+
+    sketch = SketchBuilder(name="S", plane_id="JEC")
+    sketch.add_entity_spec({"id": "l", "type": "line", "start": [0, 0], "end": [0, 9]})
+    sketch.add_constraint_spec({"type": "COINCIDENT", "entities": ["l.start", "ext:origin"]})
+    feature = {**sketch.build()["feature"], "featureId": "F1"}
+    text = inspect_sketch({"features": [feature]})["text"]
+    assert "l.start <-> external=" in text and "Origin" in text

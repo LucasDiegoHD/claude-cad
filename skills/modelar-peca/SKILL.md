@@ -88,8 +88,8 @@ pedir mudanças, refaça o plano e pergunte de novo.
      chame a ferramenta de novo.
 4. Sketches constraint-first, com `#variavel` nas dimensões. Pendências
    conhecidas (BUGS.md):
-   - O ponto `origin` do sketch é livre, não a origem do plano. Ancore furos
-     com cota ponto-linha num contorno já posicionado.
+   - Prenda cada sketch à origem (`ext:origin`) ou a um sketch anterior
+     (`ext:<featureId>/<entidade>`). Um ponto em [0,0] é livre e não ancora.
    - Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal. O builder ordena pelas
      sementes, então ponha cada semente do lado certo.
    - `ANGLE` segue as sementes: desenhe as linhas já perto do ângulo final.
