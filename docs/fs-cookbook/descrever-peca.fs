@@ -16,18 +16,21 @@
 // O FeatureScript nao deixa uma feature ler nome nem material da peca
 // (getProperty), por isso o nome e um campo e o material precisa ser informado.
 //
-// VERIFIED: ainda nao testado no Onshape.
+// Sem acentos: com cedilha nos nomes das anotacoes o Onshape recusou a feature com
+// "nonconforming feature function".
+//
+// VERIFIED: aparece no menu do Onshape; a saida ainda nao foi conferida.
 
 FeatureScript 2931;
 import(path : "onshape/std/geometry.fs", version : "2931.0");
 
-annotation { "Feature Type Name" : "Descrever peça" }
+annotation { "Feature Type Name" : "Descrever peca" }
 export const descreverPeca = defineFeature(function(context is Context, id is Id, definition is map)
     precondition
     {
-        annotation { "Name" : "Peça", "Filter" : EntityType.BODY && BodyType.SOLID, "MaxNumberOfPicks" : 1 }
+        annotation { "Name" : "Peca", "Filter" : EntityType.BODY && BodyType.SOLID, "MaxNumberOfPicks" : 1 }
         definition.peca is Query;
-        annotation { "Name" : "Nome da peça" }
+        annotation { "Name" : "Nome da peca" }
         definition.nome is string;
         annotation { "Name" : "Equipe de origem" }
         definition.equipe is string;

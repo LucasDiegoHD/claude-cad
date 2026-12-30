@@ -18,7 +18,7 @@ Os botões do Onshape aparecem em inglês, em **negrito**. Se algum nome estiver
 2. Apague todo o texto que vier na aba nova.
 3. Copie todo o conteúdo do arquivo `docs/fs-cookbook/descrever-peca.fs`, cole na aba e clique em **Commit**. Se aparecer erro em vermelho, copie o erro e mande no chat.
 4. Abra a aba do Part Studio onde está a peça.
-5. No fim da barra de ferramentas, abra a setinha do menu de features personalizadas. **Descrever peça** aparece em **Custom features in this workspace**. Não use **Add custom features**: esse botão busca em outros documentos e pede para criar uma versão.
+5. No fim da barra de ferramentas, abra a setinha do menu de features personalizadas. **Descrever peca** aparece em **Custom features in this workspace**. Não use **Add custom features**: esse botão busca em outros documentos e pede para criar uma versão.
 6. Clique na peça. Preencha o nome, a equipe e o link. Confirme no ✓.
 7. Abra o painel de avisos do FeatureScript, no ícone `{✓}` do lado direito.
 8. Copie da linha `001| PECA` até a linha `FIM`. Se o texto aparecer repetido, copie só a última vez.
@@ -26,7 +26,7 @@ Os botões do Onshape aparecem em inglês, em **negrito**. Se algum nome estiver
 
 A feature não altera a peça. Se quiser, apague-a da lista depois de copiar o texto.
 
-Se **Descrever peça** não aparecer, confira três coisas:
+Se **Descrever peca** não aparecer, confira três coisas:
 
 - O Feature Studio e o Part Studio estão no **mesmo documento**.
 - Você clicou em **Commit** depois de colar.
