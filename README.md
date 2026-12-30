@@ -87,7 +87,7 @@ regen warnings. If it takes a wrong direction on an extrude, the
 
 ## Protocol guide
 
-Two plugin skills auto-discovered by Claude Code:
+Plugin skills auto-discovered by Claude Code:
 
 - `skills/onshape/SKILL.md` — **CAD build skill**. Loaded into every Onshape
   session. Covers units (bare numbers in mm), coordinate frames (Front is XZ
@@ -102,6 +102,14 @@ Two plugin skills auto-discovered by Claude Code:
   Output is a feature tree (type, role, size, position, face) the user can
   review before committing turns to the build. See "Recommended workflow"
   below.
+
+- `skills/recriar-peca/SKILL.md` — recria uma peça de um CAD público do
+  Onshape como peça nova da equipe (lê, propõe, espera aprovação, modela,
+  compara).
+
+- `skills/modelar-peca/SKILL.md` — chat de modelagem: o mentor descreve uma
+  peça e indica o documento; o Claude pergunta o que falta, mostra o plano,
+  espera aprovação, modela e devolve imagens e medidas.
 
 You can load either into any Claude session as a system prompt to get the
 same behavior outside the plugin context.
