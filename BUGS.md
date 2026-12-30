@@ -43,7 +43,22 @@ MIDPOINT ficou indeterminado.
 Testado de verdade só com link `/w/` de documento público. Links `/v/` (com
 e sem `copiarWorkspacePrincipal`) e links sem workspace só têm testes com
 mocks. O primeiro link testado deu 403 ("Resource does not exist, or you do
-not have permission") e a causa não foi investigada.
+not have permission").
+
+- Hipótese do 403: o documento não era público para a conta, ou não
+  permitia cópia. O mesmo texto de 403 apareceu na avaliação de FS por
+  `linkDocumentId`, então é a resposta genérica do Onshape para falta de
+  permissão.
+- Teste a fazer (cria documentos novos, por isso fica com o usuário):
+  1. `copiar_documento` com um link `/v/` público e
+     `copiarWorkspacePrincipal: false`. Esperado: recusa com mensagem, sem
+     chamada de cópia.
+  2. O mesmo link com `copiarWorkspacePrincipal: true`. Esperado: cópia do
+     workspace principal.
+  3. Um link sem `/w/` (só `/documents/<id>`). Esperado: cópia do workspace
+     principal.
+  4. Para o 403: `get_document` no documento do link. Se der 403, não é
+     público para a conta.
 
 ### 9. Descrição do documento não editável
 
