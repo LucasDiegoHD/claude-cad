@@ -305,7 +305,8 @@ Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
 3. One slider or revolute per motion, with `minLimit` and `maxLimit`. On a hole
    or shaft the connector goes to the axis by itself. If the part comes out
    turned, delete the mate and pass `rotation` or `flip`.
-4. Couple motions with `create_mate_relation`.
+4. Couple motions with `create_mate_relation`. Two sliders that must go the same
+   way need `reverse: true` (seen in Onshape on 2026-12-30).
 5. Run `check_motion` at both ends and in the middle. `clear: true` means that
    no solids overlap and every part was checked.
 

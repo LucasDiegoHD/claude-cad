@@ -24,7 +24,8 @@ from .api.client import OnshapeClient, OnshapeCredentials
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
 from .api.variable_test import test_variable as _test_variable
-from .api.part_properties import set_part_properties as _set_part_properties
+from .api.cots import find_cots as _find_cots
+from .api.part_properties import set_part_colors as _set_part_colors, set_part_properties as _set_part_properties
 from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
@@ -157,13 +158,13 @@ list_entities, or from create_offset_plane).
 - create_fastened_mate / _revolute_mate / _cylindrical_mate / _slider_mate / _mate_connector
 - transform_instance / set_instance_position / align_instance_to_face
 - add_assembly_instances — insert and place several parts in one call, also from a library
-- find_library_parts — COTS parts of a document the user pointed to
+- find_cots — the FRCDesign.org parts library; find_library_parts — options of one part, or another document
 - create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
 - get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
 - check_part_studio — delivery check: names, materials, statuses, hole sizes
-- delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part
+- delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part; set_part_colors — paint parts
 - get_assembly / get_assembly_features / get_assembly_positions
 - check_assembly_interference
 - export_assembly / export_part_studio (STL / STEP / GLTF / …)
@@ -1026,7 +1027,8 @@ async def list_tools() -> list[Tool]:
             name="create_mate_relation",
             description=(
                 "Couple the motion of two mates. LINEAR: two sliders, such as the stages of a "
-                "cascade elevator (ratio 1). GEAR: two revolutes. RACK_AND_PINION: a revolute and "
+                "cascade elevator (ratio 1, reverse true: without it the second one goes down when "
+                "the first goes up). GEAR: two revolutes. RACK_AND_PINION: a revolute and "
                 "a slider, such as sprocket and chain. SCREW: one cylindrical."
             ),
             inputSchema=_element_schema("Assembly", {
@@ -1101,8 +1103,26 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="find_cots",
+            description=(
+                "Search the FRCDesign.org parts library (FRCDesignApp): motors, gearboxes, bearing blocks, "
+                "sprockets, chain, tube plugs, bolts. Costs no Onshape call. Returns what add_assembly_instances "
+                "takes. If hasOptions, or for a partId, call find_library_parts with elementId."
+            ),
+            inputSchema={"type": "object", "required": ["query"], "properties": {
+                "query": {"type": "string", "description": "Words that must all match, e.g. 'wcp inline bearing'"}}},
+        ),
+        Tool(
+            name="set_part_colors",
+            description="Paint parts of a Part Studio. Assemblies follow. New parts get random colors: paint them before delivery.",
+            inputSchema=_element_schema("Part Studio", {
+                "colors": {"type": "object", "additionalProperties": {"type": "string"},
+                           "description": 'Part ID -> color, e.g. {"JHD": "#C8CBD0"}'},
+            }, ["colors"]),
+        ),
+        Tool(
             name="create_mirror",
-            description="Mirror bodies or features about a plane or flat face. Not for a second copy of the same part: that is an instance in the assembly.",
+            description="Mirror bodies or features about a plane or flat face, such as the other side of a mechanism.",
             inputSchema=_element_schema("Part Studio", {
                 "plane": {"type": "string", "description": "Face ID or feature ID of a plane, or Front/Top/Right"},
                 "bodyIds": {"type": "array", "items": {"type": "string"}, "description": "Bodies to mirror"},
@@ -4106,6 +4126,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             if not instances:
                 return [TextContent(type="text", text="No instances found in assembly")]
 
+            fixed = {o["path"][0] for o in root_assembly.get("occurrences", [])
+                     if o.get("fixed") and len(o.get("path") or []) == 1}
             instance_list = []
             for i, instance in enumerate(instances, 1):
                 inst_info = f"**Instance {i}: {instance.get('name', 'Unnamed')}**"
@@ -4122,6 +4144,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     inst_info += f"\n  Document Version: {instance['documentVersion']}"
                 if "suppressed" in instance:
                     inst_info += f"\n  Suppressed: {instance['suppressed']}"
+                if instance.get("id") in fixed:
+                    inst_info += "\n  Fixed: True"
                 instance_list.append(inst_info)
 
             return [
@@ -4430,6 +4454,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                   "add_assembly_instances", "check_part_studio", "create_mate_relation",
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
                   "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage",
+                  "find_cots", "set_part_colors",
                   "check_assembly_interference"):
         try:
             payload = {"ok": True, "tool": name}
@@ -4475,6 +4500,11 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await _find_library_parts(
                     client, arguments["documentId"], arguments.get("query", ""),
                     arguments.get("versionId"), arguments.get("elementId")))
+            elif name == "find_cots":
+                payload.update(await _find_cots(arguments["query"]))
+            elif name == "set_part_colors":
+                payload.update(await _set_part_colors(
+                    client, {k: arguments[k] for k in ("documentId", "workspaceId", "elementId")}, arguments["colors"]))
             elif name == "get_api_usage":
                 payload.update(usage_summary())
             elif name == "test_variable":

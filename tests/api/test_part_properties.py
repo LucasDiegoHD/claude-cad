@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from onshape_mcp.api.part_properties import set_part_properties
+from onshape_mcp.api.part_properties import set_part_colors, set_part_properties
 
 PART = {"documentId": "d", "workspaceId": "w", "elementId": "e", "partId": "J/D"}
 SOURCE = {**PART, "partId": "SRC"}
@@ -32,3 +32,29 @@ async def test_source_without_material_changes_nothing():
     with pytest.raises(ValueError):
         await set_part_properties(client, PART, material_from=SOURCE)
     client.post.assert_not_called()
+
+
+STUDIO = {k: PART[k] for k in ("documentId", "workspaceId", "elementId")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kept", [200, 10])
+async def test_colors_are_read_back(kept):
+    meta = {"properties": [{"name": "Appearance", "propertyId": "a", "value": {}}]}
+    parts = [{"partId": "A", "appearance": {"color": {"red": kept, "green": 203, "blue": 208}}}]
+    client = MagicMock(post=AsyncMock(), get=AsyncMock(side_effect=[meta, parts]))
+    if kept == 200:
+        assert await set_part_colors(client, STUDIO, {"A": "#C8CBD0"}) == {"painted": 1}
+        value = client.post.call_args.kwargs["data"]["properties"][0]["value"]
+        assert value["color"] == {"red": 200, "green": 203, "blue": 208}
+    else:
+        with pytest.raises(RuntimeError, match="A"):
+            await set_part_colors(client, STUDIO, {"A": "#C8CBD0"})
+
+
+@pytest.mark.asyncio
+async def test_bad_color_changes_nothing():
+    client = MagicMock(post=AsyncMock(), get=AsyncMock())
+    with pytest.raises(ValueError):
+        await set_part_colors(client, STUDIO, {"A": "blue"})
+    client.get.assert_not_called()

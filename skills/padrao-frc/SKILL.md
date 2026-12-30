@@ -24,16 +24,16 @@ Esta é a regra mais importante.
 
 - Modele cada peça fabricada **uma única vez** no Part Studio. As cópias
   idênticas entram na Assembly. [FD best-practices/feature-tree-setup]
+- Mecanismo simétrico: o Part Studio mostra **os dois lados**. Modele um lado
+  e faça o outro com um `create_mirror` no fim da árvore. Na Assembly, insira
+  a peça espelhada. [equipe, 2026-12-30]
 - "Preciso de 4" é quantidade, não geometria. No plano, escreva
   "Quantidade: 4, repetida na Assembly".
 - Não desenhe N contornos iguais e separados no mesmo sketch de um extrude
-  NEW: isso cria N corpos. Não use pattern nem mirror de corpo para
-  repetir peça idêntica.
-- Exceção: um espelho que serve só de referência para outras peças, como a
-  chapa do outro lado do mecanismo. Diga no plano que ele é referência.
-  [2A "Plate Mirror", 2C "Mirror"]
+  NEW: isso cria N corpos. Não use pattern de corpo para repetir
+  peça idêntica do mesmo lado.
 - Antes de modelar, conte as peças fabricadas **distintas**. O número de
-  corpos no fim deve ser esse, mais as referências declaradas.
+  corpos no fim deve ser esse, mais os espelhados.
 - Um Part Studio reúne as peças que dependem do mesmo `Master Sketch`: por
   exemplo torre, trilhos e gusset. Diga no plano que outras peças entram
   nele. Se o usuário pediu só uma, liste as vizinhas e pergunte se entram.
@@ -235,9 +235,12 @@ uma peça que já o tenha; sem uma, deixe para o usuário.
 Mecanismo que se move: siga "Mechanisms" da skill `onshape`. Elevador em
 cascata usa um slider por estágio, ligados por `create_mate_relation` LINEAR.
 
-COTS (rolamento, bloco, motor, engrenagem) vem de um documento que o usuário
-indicar: `find_library_parts` e depois `add_assembly_instances`. Não modele
-COTS nem procure biblioteca por conta própria.
+COTS (rolamento, bloco, motor, engrenagem) vem da biblioteca do FRCDesign:
+`find_cots`, depois `find_library_parts` para as opções, depois
+`add_assembly_instances`. Não modele COTS. [equipe, 2026-12-30]
+
+Antes da entrega, pinte as peças com `set_part_colors`: tubo `#C8CBD0`, chapa
+própria `#2F6FB3`. As cores do Onshape são aleatórias. [equipe, 2026-12-30]
 
 O plugin não faz replicate nem pasta. Liste esses passos para o usuário na
 entrega.
@@ -262,7 +265,7 @@ Confira no modelo, não de memória. Comece por `check_part_studio`, que confere
 sozinho nomes, status, material, número de peças e diâmetros. O resto é com
 você. Mostre o resultado item a item:
 
-- [ ] Corpos no Part Studio = peças distintas + referências declaradas
+- [ ] Corpos no Part Studio = peças distintas + espelhadas
       (`describe_part_studio`, seção BODIES).
 - [ ] Nenhum sketch ou feature com ERROR ou WARNING.
 - [ ] Nenhuma feature com nome padrão; nenhum corpo ou sketch de teste.
@@ -274,12 +277,12 @@ você. Mostre o resultado item a item:
 - [ ] A peça está na posição que ocupa no robô.
 - [ ] `test_variable` feito nas variáveis de posição e de tamanho, com um
       valor de cada lado do atual. A que só move a peça dá `same_shape: true`.
-- [ ] Peça com nome e material.
+- [ ] Peça com nome, material e cor.
 - [ ] Alívio feito, ou dispensado pelo usuário.
 - [ ] Vista 2D de cada sketch do `Master Sketch` mostrada ao usuário (`render_sketch`).
 - [ ] Furos sobre tubo no passo de 0.5".
 - [ ] A peça sai na máquina escolhida (seção 8).
-- [ ] Cópias feitas na Assembly, não no Part Studio.
+- [ ] Lado oposto feito com espelho; outras cópias, na Assembly.
 - [ ] `check_assembly_interference` com `clear: true`.
 - [ ] Mecanismo que se move: `check_motion` nos dois extremos e no meio, com
       `assembly_box_mm` dentro dos limites de altura e extensão.
