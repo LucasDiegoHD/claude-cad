@@ -20,7 +20,7 @@ from loguru import logger
 _package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(_package_dir, ".env"))
 
-from .api.client import OnshapeClient, OnshapeCredentials
+from .api.client import API_OFF, OnshapeClient, OnshapeCredentials, api_enabled
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
 from .api.variable_test import test_variable as _test_variable
@@ -4506,7 +4506,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await _set_part_colors(
                     client, {k: arguments[k] for k in ("documentId", "workspaceId", "elementId")}, arguments["colors"]))
             elif name == "get_api_usage":
-                payload.update(usage_summary())
+                payload.update(usage_summary(), api="ligada" if api_enabled() else API_OFF)
             elif name == "test_variable":
                 payload.update(await _test_variable(
                     client, arguments["documentId"], arguments["workspaceId"],

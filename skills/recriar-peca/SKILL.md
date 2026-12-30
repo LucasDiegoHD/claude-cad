@@ -5,6 +5,8 @@ description: Recriar uma peça de um CAD público do Onshape como peça nova, co
 
 # Recriar peça — ler, propor, aprovar, modelar, comparar
 
+> **A API do Onshape está desligada.** As ferramentas deste plugin que falam com o Onshape param sem enviar nada. Não peça para ligar: use FeatureScript colado pelo usuário no navegador, com `docs/peca-publica-passo-a-passo.md`. O texto abaixo só vale por inteiro se uma pessoa ligar a API.
+
 Entrada: link do documento de origem e nome da peça. O fluxo tem seis etapas
 e uma parada obrigatória para aprovação. Conte as chamadas de API e informe o
 total no fim. Se a peça é de robô FRC, carregue também `padrao-frc`: a

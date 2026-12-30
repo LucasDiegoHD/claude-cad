@@ -5,6 +5,8 @@ description: Chat de modelagem. O mentor descreve uma peça em texto e indica o 
 
 # Modelar peça — perguntar, planejar, aprovar, modelar, entregar
 
+> **A API do Onshape está desligada.** As ferramentas deste plugin que falam com o Onshape param sem enviar nada. Não peça para ligar: use FeatureScript colado pelo usuário no navegador, com `docs/peca-publica-passo-a-passo.md`. O texto abaixo só vale por inteiro se uma pessoa ligar a API.
+
 Entrada: a descrição da peça, em texto, e o documento de destino. O fluxo
 tem cinco etapas e uma parada obrigatória para aprovação. Conte as
 requisições à API e informe o total no fim. Carregue também a skill

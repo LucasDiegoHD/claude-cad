@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -11,6 +12,17 @@ from pydantic import BaseModel
 from loguru import logger
 
 from .usage import record_call
+
+
+API_OFF = (
+    "A API do Onshape está desligada: nada foi enviado. A cota é anual e a equipe trabalha pelo navegador, "
+    "com FeatureScript (docs/peca-publica-passo-a-passo.md). Só uma pessoa pode ligar, com a variável de "
+    "ambiente ONSHAPE_API=ligada na configuração do servidor."
+)
+
+
+def api_enabled() -> bool:
+    return os.environ.get("ONSHAPE_API", "").strip().lower() == "ligada"
 
 
 class OnshapeCredentials(BaseModel):
@@ -81,7 +93,9 @@ class OnshapeClient:
         return False
 
     def _ensure_client(self):
-        """Ensure HTTP client is initialized."""
+        """Ensure HTTP client is initialized. Every request passes here, so the API switch is here too."""
+        if not api_enabled():
+            raise RuntimeError(API_OFF)
         if self._client is None:
             # Create client if not using context manager (backwards compatibility)
             self._client = httpx.AsyncClient(timeout=30.0)

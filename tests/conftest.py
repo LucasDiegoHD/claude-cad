@@ -11,6 +11,12 @@ def usage_file(tmp_path, monkeypatch):
     monkeypatch.setattr("onshape_mcp.api.usage.USAGE_FILE", tmp_path / "usage.json")
 
 
+@pytest.fixture(autouse=True)
+def api_on(monkeypatch):
+    """The API is off by default; the tests talk to a fake one."""
+    monkeypatch.setenv("ONSHAPE_API", "ligada")
+
+
 @pytest.fixture
 def mock_credentials():
     """Provide mock Onshape credentials."""
