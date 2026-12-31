@@ -379,7 +379,14 @@ async def update_feature_params_and_check(
             f"Available ids: {[f.get('featureId') for f in features]}"
         )
 
-    params = target.get("parameters") or []
+    params = target.setdefault("parameters", [])
+    if target.get("btType") == "BTMMate-64":  # a mate made without limits comes back without their parameters
+        have = {p.get("parameterId") for p in params}
+        for pid in {u.get("parameterId") for u in updates if isinstance(u, dict)} - have:
+            if pid == "limitsEnabled":
+                params.append({"btType": "BTMParameterBoolean-144", "parameterId": pid, "value": False})
+            elif pid in ("limitZMin", "limitZMax", "limitAxialZMin", "limitAxialZMax"):
+                params.append({"btType": "BTMParameterNullableQuantity-807", "parameterId": pid, "isInteger": False, "isNull": False})
     param_by_id: Dict[str, Dict[str, Any]] = {
         p.get("parameterId"): p for p in params if isinstance(p, dict)
     }

@@ -375,3 +375,17 @@ async def test_update_of_a_mate_goes_to_the_assembly(onshape_client):
     assert onshape_client.post.await_args[0][0] == "/api/v9/assemblies/d/d/w/w/e/e/features/featureid/M%2F1"
     sent = onshape_client.post.await_args[1]["data"]["feature"]["parameters"][0]
     assert sent["expression"] == "118 deg" and sent["value"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_limits_go_on_a_mate_made_without_them(onshape_client):
+    mate = {"btType": "BTMMate-64", "featureId": "m", "parameters": [{"parameterId": "mateType", "value": "REVOLUTE"}]}
+    onshape_client.get = AsyncMock(return_value={"features": [mate]})
+    onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "m"}, "featureState": {"featureStatus": "OK"}})
+    await update_feature_params_and_check(onshape_client, "d", "w", "e", "m", [
+        {"parameterId": "limitsEnabled", "value": True}, {"parameterId": "limitAxialZMin", "expression": "-118 deg"}], element_type="ASSEMBLY")
+    sent = {p["parameterId"]: p for p in onshape_client.post.await_args[1]["data"]["feature"]["parameters"]}
+    assert sent["limitsEnabled"]["value"] is True
+    assert sent["limitAxialZMin"]["expression"] == "-118 deg" and sent["limitAxialZMin"]["isNull"] is False
+    with pytest.raises(ValueError, match="not found"):
+        await update_feature_params_and_check(onshape_client, "d", "w", "e", "m", [{"parameterId": "nope", "value": 1}], element_type="ASSEMBLY")
