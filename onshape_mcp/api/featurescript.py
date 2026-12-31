@@ -18,6 +18,7 @@ class FeatureScriptManager:
         workspace_id: str,
         element_id: str,
         script: str,
+        rollback: int = -1,
     ) -> Dict[str, Any]:
         """Evaluate a FeatureScript expression in a Part Studio.
 
@@ -29,6 +30,7 @@ class FeatureScriptManager:
             workspace_id: Workspace ID
             element_id: Part Studio element ID
             script: FeatureScript expression to evaluate
+            rollback: Number of features to build before evaluating. -1 builds all
 
         Returns:
             Evaluation result
@@ -40,7 +42,7 @@ class FeatureScriptManager:
         data = {
             "script": script,
         }
-        return await self.client.post(path, params={"rollbackBarIndex": -1}, data=data)
+        return await self.client.post(path, params={"rollbackBarIndex": rollback}, data=data)
 
     async def get_bounding_box(
         self,

@@ -633,7 +633,7 @@ def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs
     return entities, constraints + _sized("RADIUS", [(c, size["cornerRadius"]) for c in corners])
 
 
-def _draw(poly: List[Vec], pockets: List[Pocket], holes: Dict[str, Dict[str, Any]]) -> bytes:
+def _draw(poly: List[Vec], pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], boxes: List[tuple] = ()) -> bytes:
     xs, ys = zip(*poly)
     pad, scale = 40, 1320 / max(max(xs) - min(xs), max(ys) - min(ys))
     size = [int((max(v) - min(v)) * scale) + 2 * pad for v in (xs, ys)]
@@ -646,12 +646,14 @@ def _draw(poly: List[Vec], pockets: List[Pocket], holes: Dict[str, Dict[str, Any
     pen.polygon([px(p) for p in poly], fill="#c9d3e0", outline="#1f2937", width=2)
     for pocket in pockets:
         pen.polygon([px(p) for p in _polyline([c for c, _ in pocket])], fill="white", outline="#1f2937", width=2)
+    for x0, y0, x1, y1 in boxes:
+        pen.rectangle([*px((x0, y1)), *px((x1, y0))], outline="#d97706", width=2)
     for name, h in holes.items():
         x, y = px(h["at"])
         for r, color, fill in ((h["reach"], "#d97706", None), (h["d"] / 2, "#1f2937", "white")):
             r *= scale
             pen.ellipse([x - r, y - r, x + r, y + r], outline=color, fill=fill, width=2)
-        pen.text((x, y), name, fill="#b91c1c", font=font, anchor="mm")
+        pen.text((x, y), h.get("label", name), fill="#b91c1c", font=font, anchor="mm")
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()

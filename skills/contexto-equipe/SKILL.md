@@ -31,6 +31,12 @@ da pessoa vence qualquer preferência abaixo.
 - Só furo passante. Não proponha escareado.
 - Alívio de peso em toda chapa de alumínio, simétrico quando os furos são
   simétricos. Ofereça as três larguras de nervura no plano.
+- Chapa de chassi: alívio em triângulos, com o `lighten_plate`. Pergunte antes
+  quais tubos apoiam na chapa e que áreas ficam cheias, como a da bateria.
+  [equipe, 2026-12-31]
+- O alívio do `lighten_plate` não acompanha mudanças: se a equipe mexer em furo
+  ou no quadro, rode de novo. Furo novo fica acima do alívio na lista de features.
+- Não use o CheeseIt!: a equipe achou pesado e pouco confiável.
 - Espaçador avulso: um de cada medida, e as cópias no assembly. Em conjunto do
   `generate_set`: um em cada furo.
 - Tubo: pergunte seção, comprimento, parede e furos antes do plano. Sem resposta
@@ -47,11 +53,13 @@ da pessoa vence qualquer preferência abaixo.
 | Tubo com furo solto, trecho sem furo ou uma direção só | `generate_tube` com `holes` | 4, mais 2 por direção furada |
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
+| Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 8 na chapa de chassi; 6 ou 7 para refazer |
 | Peças que se encaixam | `generate_set` | o plano informa em `calls` |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
 
-O plano dos geradores não gasta nada: refaça quantas vezes precisar. Olhe
+O plano dos geradores não gasta nada (o do `lighten_plate` gasta 2 ou 3, porque
+lê a chapa): refaça quantas vezes precisar. Olhe
 o desenho antes de mostrar, e leia os avisos.
 
 Peça o link da aba do Part Studio: o endereço já traz os três ids, e achar a
@@ -89,7 +97,7 @@ aba pela API custa uma chamada.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
-Só com testes no computador: chapa de chassi com tubo ao longo de Y ou mais de
+Só com testes no computador: `lighten_plate`, chapa de chassi com tubo ao longo de Y ou mais de
 um tubo, espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.

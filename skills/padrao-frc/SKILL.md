@@ -371,7 +371,7 @@ partida.
 | Medida | Valor na 2813 | Como se liga ao resto |
 |---|---|---|
 | Chapa por fora | 26.96" x 26.96" | [conclusão] quadro de 27" menos 0.02" por lado |
-| Espessura | 1/16", sem bolsos de alívio | exceção à seção 7. A equipe achou fina e usou 4 mm no teste: pergunte |
+| Espessura | 1/16", sem bolsos de alívio | exceção à seção 7. A equipe achou fina e usou 4 mm no teste: pergunte. Com 4 mm, faça alívio em triângulos (`lighten_plate`) |
 | Furos das bordas | linha a 13" do centro, nos 4 lados | [conclusão] centro de um tubo de 1" de largura |
 | Alcance desses furos | de -5" a 5", passo de 0.5", 21 por lado | param antes do recorte do canto |
 | Recorte do canto | começa a 5.5" do centro, chanfro a 45° em x + y = 16" | deixa o canto livre para o módulo |

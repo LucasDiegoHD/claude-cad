@@ -32,11 +32,13 @@ from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate, plate_steps
 from .builders.set_layout import generate_set
 from .builders.chassis_layout import generate_chassis_plate
+from .builders.relief_layout import generate_relief
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .builders.tube_converter import build_tube_converter
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
+from .api.plate_read import changed_holes, read_plate, remember_holes
 from .api.library import find_library_parts as _find_library_parts
 from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
@@ -126,6 +128,7 @@ and what was learned about Onshape.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
 - generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
 - generate_chassis_plate — bottom plate of a square MK4i swerve chassis. The plan is free, native features in 10 to 16 calls.
+- lighten_plate — triangular pockets in a plate as it is now, with the holes the team added. Run it again after a change.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -238,6 +241,7 @@ _MATE_OPTIONS = {
 _LENGTH = {"type": ["number", "string"]}
 _GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set,
                "generate_chassis_plate": generate_chassis_plate}
+_READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and plate of the last lighten_plate plan
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
 _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
@@ -2885,6 +2889,43 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="lighten_plate",
+            description=(
+                "Cut triangular lightening pockets in a flat aluminum plate that is already in a Part Studio, parallel to Top. It "
+                "reads the plate as it is NOW, so holes, cutouts and outline changes the team made by hand count: a triangle near one "
+                "stays full. First call it without `create`: it spends 2 calls (3 when there are features below an earlier relief), "
+                "changes nothing, and returns a drawing, weight, warnings and the holes that came or went since the last relief. Show "
+                "them, and only after approval call it again with the same input and `create: true` (`calls_to_create`). If the plate "
+                "has a relief made by this tool, the same sketches get the new drawing.\n\n"
+                "The pockets do NOT follow later changes: after moving a hole or the frame, run it again. Ask the user which tubes lie "
+                "on the plate and which areas must stay full, such as under the battery. Bare numbers are mm; \"0.25 in\" also works."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "frame": {**_LENGTH, "description": "Outside of a square swerve frame centered on the origin, of 1 in tubes. Leave out for other plates"},
+                    "tubes": {
+                        "type": "array",
+                        "description": "Other tubes that lie on the plate. Their strip stays full, and the triangles line up with the first",
+                        "items": {"type": "object", "required": ["at", "width"], "properties": {
+                            "along": {"type": "string", "enum": ["x", "y"], "description": "Default x"},
+                            "at": {**_LENGTH, "description": "Middle of the tube, from the origin"},
+                            "width": _LENGTH,
+                        }},
+                    },
+                    "keep": {"type": "array", "items": {"type": "array"}, "description": "Areas that stay full: [[x min, y min, x max, y max], ...]"},
+                    "side": {**_LENGTH, "description": "Side of the triangles. Default 6 in"},
+                    "ribWidth": {**_LENGTH, "description": "Default 0.25 in, or 0.1875 in for plates thinner than 0.15 in"},
+                    "reuse": {"type": "boolean", "description": "Plan again without reading the plate, 0 calls. Only when nobody touched it since the last plan and just the options change"},
+                    "create": {"type": "boolean", "description": "Default false. true only after the user approved the plan"},
+                },
+                "required": ["documentId", "workspaceId", "elementId"],
+            },
+        ),
+        Tool(
             name="generate_set",
             description=(
                 "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. WITHOUT documentId it "
@@ -3358,7 +3399,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
     bodies to cut, all through or by `depth`; `start` is mm above the sketch), a linear pattern
     ({key, name, pattern: key of the feature, direction, distance, count}), or the Tube Converter
-    ({key, name, convert: key of the bar, options}). A step with `volume` (mm3) must leave a part with it. The keys in
+    ({key, name, convert: key of the bar, options}). A sketch with `replace`, the feature it had, is
+    updated in place, and put back if Onshape refuses the new one. A step with `volume` (mm3) must leave a part with it. The keys in
     `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = dict(resume or {})
@@ -3389,8 +3431,14 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step.get("depth", 1.0),
                                      start_offset=step.get("start") or None, **cut)
             definition = builder.build()
+        old, change = step.get("replace"), {}
+        if old:
+            definition["feature"]["featureId"] = old["featureId"]
+            change = {"operation": "update", "feature_id": old["featureId"]}
         try:
-            result = await apply_feature_and_check(client, *where, definition)
+            result = await apply_feature_and_check(client, *where, definition, **change)
+            if old and not result.ok:
+                await apply_feature_and_check(client, *where, {"feature": old}, **change)
         except Exception as e:  # the features before this one exist: report them
             payload.update(ok=False, failed=step["key"], error_message=str(e))
             return []
@@ -6346,6 +6394,34 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:
             logger.exception("%s failed", name)
+            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
+
+    elif name == "lighten_plate":
+        calls_before = client.sent
+        try:
+            where = tuple(arguments[k] for k in ("documentId", "workspaceId", "elementId"))
+            key = json.dumps({k: v for k, v in arguments.items() if k not in ("create", "reuse")}, sort_keys=True)
+            last, plate = _READ_PLATES.pop(where, ("", None))
+            planned = bool(arguments.get("create")) and last == key
+            if plate is None or not (planned or arguments.get("reuse")):
+                plate = await read_plate(client, *where)
+            part = generate_relief(plate, arguments)
+            payload = {"tool": name, "ok": True, "created": planned, "plan": part["report"]}
+            images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
+            if planned:
+                done = {"plate": plate["owner"], **{f"relief_{n}": r["cut"] for n, r in enumerate(plate["relief"], 1) if "cut" in r}}
+                images = await _create_features(payload, where, part["steps"], done) or images
+                if payload["ok"]:
+                    remember_holes(where[2], part["holes"])
+            else:
+                _READ_PLATES[where] = (key, plate)
+                payload["changed_since_last_relief"] = changed_holes(where[2], part["holes"])
+                if arguments.get("create"):
+                    payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
+            payload["calls_spent"] = client.sent - calls_before
+            return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
+        except Exception as e:
+            logger.exception("lighten_plate failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     else:
