@@ -408,6 +408,13 @@ partida.
 - MK4i: tubo de 1" de largura e 2" de altura, com a linha de furos a 0.5" da
   borda. A base do tubo fica a 1.75" do chão. [desenho am-4756; 1.75" = 3.75" -
   2.00"] Prende com seis parafusos #8-32 x 2.5". [guia de montagem da SDS, Rev2]
+- MK4i ocupa o canto inteiro, até 6.81" do chão. Longarina, torre ou eixo não
+  passa a menos de 7.48" das duas bordas nessa altura: apoie a torre num poste
+  sobre a faixa de 1" da placa do módulo e noutro sobre uma travessa.
+- "Block Swerve - SDS MK4i" da biblioteca: origem no canto do quadro, no topo da
+  placa principal. Sem giro é o módulo traseiro direito; gire 90° em Z para o
+  dianteiro direito, 180° e 270° para os seguintes. Topo da placa a 100.1 mm do
+  chão. [medido na imagem do Onshape, 2026-12-31]
 - O recorte a 8" deixa 0.52" até o módulo. A chapa da 2813 tem o topo a 1.75"
   da origem, a mesma altura da base do tubo: ela vai por baixo dos tubos.
   [conclusão]
