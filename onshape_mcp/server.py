@@ -1290,11 +1290,19 @@ async def list_tools() -> list[Tool]:
                 "approves, call again with the same input and `create: true`. It costs 1 call for all the parts, 1 for all the deletes and moves, 1 "
                 "for each group and 3 for each mate. When it stops midway, call again with the same input and the `done` of the answer "
                 "as `resume`. Parts of `insert` have a `key`; groups and mates take keys or ids of instances. The first part of a mate "
-                "moves and the second stays. Name the anchor of a connector on a hole or shaft (MID_AXIS_POINT): it saves 2 calls."
+                "moves and the second stays. Name the anchor of a connector on a hole or shaft (MID_AXIS_POINT): it saves 2 calls. "
+                "With `subassemblies`, each rigid set becomes an assembly of its own, which moves and is replaced as one piece: 3 calls each. "
+                "A mate names the part inside it; a group names the whole subassembly."
             ),
             inputSchema=_element_schema("Assembly", {
                 "insert": {"type": "array", "items": {"type": "object", "required": ["key", "partStudioElementId"],
                                                       "properties": {"key": {"type": "string"}, **_INSTANCE}}},
+                "subassemblies": {"type": "array", "description": "Name them as 0210-A-Base, 0220-A-Braço", "items": {
+                    "type": "object", "required": ["name", "insert"], "properties": {
+                        "name": {"type": "string"}, "fixed": {"type": "boolean", "description": "It does not move in the main assembly"},
+                        "insert": {"type": "array", "minItems": 1, "description": "Placed as in the main assembly. The first one is fixed inside, or the one with `fixed`",
+                                   "items": {"type": "object", "required": ["key", "partStudioElementId"],
+                                             "properties": {"key": {"type": "string"}, **_INSTANCE}}}}}},
                 "delete": {**_IDS, "description": "Instances to take out, after the insert"},
                 "move": {"type": "array", "description": "Instances that change place, from where they are now. A member of a group may drag the others", "items": {
                     "type": "object", "properties": {"instanceId": {"type": "string"}, **_PLACE}, "required": ["instanceId"]}},
@@ -4082,10 +4090,11 @@ async def _create_mate(onshape_client, arguments: dict, mate_type: MateType) -> 
         anchor = arguments.get(f"{side}Anchor")
         kept = len(made)
         for attempt in ([anchor] if anchor else ["CENTROID", "MID_AXIS_POINT"]):
+            instance = arguments[f"{side}InstanceId"]
             mc = MateConnectorBuilder(
                 name=f"{mate_name} - MC{number}",
                 face_id=arguments[f"{side}FaceId"],
-                occurrence_path=[arguments[f"{side}InstanceId"]],
+                occurrence_path=instance if isinstance(instance, list) else [instance],  # a list goes into a subassembly
             )
             mc.anchor = attempt
             offset = _extract_offsets(arguments, side)
@@ -6868,9 +6877,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 _SHOWN_MECHANISMS.add(key)
                 if existing is None:
                     plan["warnings"].append("A montagem não está na memória: ids e batidas não foram conferidos.")
-                if arguments.get("insert") or arguments.get("screws") or arguments.get("move"):
+                parts = [*(arguments.get("insert") or []), *(i for s in arguments.get("subassemblies") or [] for i in s["insert"])]
+                if parts or arguments.get("screws") or arguments.get("move"):
                     payload["check"] = await _plan_check(
-                        {**{k: arguments.get(k) for k in ("insert", "screws", "ignore", "move")}, "remove": arguments.get("delete")}, where)
+                        {**{k: arguments.get(k) for k in ("screws", "ignore", "move")}, "insert": parts, "remove": arguments.get("delete")}, where)
                 if arguments.get("create"):
                     payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]

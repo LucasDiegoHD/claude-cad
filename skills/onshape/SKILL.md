@@ -336,6 +336,8 @@ The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person ra
 
 `assemble_mechanism` does all the steps below in one command, with a free plan first and `resume` when it stops midway. Use the single tools to repair or to add one thing.
 
+A new mechanism goes in `subassemblies`: one for each set that moves as one piece, named `0210-A-Base`, `0220-A-Braço`, and only the moving mates in the main assembly. It costs 3 calls each, and then the set moves, hides or is replaced as one part. Folders are made by hand.
+
 1. Insert the parts already in position, with one part `fixed: true`.
 2. Lock each rigid set with `create_mate_group`.
 3. One slider or revolute per motion, with `minLimit` and `maxLimit`. On a hole

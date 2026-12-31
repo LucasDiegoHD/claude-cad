@@ -162,3 +162,53 @@ async def test_the_screws_go_from_a_free_plan_to_the_assembly(sim):
     await call(**ready["assemble"])
     out = await call(**ready["assemble"], create=True)
     assert out["ok"] and len(sim.requests) == spent + 4 and len(sim.instances) == 4
+
+
+SUBS = {
+    "subassemblies": [
+        {"name": "0210-A-Base", "fixed": True, "insert": ARM["insert"][:2]},
+        {"name": "0220-A-Braço", "insert": [{k: v for k, v in i.items() if k != "fixed"} for i in ARM["insert"][2:]]}],
+    "mates": ARM["mates"],
+}
+
+
+@pytest.mark.asyncio
+async def test_each_set_becomes_a_subassembly_and_the_mate_reaches_inside(sim):
+    plan = await call(**SUBS)
+    assert sim.requests == [] and plan["plan"]["calls"] == 10  # 2 x 3, the insert, and the mate
+    out = await call(**SUBS, create=True)
+    assert out["ok"], out
+    assert len(sim.requests) == 10 and len(sim.instances) == 2 and len(sim.assemblies) == 3
+    base, arm = (out["done"]["steps"][f"{s['name']}: criar"] for s in SUBS["subassemblies"])
+    assert [bool(i.get("isFixed")) for i in sim.assemblies[base][0].values()] == [True, False]
+    assert [bool(i.get("isFixed")) for i in sim.assemblies[arm][0].values()] == [True, False]
+    assert [bool(i.get("isFixed")) for i in sim.instances.values()] == [True, False]
+    ids, inside = out["done"]["instances"], out["done"]["inside"]
+    first = next(f for f in sim.features.values() if f["name"] == "Giro - MC1")
+    assert json.dumps([ids["0220-A-Braço"], inside["braco"][1]]) in json.dumps(first)
+    places = [o["transform"][3] for o in sim._definition("asm")["rootAssembly"]["occurrences"] if len(o["path"]) == 2]
+    assert places == pytest.approx([0, 0.02, 0.04, 0.06])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_at", range(1, 8))
+async def test_subassemblies_resume_from_any_step_without_repeating(sim, fail_at):
+    await call(**SUBS)
+    sim.fail_at = fail_at
+    out = await call(**SUBS, create=True)
+    assert not out["ok"]
+    out = await call(**SUBS, create=True, resume=out["done"])
+    assert out["ok"], out
+    assert len(sim.assemblies) == 3 and [len(a[0]) for a in sim.assemblies.values()] == [2, 2, 2]
+
+
+@pytest.mark.asyncio
+async def test_wrong_use_of_a_subassembly_is_refused_for_free(sim):
+    mate = ARM["mates"][0]
+    for change, text in (
+        ({"mates": [{**mate, "second": "rolo"}]}, "already locks"), ({"mates": [{**mate, "first": "0220-A-Braço"}]}, "name the part inside"),
+        ({"groups": [{"name": "G", "members": ["poste", "braco"]}]}, "by its name"),
+        ({"insert": [{**PART, "key": "poste", "partId": "A"}]}, "its own key"),
+    ):
+        assert text in (await call(**{**SUBS, **change}))["error_message"]
+    assert sim.requests == []

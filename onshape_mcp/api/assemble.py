@@ -15,7 +15,11 @@ TYPES = ("FASTENED", "REVOLUTE", "SLIDER", "CYLINDRICAL")
 
 
 def _keys(spec: Dict[str, Any]) -> List[str]:
-    return [i["key"] for i in spec.get("insert") or []]
+    return [i["key"] for i in (*(spec.get("insert") or []), *({"key": s["name"]} for s in spec.get("subassemblies") or []))]
+
+
+def _steps(sub: str) -> Tuple[str, str, str]:
+    return f"{sub}: criar", f"{sub}: peças", f"{sub}: prender"
 
 
 def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) -> Dict[str, Any]:
@@ -25,21 +29,27 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     moves = [m["instanceId"] for m in spec.get("move") or []]
     if len(set(moves)) < len(moves):
         raise ValueError("each instance moves once")
-    if len(set(keys)) < len(keys):
+    subs = spec.get("subassemblies") or []
+    inside = {i["key"]: s["name"] for s in subs for i in s["insert"]}
+    if any(not s["insert"] for s in subs):
+        raise ValueError("a subassembly needs parts")
+    if len(set(keys)) < len(keys) or len(inside) < sum(len(s["insert"]) for s in subs) or set(inside) & set(keys):
         raise ValueError("each part of `insert` needs its own key")
-    names = [f["name"] for f in (*groups, *mates)]
+    names = [f["name"] for f in (*groups, *mates)] + [n for s in subs for n in _steps(s["name"])]
     if {"insert", "modify", "positions", "view"} & set(names):
         raise ValueError("a group or mate cannot be called insert, modify, positions or view")
     if len(set(names)) < len(names):
         raise ValueError("groups and mates need different names")
-    used = [m for g in groups for m in g["members"]] + [m[side] for m in mates for side in ("first", "second")]
+    if wrong := sorted({m for g in groups for m in g["members"]} & set(inside)):
+        raise ValueError(f"a group takes the whole subassembly by its name, not a part inside it: {wrong}")
+    used = [m for g in groups for m in g["members"]] + [inside.get(m[side], m[side]) for m in mates for side in ("first", "second")]
     if gone & {*used, *moves}:
         raise ValueError(f"deleted and used at the same time: {sorted(gone & {*used, *moves})}")
     if existing is not None:
         unknown = sorted((set(used) - set(keys) | gone | set(moves)) - existing)
         if unknown:
             raise ValueError(f"neither a key of `insert` nor an instance of the assembly: {unknown}")
-    if existing is not None and set(keys) & existing:
+    if existing is not None and {*keys, *inside} & existing:
         raise ValueError("a key is equal to the id of an instance")
     warnings = []
     for g in groups:
@@ -48,8 +58,11 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     for m in mates:
         if m["type"] not in TYPES:
             raise ValueError(f"mate {m['name']!r}: type is one of {list(TYPES)}")
-        if m["first"] == m["second"] or any({m["first"], m["second"]} <= set(g["members"]) for g in groups):
-            raise ValueError(f"mate {m['name']!r} joins two parts that a group already locks: it could not move")
+        ends = {inside.get(m[side], m[side]) for side in ("first", "second")}
+        if len(ends) < 2 or any(ends <= set(g["members"]) for g in groups):
+            raise ValueError(f"mate {m['name']!r} joins two parts that a group or a subassembly already locks: it could not move")
+        if whole := ends & {s["name"] for s in subs} & {m["first"], m["second"]}:
+            raise ValueError(f"mate {m['name']!r}: name the part inside {sorted(whole)} that has the face")
         if ("minLimit" in m) != ("maxLimit" in m):
             raise ValueError(f"mate {m['name']!r}: pass minLimit and maxLimit together")
         if m["type"] != "FASTENED" and "minLimit" not in m:
@@ -58,8 +71,15 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     if loose:
         warnings.append(f"Peças que ficam soltas, sem grupo nem mate: {', '.join(loose)}.")
     steps = []
+    for s in subs:
+        create, parts, lock = _steps(s["name"])
+        steps += [{"step": create, "what": f"criar a submontagem {s['name']}", "calls": 1},
+                  {"step": parts, "what": f"colocar {len(s['insert'])} peças nela", "calls": 1}]
+        if len(s["insert"]) > 1:
+            steps.append({"step": lock, "what": "prender as peças dela", "calls": 1})
     if keys:
-        steps.append({"step": "insert", "what": f"colocar {len(keys)} peças", "calls": 1})
+        what = [f"{len(spec.get('insert') or [])} peças"] * bool(spec.get("insert")) + [f"{len(subs)} submontagens"] * bool(subs)
+        steps.append({"step": "insert", "what": "colocar " + " e ".join(what), "calls": 1})
     if gone or moves:
         what = [f"apagar {len(gone)} peças da montagem"] * bool(gone) + [f"mover {len(moves)} peças"] * bool(moves)
         steps.append({"step": "modify", "what": " e ".join(what), "calls": 1})
@@ -87,9 +107,16 @@ async def assemble(
     out: Dict[str, Any] = {"done": done}
     client.require(sum(s["calls"] for s in plan["steps"] if s["step"] not in done["steps"]), "Este mecanismo", resumes=True)
     assemblies, step = AssemblyManager(client), ""
+    subs = {n: (kind, s) for s in spec.get("subassemblies") or [] for kind, n in enumerate(_steps(s["name"]))}
 
     def of(ref: str) -> str:
         return done["instances"].get(ref, ref)
+
+    def path(ref: str) -> List[str]:
+        if ref in done.get("inside", {}):
+            sub, instance = done["inside"][ref]
+            return [of(sub), instance]
+        return [of(ref)]
 
     async def feature(name: str, result: FeatureApplyResult) -> None:
         if result.status != "OK":
@@ -103,8 +130,27 @@ async def assemble(
             step = item["step"]
             if step in done["steps"]:
                 continue
-            if step == "insert":
-                rows = await add_instances(assemblies, *where, spec["insert"], names=False)
+            if step in subs:
+                kind, sub = subs[step]
+                if kind == 0:
+                    done["steps"][step] = (await assemblies.create_assembly(*where[:2], sub["name"]))["id"]
+                    continue
+                inner = (*where[:2], done["steps"][_steps(sub["name"])[0]])
+                if kind == 1:
+                    rows = sub["insert"]
+                    if not any(r.get("fixed") for r in rows):
+                        rows = [{**rows[0], "fixed": True}, *rows[1:]]
+                    made = await add_instances(assemblies, *inner, rows, names=False)
+                    done.setdefault("inside", {}).update({r["key"]: [sub["name"], m["instance_id"]] for r, m in zip(rows, made)})
+                    done["steps"][step] = True
+                else:
+                    members = [done["inside"][r["key"]][1] for r in sub["insert"]]
+                    await feature(step, await apply_assembly_feature_and_check(client, *inner, build_mate_group(members, sub["name"])))
+            elif step == "insert":
+                # Its parts are placed in the coordinates of the main assembly, so it goes in at the origin.
+                whole = [{"partStudioElementId": done["steps"][_steps(s["name"])[0]], "isAssembly": True, "fixed": s.get("fixed")}
+                         for s in spec.get("subassemblies") or []]
+                rows = await add_instances(assemblies, *where, [*(spec.get("insert") or []), *whole], names=False)
                 done["instances"] = {k: r["instance_id"] for k, r in zip(_keys(spec), rows)}
                 done["steps"][step] = True
             elif step == "modify":
@@ -130,7 +176,7 @@ async def assemble(
             else:
                 mate = next(m for m in spec["mates"] if m["name"] == step)
                 await feature(step, await make_mate({
-                    **mate, "firstInstanceId": of(mate["first"]), "secondInstanceId": of(mate["second"])}))
+                    **mate, "firstInstanceId": path(mate["first"]), "secondInstanceId": path(mate["second"])}))
     except Exception as e:  # noqa: BLE001  the steps before this one exist: report them
         text = str(e) or type(e).__name__
         if "Timeout" in type(e).__name__:
