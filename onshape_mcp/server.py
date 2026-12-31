@@ -50,6 +50,7 @@ from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
 from .api.memory import NotRemembered, memory_note, remembering
+from .api.templates import plan_template, register as _register_template, templates, use as _use_template
 from .api.usage import balance, current_tool, set_balance, usage_summary
 from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
@@ -191,6 +192,7 @@ list_entities, or from create_offset_plane).
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
 - assemble_mechanism — parts, groups, mates with limits and motion in one command. The plan is free.
+- use_template — copy a ready part of the team with other measures: free list and plan, then 1 to 4 calls. Look here first.
 - plan_hardware — screws and nuts for the holes in line, with room checked, ready to insert. Free.
 - check_plan — overlaps, screws and heads of a plan against the remembered assembly, before creating. Free.
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
@@ -260,6 +262,7 @@ _MATE_OPTIONS = {
 _LENGTH = {"type": ["number", "string"]}
 _GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set, "generate_layout": generate_layout,
                "generate_chassis_plate": generate_chassis_plate, "generate_belts": generate_belts}
+_SHOWN_TEMPLATES: set[str] = set()  # the same for use_template
 _SHOWN_MECHANISMS: set[str] = set()  # inputs of assemble_mechanism whose plan was shown in this run
 _READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and plate of the last lighten_plate plan
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
@@ -739,7 +742,9 @@ async def list_tools() -> list[Tool]:
                     "elementId": {"type": "string", "description": "Part Studio or Assembly element ID"},
                     "elementType": {"type": "string", "enum": ["PARTSTUDIO", "ASSEMBLY"], "default": "PARTSTUDIO", "description": "Type of the element. The limits of a revolute mate are limitAxialZMin and limitAxialZMax, those of a slider limitZMin and limitZMax"},
                     "features": {"type": "array", "minItems": 1, "description": "Instead of featureId and updates, for a Part Studio", "items": {
-                        "type": "object", "required": ["featureId", "updates"], "properties": {
+                        "type": "object", "properties": {
+                            "variable": {"type": "string", "description": "With `expression`, instead of featureId and updates: a variable typed inside this Part Studio"},
+                            "expression": {"type": "string"},
                             "featureId": {"type": "string"},
                             "updates": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["parameterId"], "properties": {
                                 "parameterId": {"type": "string"}, "expression": {"type": "string"}, "value": {}}}}}}},
@@ -1364,6 +1369,24 @@ async def list_tools() -> list[Tool]:
                     "toleranceMm": {"type": "number", "default": 0.1},
                 },
             },
+        ),
+        Tool(
+            name="use_template",
+            description=(
+                "Copy a ready part of the team to the document of the robot, with other measures. Without `template` it lists the templates "
+                "and their measures, for free. With `template` and `measures` it shows a free plan; after the person approves, call again with "
+                "the same input and `create: true`: 1 call for the copy and 3 for all the measures. `register: true` adds a Part Studio to the list, "
+                "for 1 call: its measures are the variables typed inside it. The person renames the new tab by hand."
+            ),
+            inputSchema={"type": "object", "properties": {
+                "template": {"type": "string", "description": "Name in the list, such as 'cantoneira'"},
+                "measures": {"type": "object", "description": "Only what changes: {\"largura\": \"50 mm\"}. A bare number is mm or degrees"},
+                "documentId": {"type": "string", "description": "Where the copy goes. With `register`, where the template is"},
+                "workspaceId": {"type": "string"},
+                "elementId": {"type": "string", "description": "With `register`, the Part Studio. With `create`, a copy that is already there, to finish it"},
+                "register": {"type": "boolean"}, "note": {"type": "string", "description": "What it is for, with `register`"},
+                "create": {"type": "boolean", "default": False},
+            }},
         ),
         Tool(
             name="plan_hardware",
@@ -5333,7 +5356,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
                   "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage", "set_api_balance",
                   "find_cots", "set_part_colors", "read_component", "plan_transmission",
-                  "check_assembly_interference", "check_plan", "plan_hardware"):
+                  "check_assembly_interference", "check_plan", "plan_hardware", "use_template"):
         try:
             payload = {"ok": True, "tool": name}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
@@ -5387,6 +5410,24 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     only=arguments.get("instanceIds")))
             elif name == "check_plan":
                 payload.update(await _plan_check(arguments, where))
+            elif name == "use_template":
+                if arguments.get("template") and arguments.get("register"):
+                    payload.update(await _register_template(client, arguments["template"], arguments))
+                elif not arguments.get("template"):
+                    payload["templates"] = {k: {"note": v["note"], "measures": {n: m["value"] for n, m in v["measures"].items()}}
+                                            for k, v in templates().items()}
+                else:
+                    plan = plan_template(arguments["template"], arguments.get("measures") or {}, bool(arguments.get("elementId")))
+                    key = json.dumps({k: v for k, v in arguments.items() if k not in ("create", "elementId")}, sort_keys=True)
+                    payload.update(created=False, plan=plan)
+                    if arguments.get("create") and key in _SHOWN_TEMPLATES:
+                        target = (arguments["documentId"], arguments["workspaceId"])
+                        done = await _use_template(client, target, plan, arguments.get("elementId"))
+                        payload.update(done, created="elementId" in done)
+                    else:
+                        _SHOWN_TEMPLATES.add(key)
+                        if arguments.get("create"):
+                            payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
             elif name == "plan_hardware":
                 with remembering("read" if arguments.get("readMissing") else "only") as recall:
                     try:

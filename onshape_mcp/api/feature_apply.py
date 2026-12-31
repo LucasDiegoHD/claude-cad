@@ -442,16 +442,38 @@ async def update_feature_params_and_check(
     )
 
 
+def variables_of(features: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Variables typed inside a Part Studio, by name: the feature, its type and the parameter with the value."""
+    out = {}
+    for f in features:
+        params = {p.get("parameterId"): p for p in f.get("parameters") or []}
+        kind = (params.get("variableType") or {}).get("value", "ANY")
+        value = params.get(f"{kind.lower()}Value") or params.get("value")  # `value`: made before variables had a type
+        if f.get("featureType") == "assignVariable" and value and (params.get("mode") or {}).get("value", "ASSIGNED") == "ASSIGNED":
+            out[params["name"]["value"]] = {"featureId": f["featureId"], "type": kind, "parameter": value,
+                                            "ids": [i for i in dict.fromkeys((value["parameterId"], "value")) if i in params]}
+    return out
+
+
 async def update_features_and_check(
     client: OnshapeClient, document_id: str, workspace_id: str, element_id: str, changes: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Change several features of a Part Studio in one send. All go back when one that worked stops working."""
-    if any(not c.get("updates") for c in changes) or len({c["featureId"] for c in changes}) < len(changes):
+    """Change several features of a Part Studio in one send. All go back when one that worked stops working.
+
+    A change is `featureId` and `updates`, or `variable` and `expression` for a variable inside the Part Studio.
+    """
+    if any(not (c.get("updates") if "featureId" in c else c.get("variable") and c.get("expression")) for c in changes) or len(
+            {c.get("featureId") or f"#{c['variable']}" for c in changes}) < len(changes):
         raise ValueError("each feature goes once, with its updates")
     client.require(3, "Esta troca de medidas")
     base = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
     before = await client.get(base)
     old = {f["featureId"]: f for f in copy.deepcopy(before.get("features") or [])}
+    named = variables_of(before.get("features") or [])
+    if missing := [c["variable"] for c in changes if "featureId" not in c and c["variable"] not in named]:
+        raise ValueError(f"no variable {missing} in this Part Studio. There are: {sorted(named)}")
+    changes = [c if "featureId" in c else {"featureId": named[c["variable"]]["featureId"], "updates": [
+        {"parameterId": i, "expression": c["expression"]} for i in named[c["variable"]]["ids"]]} for c in changes]  # the tree shows `value`
     sent = [_patched(before.get("features") or [], c["featureId"], c["updates"]) for c in changes]
 
     async def send(rows: List[Dict[str, Any]]) -> None:

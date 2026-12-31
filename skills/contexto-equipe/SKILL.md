@@ -75,6 +75,7 @@ da pessoa vence qualquer preferência abaixo.
 | Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 1 por sketch |
 | Peças que se encaixam, com rolamento, eixo e engrenagem | `generate_set` com `components` | o plano informa em `calls`; componente não soma |
 | Distância entre eixos, redução, correia e corrente | `plan_transmission` | 0 |
+| Peça que a equipe já tem pronta nos modelos | `use_template` | 1 pela cópia e 3 por todas as medidas; 1 para cadastrar |
 | Montagem nova, com uma submontagem por conjunto que se move | `assemble_mechanism` com `subassemblies` | 3 por submontagem, 1 para colocar tudo e 3 por mate |
 | Escolher parafusos e porcas de uma montagem | `plan_hardware` | 0 com a montagem na memória; 1 por medida nova da biblioteca, uma vez só |
 | Medir peça nova da biblioteca para o `generate_set` | `find_cots`, `find_library_parts`, `read_component` | até 3 por peça, uma vez só |
