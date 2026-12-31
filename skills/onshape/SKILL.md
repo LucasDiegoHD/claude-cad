@@ -292,7 +292,7 @@ Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
 ([limits](https://onshape-public.github.io/docs/auth/limits/)). Only 2xx and
 3xx answers count. `get_api_usage` shows what this plugin spent.
 
-**Plates come from `generate_plate`.** Without a document it returns the drawing and weight for the plan, free. With one, it creates native sketches and extrudes in 6 calls. **Drilled tubes and spacers come from `generate_tube`**, the same way: 6 to 8 calls for a tube, 4 for one kind of spacer. **Parts that fit together come from `generate_set`**: one master sketch, the parts tied to it and the assembly; the plan says how many calls it costs. Parts the team will edit by hand, and assemblies, use native features too.
+**Plates come from `generate_plate`.** Without a document it returns the drawing and weight for the plan, free. With one, it creates native sketches and extrudes in 6 calls. **Drilled tubes and spacers come from `generate_tube`**, the same way: 5 calls for a tube with `converter`, 6 to 8 with `holes`, 4 for one kind of spacer. **Parts that fit together come from `generate_set`**: one master sketch, the parts tied to it and the assembly; the plan says how many calls it costs. Parts the team will edit by hand, and assemblies, use native features too.
 
 **One part, one FeatureScript.** This is the default way to make or change a part:
 

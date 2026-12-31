@@ -33,6 +33,7 @@ from .builders.plate_layout import generate_plate, plate_steps
 from .builders.set_layout import generate_set
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
+from .builders.tube_converter import build_tube_converter
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
 from .api.library import find_library_parts as _find_library_parts
@@ -2766,8 +2767,12 @@ async def list_tools() -> list[Tool]:
                 "in 4 calls plus 2 per direction. The tube runs along X from the origin, width along Y, "
                 "height along Z. Each kind of spacer is a sketch and an extrude: 2 calls, plus 2 for the check; "
                 "equal ones share them.\n\n"
-                "Bare numbers are mm; \"0.25 in\" also works. Ask the user which tube the team uses: there is "
-                "no default section. Every hole goes through both walls. In a grid, one dimension drives the "
+                "With `converter` it uses the community's Tube Converter instead: a solid bar and one feature, 5 calls "
+                "in all, with the holes of both directions on a centered grid, the part name and 6061-T6. Prefer it for a "
+                "tube drilled in both directions. Use `holes` for loose holes, gaps or one direction, and neither "
+                "for a plain tube.\n\n"
+                "Bare numbers are mm; \"0.25 in\" also works. Ask the user for the section, length, wall and holes. There is "
+                "no default section or length; if the user says nothing about the wall and holes, pass `converter: {}` for its defaults. Every hole goes through both walls. In a grid, one dimension drives the "
                 "pitch, but a longer tube does not gain holes: generate it again. A tube bought drilled comes "
                 "from find_cots. No angled cuts, pockets or strength check."
             ),
@@ -2777,8 +2782,19 @@ async def list_tools() -> list[Tool]:
                     "name": {"type": "string", "description": "Name of the tube, used in the features"},
                     "width": {"type": ["number", "string"], "description": "Outside, across the top face"},
                     "height": {"type": ["number", "string"], "description": "Outside, across the side face"},
-                    "wall": {"type": ["number", "string"]},
+                    "wall": {"type": ["number", "string"], "description": "Required without `converter`, which defaults to 0.125 in"},
                     "length": {"type": ["number", "string"]},
+                    "converter": {
+                        "type": "object",
+                        "description": "Use the Tube Converter. {} keeps its defaults. Not with `holes`",
+                        "properties": {
+                            "spacing": {"type": ["number", "string"], "description": "Default 0.5 in"},
+                            "diameter": {"type": ["number", "string"], "description": "Default 0.196 in"},
+                            "wideFace": {"type": "string", "enum": ["HIGHTIDE", "CITRUS", "BOB"],
+                                         "description": "Faces over 1.5 in: 2 rows 1.5 in apart (default), 2 rows 1 in apart, or 4 rows 0.5 in apart"},
+                            "narrowFace": {"type": "string", "enum": ["ONEROW", "TWOROW"], "description": "Other faces: 1 row (default) or 2 rows 0.5 in apart"},
+                        },
+                    },
                     "holes": {
                         "type": "array",
                         "description": "Each item is a grid, or loose holes if it has `at`.",
@@ -3291,7 +3307,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
     ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
-    bodies to cut, all through or by `depth`; `start` is mm above the sketch). The keys in
+    bodies to cut, all through or by `depth`; `start` is mm above the sketch), or the Tube Converter
+    ({key, name, convert: key of the bar, options, volume: mm3 of the finished tube}). The keys in
     `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = dict(resume or {})
@@ -3309,14 +3326,18 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
                     refs = [re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", ref) for ref in constraint["entities"]]
                     constraint = {**constraint, "entities": refs}
                 builder.add_constraint_spec(constraint)
+            definition = builder.build()
+        elif "convert" in step:
+            definition = build_tube_converter(step["name"], done[step["convert"]], step["options"])
         else:
             cut = {"operation_type": ExtrudeType.REMOVE, "target_feature_ids": [done[k] for k in step["cut"]]} if "cut" in step else {}
             if cut and "depth" not in step:
                 cut["end_type"] = ExtrudeEndType.THROUGH_ALL
             builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step.get("depth", 1.0),
                                      start_offset=step.get("start") or None, **cut)
+            definition = builder.build()
         try:
-            result = await apply_feature_and_check(client, *where, builder.build())
+            result = await apply_feature_and_check(client, *where, definition)
         except Exception as e:  # the features before this one exist: report them
             payload.update(ok=False, failed=step["key"], error_message=str(e))
             return []
@@ -3325,7 +3346,14 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
         if result.status != "OK":
             payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
-    return await _measures_and_image(payload, where)
+    images = await _measures_and_image(payload, where)
+    measures = payload.get("measures")
+    for step in steps:  # the converter stays green when it finds no bar to convert
+        if "convert" in step and isinstance(measures, list) and not any(
+                abs(m["volume_mm3"] / step["volume"] - 1) < 0.01 for m in measures):
+            payload.update(ok=False, failed=step["key"],
+                           error_message=f"no part has the volume of the plan, {step['volume']:.0f} mm3: the bar may not be converted")
+    return images
 
 
 async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int) -> None:

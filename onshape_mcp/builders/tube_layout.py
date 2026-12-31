@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .plate import _loop_corners, _pair, _sized
 from .plate_layout import IN, MATERIALS, ORIGIN, Vec, _mm, _place, _text
 from .tube import expand_tube
+from .tube_converter import converter_holes, converter_options
 
 FACES = {"top": "Top", "side": "Front"}  # face with the holes: plane of its sketch
 END, CRUSH = 0.25 * IN, 0.0625 * IN  # least from a hole to the tube end; wall that needs a crush block
@@ -100,15 +101,25 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `steps` (features to create, in order), `report` and `png`."""
     name = spec["name"]
     if spec.get("spacers"):
-        if any(k in spec for k in ("width", "height", "wall", "length", "holes")):
+        if any(k in spec for k in ("width", "height", "wall", "length", "holes", "converter")):
             raise ValueError("pass `spacers` or a tube, not both")
         return _spacers(name, spec["spacers"], spec.get("material"))
+    options = None
+    if spec.get("converter") is not None:
+        if spec.get("holes"):
+            raise ValueError("pass `holes` or `converter`, not both")
+        if str(spec.get("material", "6061")).lower() != "6061":
+            raise ValueError("the Tube Converter always sets 6061-T6: use `holes` for another material")
+        options = converter_options({**({"wall": spec["wall"]} if "wall" in spec else {}), **spec["converter"]})
+        spec = {**spec, "wall": options["wall"]}
     missing = [k for k in ("width", "height", "wall", "length") if k not in spec]
     if missing:
         raise ValueError(f"a tube needs {missing}")
     width, height, wall, length = (_mm(spec[k]) for k in ("width", "height", "wall", "length"))
     if min(width, height, wall, length) <= 0 or 2 * wall >= min(width, height):
         raise ValueError("width, height, wall and length must be positive, and 2 walls must fit in the section")
+    if options and length <= max(width, height):
+        raise ValueError("the Tube Converter takes the longest edge as the length: use `holes` for a tube this short")
     material = MATERIALS.get(str(spec.get("material", "6061")).lower())
     if material is None:
         raise ValueError(f"material must be one of {sorted(MATERIALS)}")
@@ -128,11 +139,14 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
 
     warnings: List[str] = []
     holes = {face: [(p, d / 2) for d, nodes, _ in rows[face] for p, keep in nodes if keep] for face in FACES}
+    if options:
+        holes = {"top": converter_holes(options, length, width), "side": converter_holes(options, length, height)}
     removed = 0.0
     for face, title, across, through in (("top", "de cima", width, height), ("side", "do lado", height, width)):
         found, taken = _check_face(title, holes[face], length, across, wall, through)
         warnings += found
-        removed += taken
+        # the converter drills only as deep as the wall
+        removed += sum(math.pi * r * r for _, r in holes[face]) * 2 * wall if options else taken
     if any(holes.values()) and wall <= CRUSH + 0.01:
         warnings.append('Parede de 1/16" ou menos: parafuso que atravessa o tubo pede crush block.')
     if any(abs(a[0] - b[0]) < r + q for a, r in holes["top"] for b, q in holes["side"]):
@@ -141,9 +155,13 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     volume = (width * height - (width - 2 * wall) * (height - 2 * wall)) * length - removed
     section = expand_tube({"at": [0, 0, width, height], "wall": _text(wall), "left": "ext:origin", "bottom": "ext:origin",
                            "right": ["ext:origin", _text(width)], "top": ["ext:origin", _text(height)]})
+    if options:  # the converter starts from a solid bar
+        section = ([e for e in section[0] if "_inner_" not in e["id"]], [c for c in section[1] if "_inner_" not in str(c)])
     steps: List[Dict[str, Any]] = [
         {"key": "section_sketch", "name": f"{name}: seção", "plane": "Right", "sketch": section},
         {"key": "tube", "name": name, "extrude": "section_sketch", "depth": _text(length)}]
+    if options:
+        steps.append({"key": "converter", "name": name, "convert": "tube", "options": options, "volume": volume})
     for face, title in (("top", "furos de cima"), ("side", "furos do lado")):
         if rows[face]:
             steps += [{"key": f"{face}_sketch", "name": f"{name}: {title}", "plane": FACES[face], "sketch": _hole_sketch(rows[face])},

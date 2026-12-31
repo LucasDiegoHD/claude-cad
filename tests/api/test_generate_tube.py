@@ -123,3 +123,48 @@ async def test_stops_at_the_first_red_feature(onshape):  # noqa: F811
     onshape.status = "ERROR"
     payload, _ = await call(**WHERE)
     assert not payload["ok"] and payload["failed"] == "section_sketch" and "tube" not in payload["features"]
+
+
+BAR = {"name": "Tubo", "width": "2 in", "height": "1 in", "length": "8 in", "converter": {}}
+
+
+def test_converter_defaults():
+    plan = generate_tube(BAR)
+    # 7 holes each side of the center one; 2 rows on the 2 in face, 1 on the other
+    assert plan["report"]["holes"] == {"top": 30, "side": 15}
+    shell = (50.8 * 25.4 - 44.45 * 19.05) * 203.2
+    assert plan["report"]["volume_mm3"] == pytest.approx(shell - 45 * 2 * math.pi * 2.4892**2 * 3.175, abs=0.1)
+    section = plan["steps"][0]["sketch"]
+    assert len(section[0]) == 4 and freedoms(*section) == 0
+
+
+@pytest.mark.parametrize("converter, holes", [
+    ({"wideFace": "BOB", "narrowFace": "TWOROW"}, {"top": 60, "side": 30}), ({"spacing": "1 in"}, {"top": 14, "side": 7})])
+def test_converter_styles(converter, holes):
+    assert generate_tube({**BAR, "converter": converter})["report"]["holes"] == holes
+
+
+@pytest.mark.parametrize("extra", [
+    {"holes": [{}]}, {"material": "7075"}, {"length": "2 in"}, {"wall": "0.3 in"}, {"converter": {"x": 1}},
+    {"converter": {"wideFace": "VERSA"}}, {"converter": {"spacing": "5 in"}}, {"converter": {"spacing": "4 in"}}, {"width": "1.55 in"}])
+def test_converter_bad_input(extra):
+    with pytest.raises(ValueError):
+        generate_tube({**BAR, **extra})
+
+
+@pytest.mark.asyncio
+async def test_converter_costs_five_calls_and_notices_an_unconverted_bar(onshape, monkeypatch):  # noqa: F811
+    out = await server.call_tool("generate_tube", {**BAR, **WHERE})
+    payload = json.loads(out[0].text)
+    assert list(payload["features"]) == ["section_sketch", "tube", "converter"] and len(onshape.requests) == 5
+    assert not payload["ok"] and payload["failed"] == "converter"  # the fake part has another volume
+    sent = onshape.requests[2][2]["feature"]
+    values = {p["parameterId"]: p for p in sent["parameters"]}
+    assert len(values) == 20 and 'makeId("F")' in values["body"]["queries"][0]["queryString"]
+    assert values["TwoInStyle"]["namespace"] == sent["namespace"] and values["wall"]["expression"] == "3.175 mm"
+
+    async def measured(*_):
+        return [{"volume_mm3": payload["plan"]["volume_mm3"]}]
+    monkeypatch.setattr(server.custom_feature_manager, "check", measured)
+    out = await server.call_tool("generate_tube", {**BAR, **WHERE})
+    assert json.loads(out[0].text)["ok"]

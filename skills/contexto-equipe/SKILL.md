@@ -33,7 +33,8 @@ da pessoa vence qualquer preferência abaixo.
   simétricos. Ofereça as três larguras de nervura no plano.
 - Espaçador avulso: um de cada medida, e as cópias no assembly. Em conjunto do
   `generate_set`: um em cada furo.
-- Tubo: pergunte a especificação antes do plano.
+- Tubo: pergunte seção, comprimento, parede e furos antes do plano. Sem resposta
+  sobre parede e furos, use `converter: {}`: 1/8", furo de 0.196", passo de 0.5".
 - Motor, rolamento, bloco e engrenagem vêm da biblioteca do FRCDesign.
 - O diâmetro da fresa ainda não foi definido: o raio de canto fica em 0.15".
 
@@ -42,7 +43,8 @@ da pessoa vence qualquer preferência abaixo.
 | Pedido | Ferramenta | Chamadas para criar |
 |---|---|---|
 | Chapa, gusset, suporte plano | `generate_plate` | 6 |
-| Tubo furado | `generate_tube` | 4, mais 2 por direção furada |
+| Tubo furado nas duas direções | `generate_tube` com `converter` (Tube Converter) | 5 |
+| Tubo com furo solto, trecho sem furo ou uma direção só | `generate_tube` com `holes` | 4, mais 2 por direção furada |
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Peças que se encaixam | `generate_set` | o plano informa em `calls` |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
@@ -81,7 +83,7 @@ aba pela API custa uma chamada.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
-Só com testes no computador: espaçador de furo redondo avulso, tubo em pé ou ao
+Só com testes no computador: Tube Converter no `generate_tube`, espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.
 
