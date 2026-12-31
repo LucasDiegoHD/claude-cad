@@ -127,7 +127,7 @@ async def test_limit_stops_the_run(onshape, monkeypatch):
     monkeypatch.setenv("ONSHAPE_API_LIMITE", "5")
     payload, _ = await call()
     assert len(onshape.requests) == 5
-    assert payload["feature_id"] == "F" and "Limite de 5" in payload["check_error"]
+    assert payload["feature_id"] == "F" and "Limite de 5" in payload["image_error"]
     with pytest.raises(RuntimeError, match="Limite de 5"):
         await onshape.client.get("/api/v9/documents")
     assert len(onshape.requests) == 5
