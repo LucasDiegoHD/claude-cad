@@ -323,6 +323,8 @@ async def update_feature_params_and_check(
     element_id: str,
     feature_id: str,
     updates: List[Dict[str, Any]],
+    *,
+    element_type: Literal["PARTSTUDIO", "ASSEMBLY"] = "PARTSTUDIO",
 ) -> FeatureApplyResult:
     """Patch a specific feature's parameters and report the real Onshape status.
 
@@ -338,6 +340,7 @@ async def update_feature_params_and_check(
         client: Active OnshapeClient.
         document_id, workspace_id, element_id: Usual triple.
         feature_id: Feature to patch.
+        element_type: ASSEMBLY for a mate, a mate connector or a group.
         updates: List of parameter patches. Each entry MUST include
             `parameterId`. Any other keys are merged into the matching
             parameter dict, overwriting. For BTMParameterQuantity-147 set
@@ -360,7 +363,7 @@ async def update_feature_params_and_check(
         raise ValueError("updates must be a non-empty list")
 
     base = (
-        f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
+        f"/api/v9/{'assemblies' if element_type == 'ASSEMBLY' else 'partstudios'}/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
     )
     features_doc = await client.get(base)
     features: List[Dict[str, Any]] = features_doc.get("features", []) or []
@@ -401,7 +404,7 @@ async def update_feature_params_and_check(
         # clear the numeric value so Onshape re-evaluates the expression
         # instead of preferring the stale numeric.
         if (
-            target_param.get("btType") == "BTMParameterQuantity-147"
+            target_param.get("btType") in ("BTMParameterQuantity-147", "BTMParameterNullableQuantity-807")
             and "expression" in upd
             and "value" not in upd
         ):
@@ -414,7 +417,8 @@ async def update_feature_params_and_check(
             f"Feature has parameters: {existing}"
         )
 
-    return await apply_feature_and_check(
+    apply = apply_assembly_feature_and_check if element_type == "ASSEMBLY" else apply_feature_and_check
+    return await apply(
         client,
         document_id,
         workspace_id,

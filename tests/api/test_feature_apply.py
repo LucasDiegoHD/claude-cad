@@ -359,3 +359,19 @@ class TestFailedSketchRollback:
         if len(posted) == 2:
             assert posted[1]["constraints"] == []
         onshape_client.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_of_a_mate_goes_to_the_assembly(onshape_client):
+    limit = {"btType": "BTMParameterNullableQuantity-807", "parameterId": "limitAxialZMax", "expression": "0.0 rad", "value": 1.0}
+    onshape_client.get = AsyncMock(return_value={"features": [{"btType": "BTMMate-64", "featureId": "M/1", "parameters": [limit]}]})
+    onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "M/1"}, "featureState": {"featureStatus": "OK"}})
+
+    result = await update_feature_params_and_check(
+        onshape_client, "d", "w", "e", "M/1", [{"parameterId": "limitAxialZMax", "expression": "118 deg"}], element_type="ASSEMBLY")
+
+    assert result.ok
+    assert onshape_client.get.await_args[0][0] == "/api/v9/assemblies/d/d/w/w/e/e/features"
+    assert onshape_client.post.await_args[0][0] == "/api/v9/assemblies/d/d/w/w/e/e/features/featureid/M%2F1"
+    sent = onshape_client.post.await_args[1]["data"]["feature"]["parameters"][0]
+    assert sent["expression"] == "118 deg" and sent["value"] == 0.0

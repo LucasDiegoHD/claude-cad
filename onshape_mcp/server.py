@@ -654,7 +654,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="update_feature",
             description=(
-                "Modify parameters on an existing Part Studio feature (for "
+                "Modify parameters on an existing Part Studio feature, or on a mate with elementType ASSEMBLY (for "
                 "iteration: 'change the extrude depth from 10mm to 15mm', "
                 "'swap the fillet radius to 2mm', 'flip oppositeDirection'). "
                 "Updates are keyed by the feature's parameterId (e.g. 'depth', "
@@ -669,7 +669,8 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
-                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "elementId": {"type": "string", "description": "Part Studio or Assembly element ID"},
+                    "elementType": {"type": "string", "enum": ["PARTSTUDIO", "ASSEMBLY"], "default": "PARTSTUDIO", "description": "Type of the element. The limits of a revolute mate are limitAxialZMin and limitAxialZMax, those of a slider limitZMin and limitZMax"},
                     "featureId": {"type": "string", "description": "ID of the feature to update"},
                     "updates": {
                         "type": "array",
@@ -4392,6 +4393,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["elementId"],
                 arguments["featureId"],
                 arguments["updates"],
+                element_type=arguments.get("elementType", "PARTSTUDIO"),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except httpx.HTTPStatusError as e:
