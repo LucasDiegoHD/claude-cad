@@ -14,7 +14,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .components import stand
 from .plate import _loop_corners, _pair, _sized
@@ -296,7 +296,8 @@ def _common(a: Image.Image, b: Image.Image) -> bool:
         return False
     both = ImageChops.darker(a.crop(box), b.crop(box))
     found = both.getbbox()
-    return bool(found) and both.crop(found).filter(ImageFilter.MinFilter(5)).getbbox() is not None
+    # without the black margin the filter copies the edge outwards, and a thin contact counts as an area
+    return bool(found) and ImageOps.expand(both.crop(found), 2).filter(ImageFilter.MinFilter(5)).getbbox() is not None
 
 
 def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[str], List[str]]:

@@ -154,6 +154,22 @@ async def test_a_different_number_of_parts_is_not_inserted(modeled):
     assert "p1_plate" in payload["features"] and not any(end == "transformedinstances" for _, end, _ in modeled.requests)
 
 
+@pytest.mark.asyncio
+async def test_a_second_set_takes_only_its_own_parts(modeled):
+    modeled.parts = [{"partId": f"old{i}"} for i in range(9)] + modeled.parts
+    payload = await model(existingParts=9)
+    assert payload["ok"], payload
+    inserted = next(b["transformGroups"] for _, end, b in modeled.requests if end == "transformedinstances")
+    assert [g["instances"][0]["partId"] for g in inserted] == [f"P{i}" for i in range(7)]
+
+
+def test_parts_that_only_touch_are_not_in_the_same_place():
+    tube = {"width": "2 in", "height": "1 in", "wall": "0.125 in"}
+    foot = {**tube, "name": "Longarina", "at": ["0 in", "0 in"], "length": "25 in"}
+    generate_set({"name": "L", "holes": [{"id": "A", "diameter": 5, "at": [[20, 20]]}],
+                  "tubes": [foot, {**tube, "name": "Torre", "along": "y", "at": ["24 in", "2 in"], "length": "8 in"}]})
+
+
 HOLES = [{"id": "R", "diameter": "1.125 in", "at": [["2 in", "2 in"], ["8 in", "2 in"]]}]
 SHAFTS = {"name": "Eixos", "holes": HOLES, "plates": [{"name": "Lateral", "thickness": "0.25 in", "holes": ["R"], "z": ["0 in", "10 in"]}],
           "components": [{"part": "bearing 1/2 rounded hex", "holes": ["R"], "z": "0 in"},

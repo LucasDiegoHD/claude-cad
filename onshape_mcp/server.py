@@ -3020,7 +3020,7 @@ async def list_tools() -> list[Tool]:
             description=(
                 "Design plates, tubes and spacers that fit together, from one master sketch on the Top or Right plane. WITHOUT documentId it "
                 "sends NOTHING to Onshape: it returns a drawing, weights, screw grips and warnings, for the plan the user approves, and "
-                "`calls`, what the model costs. WITH documentId, workspaceId and elementId of a Part Studio without parts (only after "
+                "`calls`, what the model costs. WITH documentId, workspaceId and elementId of a Part Studio (without parts, or with their number in `existingParts`; only after "
                 "approval) it creates native, editable features there, and a new assembly with every part in place, locked in one "
                 "group. If it stops midway, such as at the limit of calls, call it again with the same input and `resume`. Moving a hole "
                 "of the master sketch moves every part that uses it; heights (`z`) are numbers of each extrude and do not follow "
@@ -3099,6 +3099,7 @@ async def list_tools() -> list[Tool]:
                             "turn": {"type": "number", "description": "Degrees about its axis"},
                         }},
                     },
+                    "existingParts": {"type": "integer", "minimum": 0, "description": "Solids already in the Part Studio, such as those of another set on the same layout. Only the new ones go in the new assembly. Default 0"},
                     "resume": {"type": "object", "description": "`features` of the answer that stopped. Leave out the `failed` one if you deleted it"},
                     "documentId": {"type": "string"},
                     "workspaceId": {"type": "string"},
@@ -3578,14 +3579,15 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     return images
 
 
-async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int, components: list[dict]) -> None:
+async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int, components: list[dict], existing: int = 0) -> None:
     """Put every part of a Part Studio in a new assembly, where they are, and the components, locked in one group. 5 calls."""
     document_id, workspace_id, part_studio = where
     done = payload["features"]
     try:
         parts = [p for p in await partstudio_manager.get_parts(*where) if p.get("bodyType", "solid") == "solid"]
-        if len(parts) != bodies:
-            raise ValueError(f"the Part Studio has {len(parts)} parts and the plan has {bodies}: nothing was inserted")
+        if len(parts) != existing + bodies:
+            raise ValueError(f"the Part Studio has {len(parts)} parts, and it had {existing} before the {bodies} of the plan: nothing was inserted")
+        parts = parts[existing:]  # Onshape lists them in the order of the features
         if "assembly" not in done:
             done["assembly"] = (await assembly_manager.create_assembly(document_id, workspace_id, name))["id"]
         target = (document_id, workspace_id, done["assembly"])
@@ -6519,7 +6521,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                         raise ValueError("`layout` needs `feature`, the id of its sketch. Nothing was sent")
                 images = await _create_features(payload, where, steps, resume, check=name != "generate_layout") or images
                 if name == "generate_set" and payload["ok"]:
-                    await _assemble(payload, where, arguments["name"], part["bodies"], part["components"])
+                    await _assemble(payload, where, arguments["name"], part["bodies"], part["components"], int(arguments.get("existingParts") or 0))
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:

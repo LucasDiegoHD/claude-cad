@@ -82,8 +82,8 @@ o desenho antes de mostrar, e leia os avisos.
 Em conjunto, faça nesta ordem: `plan_transmission`, `generate_layout` com os
 eixos em `shafts_mm`, e `generate_set` no mesmo Part Studio, com `plane` e
 `layout`, que prende os furos dos eixos ao layout. O `at` do furo tem que ser o
-mesmo ponto do layout. Dois `generate_set` no mesmo Part Studio ainda não
-funcionam: a montagem conta as peças da aba. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
+mesmo ponto do layout. No segundo `generate_set` do mesmo Part Studio,
+passe em `existingParts` quantos sólidos a aba já tem. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
 e engrenagem de corrente #25 de 16 dentes. Motor e engrenagem ainda precisam do
 `read_component`. O Kraken X60 da biblioteca tem a origem na face de montagem e o
 eixo para +Z: leia com `axis: z` e `seat: origin`. Componente não acompanha furo movido no Master Sketch.
