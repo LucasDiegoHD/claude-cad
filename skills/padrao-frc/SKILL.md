@@ -19,6 +19,8 @@ Cada regra traz a fonte entre colchetes:
 - [2813]: medido em três placas de 1/4" do CAD 2026 da equipe 2813, documento
   `c22fd4847bbe4fe499e73a85`. A primeira placa veio sem link; foi reconhecida
   pelo contorno.
+- [2813 swerve]: medido na chapa inferior do chassi swerve da 2813, no mesmo
+  documento, aba `f52a79045c8cdda4b1b55ced`. É um exemplo só.
 - [placas]: medianas de 49 placas com alívio, medidas nos STEP publicados pelas
   equipes 1351 (2023), 2046 (2025), 48 (2025) e 6036 (2023). A 2046 e a 6036
   são a maioria. Mostram o que foi desenhado, não o que resiste.
@@ -354,6 +356,37 @@ própria `#2F6FB3`. As cores do Onshape são aleatórias. [equipe, 2026-12-30]
 
 O plugin não faz replicate nem pasta. Liste esses passos para o usuário na
 entrega.
+
+## 9.1 Chassi swerve: chapa inferior
+
+Medidas da chapa da 2813, com o centro do robô na origem. Servem de ponto de
+partida: as medidas do canto dependem do módulo, então pergunte qual é.
+
+| Medida | Valor na 2813 | Como se liga ao resto |
+|---|---|---|
+| Chapa por fora | 26.96" x 26.96" | [conclusão] quadro de 27" menos 0.02" por lado |
+| Espessura | 1/16", sem bolsos de alívio | exceção à seção 7 |
+| Furos das bordas | linha a 13" do centro, nos 4 lados | [conclusão] centro de um tubo de 1" de largura |
+| Alcance desses furos | de -5" a 5", passo de 0.5", 21 por lado | param antes do recorte do canto |
+| Recorte do canto | começa a 5.5" do centro, chanfro a 45° em x + y = 16" | deixa o canto livre para o módulo |
+| Raios do contorno | 0.25", internos e externos | |
+| Tubo atravessado | 3 fileiras, em y = 4", 4.5" e 5", passo de 0.5" | [conclusão] tubo de 2" de largura, com a borda em 5.5" |
+| Furos da grade | 0.196" | rebite 3/16" ou #10, seção 5 |
+| Fendas | 4, de 0.124" de largura e 1" entre centros | uso não informado |
+
+- Comece pelo quadro e pelo módulo. A chapa sai deles: linha de furos = meio
+  quadro - 0.5", recorte = onde o módulo começa.
+- Tubo e chapa usam a mesma grade de 0.5" a partir do centro do robô. O Tube
+  Converter também centraliza a grade no tubo, por isso os dois combinam quando
+  o tubo está centrado no robô. Confira as fileiras: o padrão dele na face de
+  2" é ±0.75", e nesta chapa elas estão em 0 e ±0.5".
+- Elétrica: reserve os furos de cada componente antes de fechar a chapa. Há
+  quatro furos de 0.159" em volta do centro, a ±0.569", e outros grupos fora da
+  grade. A descrição não diz que componente vai em cada um: pergunte.
+- Não deduza da chapa: módulo, altura e parede dos tubos, material, chapas de
+  cima, bumper e posição da bateria.
+- `generate_plate` desenha esta chapa sem gastar chamada, mas cota cada furo:
+  são centenas de restrições em um sketch. Ainda não foi criada no Onshape.
 
 ## 10. No plano
 
