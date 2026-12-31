@@ -15,7 +15,7 @@ NAMESPACE = "d028ca8fb10baf53e1f6fce96::v821c8b51ed0953526b51926e::ea8b9e45297aa
 
 
 def build_part_lighten(name: str, plate_feature_id: str, sketch_id: str, options: Dict[str, Any]) -> Dict[str, Any]:
-    """`options`: wall, rib and radius in mm, `spots` (a point in each region that stays full), and `not_ribs` (ids of sketch lines).
+    """`options`: wall, rib and radius in mm, `spots` (a point in each region that stays full, on the Top plane), `down` (from the top of the plate to its sketch plane), and `not_ribs` (ids of sketch lines).
     `copies` are the features of equal plates above this one: the same pockets go through all of them.
 
     Every other line of the sketch is a rib, also the ones the team draws later. Every parameter goes, also the unused ones.
@@ -27,7 +27,7 @@ def build_part_lighten(name: str, plate_feature_id: str, sketch_id: str, options
         queries: List[Dict[str, Any]] = [{"btType": "BTMIndividualQuery-138", "queryString": f"query = {text};"}] if text else []
         return param("QueryList-148", key, queries=queries)
 
-    down = "vector(0, 0, -1)"
+    down = f"vector({options.get('down', '0, 0, -1')})"
     # the face that looks down is on the plane of the sketch, so the full regions are cut to the same height
     face = f'qFarthestAlong(qParallelPlanes(qOwnedByBody(qCreatedBy(makeId("{plate_feature_id}"), EntityType.BODY), EntityType.FACE), {down}), {down})'
     regions = ", ".join(f'qContainsPoint(qSketchRegion(makeId("{sketch_id}"), false), vector({x:.4f}, {y:.4f}, 0) * millimeter)' for x, y in options["spots"])

@@ -30,6 +30,7 @@ from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate, plate_steps
+from .builders.layout import COLORS as LAYOUT_KINDS, generate_layout
 from .builders.set_layout import generate_set
 from .builders.chassis_layout import generate_chassis_plate
 from .builders.components import BUILT_IN
@@ -129,6 +130,7 @@ and what was learned about Onshape.
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
+- generate_layout — layout (master sketch) of the robot or mechanism, side and top. The plan is free, 2 calls. Before generate_set.
 - generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
 - generate_chassis_plate — bottom plate of a square MK4i swerve chassis. The plan is free, native features in 10 to 16 calls.
 - lighten_plate — triangular pockets in a plate as it is now, with the holes the team added. Run it again after a change.
@@ -243,7 +245,7 @@ _MATE_OPTIONS = {
     "flip": {"type": "boolean", "description": "Inverts the Z axis of the first connector. Use it when the part comes out upside down."},
 }
 _LENGTH = {"type": ["number", "string"]}
-_GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set,
+_GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set, "generate_layout": generate_layout,
                "generate_chassis_plate": generate_chassis_plate}
 _READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and plate of the last lighten_plate plan
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
@@ -2974,18 +2976,57 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="generate_layout",
+            description=(
+                "Draw the layout (master sketch) of a robot or mechanism as FRCDesign.org teaches: drivetrain, bumper, floor, game piece, "
+                "rollers, motors, gears, belts, chains, pivot, open and stowed. Do it before generate_set. WITHOUT documentId it sends "
+                "NOTHING to Onshape and returns a drawing for the user to approve. WITH documentId, workspaceId and elementId of an empty "
+                "Part Studio (only after approval) it creates up to 2 native sketches, 1 call each. Never put plate shapes or screw holes "
+                "here. The origin is the robot center on the floor. Side view (Right plane): [forward, up]. Top view (Top plane): "
+                "[across, forward]. Bare numbers are mm. `at` is always measured from the origin; `from` is only what the dimension hangs "
+                "from, so moving that one moves this. An item of the top view may hang from one of the side view: it follows its "
+                "forward position."
+            ),
+            inputSchema={"type": "object", "required": ["name", "items"], "properties": {
+                "name": {"type": "string"},
+                "items": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id"], "properties": {
+                    "id": {"type": "string", "description": "Letters without accents and digits, such as roloCoral. It is the label of the drawing"},
+                    "view": {"type": "string", "enum": ["side", "top"], "description": "Default side"},
+                    "shape": {"type": "string", "enum": ["circle", "box", "line"], "description": "Default circle"},
+                    "kind": {"type": "string", "enum": list(LAYOUT_KINDS), "description": "Color. Default shaft"},
+                    "at": {"type": "array", "description": "Center of a circle or box, start of a line. null in one axis, or no `at`: same as `from`"},
+                    "from": {"type": "string", "description": "An item above it. box.0 to box.3 are corners, counterclockwise from the lowest left; line.1 is its end. Default: the origin"},
+                    "centers": {"type": "boolean", "description": "Dimension the center distance to `from`, for shafts joined by gears, belt or chain"},
+                    "d": {**_LENGTH, "description": "Diameter of a circle. Pitch diameter for gears, sprockets and pulleys"},
+                    "size": {"type": "array", "description": "[width, height] of a box"},
+                    "to": {"type": "array", "description": "End of a line. null in one axis: same as its start"},
+                    "dashed": {"type": "boolean", "description": "Construction. Default true for frame, game and limit"},
+                }}},
+                "loops": {"type": "array", "description": "Belts and chains, around 2 pitch circles", "items": {
+                    "type": "object", "required": ["around"], "properties": {
+                        "around": {"type": "array", "items": {"type": "string"}}, "kind": {"type": "string", "enum": ["belt", "chain"]}}}},
+                "stowed": {"type": "object", "required": ["pivot", "angle", "items"],
+                           "description": "Dashed copies of circles, turned about the pivot. They follow the open position", "properties": {
+                               "pivot": {"type": "string"}, "angle": {"type": "number", "description": "Degrees, counterclockwise"},
+                               "items": {"type": "array", "items": {"type": "string"}}}},
+                "resume": {"type": "object", "description": "`features` of the answer that stopped"},
+                "documentId": {"type": "string"}, "workspaceId": {"type": "string"},
+                "elementId": {"type": "string", "description": "Part Studio element ID"},
+            }},
+        ),
+        Tool(
             name="generate_set",
             description=(
-                "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. WITHOUT documentId it "
+                "Design plates, tubes and spacers that fit together, from one master sketch on the Top or Right plane. WITHOUT documentId it "
                 "sends NOTHING to Onshape: it returns a drawing, weights, screw grips and warnings, for the plan the user approves, and "
-                "`calls`, what the model costs. WITH documentId, workspaceId and elementId of an EMPTY Part Studio (only after "
+                "`calls`, what the model costs. WITH documentId, workspaceId and elementId of a Part Studio without parts (only after "
                 "approval) it creates native, editable features there, and a new assembly with every part in place, locked in one "
                 "group. If it stops midway, such as at the limit of calls, call it again with the same input and `resume`. Moving a hole "
                 "of the master sketch moves every part that uses it; heights (`z`) are numbers of each extrude and do not follow "
                 "a change of thickness. It refuses parts in the same place and warns about loose parts, covered holes and screws "
                 "across a gap.\n\n"
                 "Bare numbers are mm; \"0.25 in\" also works. Holes come in groups shared by the parts: put holes that different "
-                "parts use in different groups. All parts are parallel to the Top plane, or tubes standing on it: no plate at 90 "
+                "parts use in different groups. All parts are parallel to `plane`, or tubes standing on it: no plate at 90 "
                 "degrees, no holes in the side of a tube, and screws are only listed. `components` puts bearings, shafts, gears and motors "
                 "of the library in the holes, in the same calls; they do not follow a hole that moves. There is one spacer in "
                 "each hole of its groups. Ask the user which tube the team uses."
@@ -2994,6 +3035,10 @@ async def list_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "Name of the set"},
+                    "plane": {"type": "string", "enum": ["Top", "Right"], "description": "Right for side plates, such as of an intake, elevator or arm: x is forward, y is up, z is to the right, so the plates go at both sides of z = 0. Default Top"},
+                    "layout": {"type": "object", "required": ["holes"], "description": "Ties holes to the layout of generate_layout, in the same Part Studio", "properties": {
+                        "feature": {"type": "string", "description": "Feature id of its sketch on the same plane. Required to create"},
+                        "holes": {"type": "object", "description": "{hole: circle of the layout}, such as {\"R1\": \"rolo\"}. `at` of the hole must be the same place"}}},
                     "holes": {
                         "type": "array", "minItems": 1,
                         "description": "Groups of equal holes. The first hole of a group is placed from the origin, the others from it.",
@@ -3452,7 +3497,7 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
         return []
 
 
-async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict], resume: dict | None = None) -> list[ImageContent]:
+async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict], resume: dict | None = None, check: bool = True) -> list[ImageContent]:
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
@@ -3517,6 +3562,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
         if result.status != "OK" and not ("lighten" in step and result.ok):
             payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
+    if not check:  # sketches only: nothing to measure
+        return []
     images = await _measures_and_image(payload, where)
     measures = payload.get("measures")
     for step in steps:  # the converter stays green when it finds no bar, and a pattern can run the wrong way
@@ -6464,7 +6511,12 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
             if all(where):
                 steps = plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
-                images = await _create_features(payload, where, steps, arguments.get("resume")) or images
+                resume = dict(arguments.get("resume") or {})
+                if arguments.get("layout"):
+                    resume["layout"] = arguments["layout"].get("feature")
+                    if not resume["layout"]:
+                        raise ValueError("`layout` needs `feature`, the id of its sketch. Nothing was sent")
+                images = await _create_features(payload, where, steps, resume, check=name != "generate_layout") or images
                 if name == "generate_set" and payload["ok"]:
                     await _assemble(payload, where, arguments["name"], part["bodies"], part["components"])
             payload["calls_spent"] = client.sent - calls_before

@@ -172,9 +172,12 @@ não as medidas.
 - Sketch totalmente definido. [FD stage1/1d/layout-sketch]
 - Leia as medidas do CAD do robô; o que não existir lá, pergunte. Limites de
   regra são da temporada: confirme com o usuário e use variável.
-- Contornos de chapa, gusset e furos entram no mesmo sketch. Limites e
-  vizinhos ficam em linha de construção, para não criar regiões.
-  [equipe, 2026-12-30]
+- Contorno de chapa, gusset e furo de parafuso ficam **fora** do layout: vão
+  no sketch da peça, preso aos eixos do layout. Limites, vizinhos e peça de
+  jogo ficam em linha de construção.
+  [FD best-practices/master-sketch-setup] [equipe, 2026-12-31]
+- Use o `generate_layout`: vista lateral no plano Right (frente para a direita,
+  chão em zero) e vista de cima no Top, presa à lateral.
 - Peça isolada: limites, drivetrain e o mecanismo onde ela prende bastam.
   [critério] Se o mecanismo se move, mostre os dois extremos.
 

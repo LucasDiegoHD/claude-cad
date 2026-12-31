@@ -1,9 +1,10 @@
 """Design a set of plates, tubes and spacers from one master sketch. Runs offline.
 
-The master sketch lies on the Top plane and holds the groups of holes and the outline of each
-tube. Every part is drawn on the same plane, tied to it, and extruded at its height, so moving
+The master sketch lies on the Top or Right plane and holds the groups of holes and the outline of each
+tube; `layout` ties its holes to the shafts of a layout sketch. Every part is drawn on the same plane, tied to it, and extruded at its height, so moving
 a hole there moves the parts that use it. Heights are numbers of each extrude: they do not
-follow each other. Lengths are in mm.
+follow each other. Lengths are in mm. On the Right plane x is forward,
+y is up and z goes to the right of the robot.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ Shape = Tuple[List[Poly], List[Poly]]  # filled, then emptied
 Part = Dict[str, Any]  # name, kind, groups, slabs: [(bottom, top, Shape)]
 PLATE_KEYS = ("outline", "ribs", "wall", "ribWidth", "border", "cornerRadius", "material")
 COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a", "component": "#a7c4a0"}
+DOWN = {"Top": "0, 0, -1", "Right": "-1, 0, 0"}  # against the normal of the plane
 TOUCH = 0.01
 FIT = 0.3  # a bearing hole may be this much off its nominal size
 
@@ -68,7 +70,9 @@ def _rectangle(eid: str, box: Poly, corner: Tuple[str, Vec], opposite: Optional[
 
 def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `steps` (features to create, in order), `bodies`, `report` and `png`."""
-    name = spec["name"]
+    name, plane, layout = spec["name"], spec.get("plane", "Top"), (spec.get("layout") or {}).get("holes") or {}
+    if plane not in DOWN:
+        raise ValueError(f"plane is one of {list(DOWN)}")
     holes: Dict[str, Dict[str, Any]] = {}
     groups: Dict[str, Dict[str, Any]] = {}
     for g in spec["holes"]:
@@ -81,6 +85,12 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         groups[gid] = {"id": gid, "diameter": d, "at": [[_mm(x), _mm(y)] for x, y in g["at"]]}
         for i, (x, y) in enumerate(groups[gid]["at"], 1):
             holes[f"{gid}{i}"] = {"at": (x, y), "d": d, "first": f"{gid}1", "group": gid}
+    if any(i not in holes for i in layout):
+        raise ValueError(f"`layout` takes holes of the set: {list(holes)}")
+    for i, shaft in layout.items():
+        holes[i]["on"] = f"ext:layout/{shaft}.center"
+    # what is not on the layout is measured from the first hole that is
+    base = next(((f"{i}.center", holes[i]["at"]) for i in layout), ORIGIN)
 
     def used(item: Dict[str, Any], what: str) -> List[Dict[str, Any]]:
         ids = item.get("holes") or []
@@ -94,7 +104,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     warnings: List[str] = []
     master = [{"id": i, "type": "circle", "center": list(h["at"]), "radius": h["d"] / 2} for i, h in holes.items()]
     ties = _sized("DIAMETER", [(i, _text(h["d"])) for i, h in holes.items()])
-    for place in _hole_places(holes):
+    for place in _hole_places(holes, base):
         e, c = _place(*place)
         master += e
         ties += c
@@ -133,7 +143,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         w, h = {"x": (length, width), "y": (width, length), "z": (width, height)}[along]
         outer = _box(x, y, w, h)
         first = next(iter(own), None)
-        anchor = (f"{first['id']}1.center", tuple(first["at"][0])) if first else ORIGIN
+        anchor = (f"{first['id']}1.center", tuple(first["at"][0])) if first else base
         e, c = _rectangle(f"{key}tubo", outer, anchor)
         master += e
         ties += c
@@ -204,7 +214,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             shape = ([_circle(p, part["od"] / 2)], [_circle(p, part["bore"] / 2)] if part.get("bore") else [])
             parts.append({"name": f"{title} em {g['id']}{g['at'].index(list(p)) + 1}", "kind": "component", "spot": p, "groups": {g["id"]},
                           "slabs": [(z + low, z + high, shape)]})
-            instances.append({**instance, "translateX": p[0], "translateY": p[1], "translateZ": z + instance["translateZ"]})
+            instances.append({**instance, "plane": plane, "translateX": p[0], "translateY": p[1], "translateZ": z + instance["translateZ"]})
         bought.append({"part": item["part"], "quantity": len(spots), "holes": [g["id"] for g in own],
                        "from_to_mm": [[round(z + low, 2), round(z + high, 2)] for z in starts]})
         for g in own:
@@ -227,11 +237,16 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         warnings.append("A massa total não inclui os componentes comprados.")
     volume, mass = (sum(r.pop(k) for r in rows) for k in ("total", "mass"))
     steps.insert(0, {"key": "master_sketch", "name": f"{name}: Master Sketch", "plane": "Top", "sketch": (master, ties)})
+    for step in steps:
+        if "plane" in step:
+            step["plane"] = plane
+        if "lighten" in step:
+            step["options"] = {**step["options"], "down": DOWN[plane]}
     points = [p for part in parts for _, _, (filled, _) in part["slabs"] for poly in filled for p in poly]
     heights = [z for part in parts for bottom, top, _ in part["slabs"] for z in (bottom, top)]
     size = [max(v) - min(v) for v in (*zip(*points), heights)]
     return {
-        "steps": steps, "bodies": bodies, "components": instances, "png": _draw(parts, holes),
+        "steps": steps, "bodies": bodies, "components": instances, "png": _draw(parts, holes, plane),
         "report": {
             "parts": rows, "components": bought, "bodies": bodies, "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
             "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,
@@ -354,7 +369,7 @@ def _bolts(parts: List[Part], groups: Dict[str, Dict[str, Any]]) -> Tuple[List[D
 # ---------- drawing ----------
 
 
-def _draw(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> bytes:
+def _draw(parts: List[Part], holes: Dict[str, Dict[str, Any]], plane: str) -> bytes:
     """The set from above, from the front and from the side, on the same scale."""
     slabs = [(p, *s) for p in parts for s in p["slabs"]]
     xs, ys = zip(*(p for _, _, _, (filled, _) in slabs for poly in filled for p in poly))
@@ -389,8 +404,9 @@ def _draw(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> bytes:
                 pen.rectangle([left + (min(v) - start) * scale, floor - (high - z0) * scale,
                                left + (max(v) - start) * scale, floor - (bottom - z0) * scale],
                               fill=COLORS[part["kind"]], outline="#1f2937")
-    for x, y, text in ((pad, pad, f"de cima: {w:.1f} x {d:.1f} mm"), (pad, low + pad, f"de frente: altura {h:.1f} mm"),
-                       (2 * pad + w * scale, low + pad, "do lado")):
+    main, second, third = ("de cima", "de frente: altura", "do lado") if plane == "Top" else ("de lado", "de cima: largura", "de frente")
+    for x, y, text in ((pad, pad, f"{main}: {w:.1f} x {d:.1f} mm"), (pad, low + pad, f"{second} {h:.1f} mm"),
+                       (2 * pad + w * scale, low + pad, third)):
         pen.text((x, y - 22), text, fill="#b91c1c", font=font)
     out = io.BytesIO()
     image.save(out, "PNG")

@@ -10,7 +10,7 @@ from .assemblies import AssemblyManager
 
 
 def placement(spec: Dict[str, Any]) -> List[float]:
-    """Rotate about `rotateAbout` (default: the origin), then translate."""
+    """Rotate about `rotateAbout` (default: the origin), then translate. `plane` Right: x, y, z are those of a sketch there."""
     m = build_transform_matrix(
         spec.get("translateX", 0), spec.get("translateY", 0), spec.get("translateZ", 0),
         spec.get("rotateX", 0), spec.get("rotateY", 0), spec.get("rotateZ", 0))
@@ -19,6 +19,8 @@ def placement(spec: Dict[str, Any]) -> List[float]:
         raise ValueError("rotateAbout must be [x, y, z]")
     for row in range(3):
         m[4 * row + 3] += about[row] - sum(m[4 * row + c] * about[c] for c in range(3))
+    if spec.get("plane") == "Right":  # its x, y and normal are the Y, Z and X of the world
+        m = m[8:12] + m[:8] + m[12:]
     return m
 
 

@@ -555,9 +555,10 @@ def plate_steps(name: str, plate: Dict[str, Any], key: str = "", starts: Tuple[f
     return steps
 
 
-def _hole_places(holes: Dict[str, Dict[str, Any]]) -> List[tuple]:
-    """The first hole of each group from the origin, the others from that one."""
-    return [(f"{i}.center", h["at"], *(ORIGIN if h["first"] == i else (f"{h['first']}.center", holes[h["first"]]["at"])))
+def _hole_places(holes: Dict[str, Dict[str, Any]], anchor: Tuple[str, Vec] = ORIGIN) -> List[tuple]:
+    """The first hole of each group from the anchor, the others from that one. A hole with `on` lies on that point."""
+    return [(f"{i}.center", h["at"], *((h["on"], h["at"]) if h.get("on") else anchor if h["first"] == i
+                                       else (f"{h['first']}.center", holes[h["first"]]["at"])))
             for i, h in holes.items()]
 
 

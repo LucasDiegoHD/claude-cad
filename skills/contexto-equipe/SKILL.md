@@ -27,7 +27,13 @@ da pessoa vence qualquer preferência abaixo.
 
 - Peça que a equipe vai editar, e todo conjunto, tem sketches nativos. Sketch
   preto (totalmente definido), com cotas que movem o resto.
-- Conjunto nasce de um Master Sketch.
+- Conjunto nasce de um Master Sketch do mecanismo no robô: chassi, bumper, chão,
+  peça de jogo, rolos, motores, transmissão e posição recolhida. Um mapa só com
+  os furos das placas não serve. Placa e furo de parafuso ficam fora dele.
+  [equipe, 2026-12-31]
+- A peça nasce na posição do robô. Lateral de intake, elevador ou braço vai no
+  plano Right; no Top, o mecanismo sai deitado, virado 90°.
+  [equipe, 2026-12-31]
 - Só furo passante. Não proponha escareado.
 - Alívio de peso em toda chapa de alumínio, simétrico quando os furos são
   simétricos. Ofereça as três larguras de nervura no plano.
@@ -62,6 +68,7 @@ da pessoa vence qualquer preferência abaixo.
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
 | Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 7; 7 ou 8 para refazer |
+| Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 2 |
 | Peças que se encaixam, com rolamento, eixo e engrenagem | `generate_set` com `components` | o plano informa em `calls`; componente não soma |
 | Distância entre eixos, redução, correia e corrente | `plan_transmission` | 0 |
 | Medir peça nova da biblioteca para o `generate_set` | `find_cots`, `find_library_parts`, `read_component` | até 3 por peça, uma vez só |
@@ -72,8 +79,11 @@ O plano dos geradores não gasta nada (o do `lighten_plate` gasta 2 ou 3, porque
 lê a chapa): refaça quantas vezes precisar. Olhe
 o desenho antes de mostrar, e leia os avisos.
 
-Em conjunto, faça nesta ordem: `plan_transmission`, depois `generate_set` com os
-eixos em `shafts_mm`. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
+Em conjunto, faça nesta ordem: `plan_transmission`, `generate_layout` com os
+eixos em `shafts_mm`, e `generate_set` no mesmo Part Studio, com `plane` e
+`layout`, que prende os furos dos eixos ao layout. O `at` do furo tem que ser o
+mesmo ponto do layout. Dois `generate_set` no mesmo Part Studio ainda não
+funcionam: a montagem conta as peças da aba. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
 e engrenagem de corrente #25 de 16 dentes. Motor e engrenagem ainda precisam do
 `read_component`. O Kraken X60 da biblioteca tem a origem na face de montagem e o
 eixo para +Z: leia com `axis: z` e `seat: origin`. Componente não acompanha furo movido no Master Sketch.
@@ -134,7 +144,9 @@ aba pela API custa uma chamada.
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-Só com testes no computador: `lighten_plate` criando sozinho as nervuras até os
+Só com testes no computador: `generate_layout` inteiro, inclusive a vista de cima
+presa à lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
+nesse plano; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
