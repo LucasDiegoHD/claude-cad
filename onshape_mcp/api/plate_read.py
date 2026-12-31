@@ -100,8 +100,8 @@ async def read_plate(client: OnshapeClient, document_id: str, workspace_id: str,
     mine = [i for i, f in enumerate(features) if NAME in (f.get("name") or "")]
     sketches = [features[i] for i in mine if features[i].get("btType") == "BTMSketch-151"]
     cuts = [features[i] for i in mine if features[i] not in sketches]
-    if len(cuts) > 1 or cuts and not sketches:
-        raise ValueError(f"the features named {NAME!r} are not one cut and its sketches: the user deletes them and asks again")
+    if len(cuts) > 1 or len(sketches) > 1 or cuts and not (sketches and cuts[0].get("featureType") == "lighteningGen"):
+        raise ValueError(f"the features named {NAME!r} are not one sketch and one Part Lighten: the user deletes them all and asks again")
     below = [f for i, f in enumerate(features) if mine and i > mine[0] and i not in mine]
 
     async def look(rollback: int, others: List[str]) -> Dict[str, Any]:
@@ -127,7 +127,7 @@ async def read_plate(client: OnshapeClient, document_id: str, workspace_id: str,
     owner = next((f for f in features if f.get("featureId") == now["owner"]), None)
     if owner is None:
         raise ValueError("the feature that creates the plate was not found")
-    return {"name": owner.get("name"), "owner": now["owner"], "relief": {"sketches": sketches, "cut": cuts[0] if cuts else None},
+    return {"name": owner.get("name"), "owner": now["owner"], "relief": {"sketch": sketches[0] if sketches else None, "cut": cuts[0] if cuts else None},
             "thickness": now["thickness"], "volume": now["volume"], "below": extra,
             "edges": [c for row in now["edges"] for c in _curves(row)]}
 

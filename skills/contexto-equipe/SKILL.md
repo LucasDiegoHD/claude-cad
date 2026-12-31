@@ -31,11 +31,15 @@ da pessoa vence qualquer preferência abaixo.
 - Só furo passante. Não proponha escareado.
 - Alívio de peso em toda chapa de alumínio, simétrico quando os furos são
   simétricos. Ofereça as três larguras de nervura no plano.
-- Chapa de chassi: alívio em triângulos, com o `lighten_plate`. Pergunte antes
+- Chapa de chassi: alívio em triângulos, com o `lighten_plate`: um sketch só e a
+  FeatureScript Part Lighten. A equipe não gostou do alívio dividido em vários
+  sketches. Pergunte antes
   quais tubos apoiam na chapa e que áreas ficam cheias, como a da bateria.
   [equipe, 2026-12-31]
-- O alívio do `lighten_plate` não acompanha mudanças: se a equipe mexer em furo
-  ou no quadro, rode de novo. Furo novo fica acima do alívio na lista de features.
+- Furo novo fica acima do alívio na lista de features e ganha parede sozinho. Se
+  ele ficar solto no meio de um bolso, o Part Lighten avisa: rode o
+  `lighten_plate` de novo ou desenhe uma linha até ele no sketch do alívio. Rodar
+  de novo apaga linhas feitas à mão nesse sketch.
 - Não use o CheeseIt!: a equipe achou pesado e pouco confiável.
 - Espaçador avulso: um de cada medida, e as cópias no assembly. Em conjunto do
   `generate_set`: um em cada furo.
@@ -53,7 +57,7 @@ da pessoa vence qualquer preferência abaixo.
 | Tubo com furo solto, trecho sem furo ou uma direção só | `generate_tube` com `holes` | 4, mais 2 por direção furada |
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
-| Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 11 na chapa de chassi; 10 ou 11 para refazer |
+| Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 7; 7 ou 8 para refazer |
 | Peças que se encaixam | `generate_set` | o plano informa em `calls` |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |

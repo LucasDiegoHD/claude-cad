@@ -12,7 +12,7 @@ from onshape_mcp.api.custom_features import CustomFeatureManager
 from onshape_mcp.api.partstudio import PartStudioManager
 from onshape_mcp.api.plate_read import _READ_FS, _curves
 from onshape_mcp.api.rendering import ShadedViewManager
-from onshape_mcp.builders.plate_layout import IN, _distance, _inside, _polyline, area
+from onshape_mcp.builders.plate_layout import IN, _distance, _inside
 from onshape_mcp.builders.relief_layout import generate_relief
 
 WHERE = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
@@ -39,59 +39,70 @@ OUTLINE = rectangle(-WIDE / 2, -TALL / 2, WIDE / 2, TALL / 2)
 
 
 def plate(rows=(), **extra):
-    return {"name": "Chapa", "owner": "P", "relief": {"sketches": [], "cut": None}, "thickness": THICK, "volume": WIDE * TALL * THICK,
+    return {"name": "Chapa", "owner": "P", "relief": {"sketch": None, "cut": None}, "thickness": THICK, "volume": WIDE * TALL * THICK,
             "below": {"holes": [], "edges": [], "names": []}, "edges": [c for r in [*OUTLINE, *rows] for c in _curves(r)], **extra}
 
 
-def pockets(part):
-    """Loops of the sketches, as curves."""
-    loops = {}
-    for step in part["steps"]:
-        for e in step["sketch"][0] if "sketch" in step else ():
-            if e["id"].startswith("bolso") and not e.get("construction"):
-                a, b = math.radians(e.get("start_angle", 0)), math.radians(e.get("end_angle", 0))
-                curve = ("l", tuple(e["start"]), tuple(e["end"])) if e["type"] == "line" else ("c", tuple(e["center"]), e["radius"], a, b - a)
-                loops.setdefault((step["key"], e["id"].split("_")[0]), []).append(curve)
-    return list(loops.values())
+def lines(part, prefix):
+    """Lines of the sketch whose id starts with `prefix`."""
+    return [("l", tuple(e["start"]), tuple(e["end"])) for e in part["steps"][0]["sketch"][0] if e["id"].startswith(prefix)]
 
 
-def room(part, x, y):
-    """Distance from a point to the nearest pocket; 0 when it is inside one."""
-    return min(0 if _inside(_polyline(p), (x, y)) else min(_distance(c, (x, y)) for c in p) for p in pockets(part))
+def is_full(part, x, y):
+    """Whether a region left out of the pockets has the point."""
+    shapes = {}
+    for e in part["steps"][0]["sketch"][0]:
+        if e["id"].startswith("cheio"):
+            shapes.setdefault(e["id"].split("_")[0], []).append(tuple(e["start"]))
+    return any(_inside(p, (x, y)) for p in shapes.values())
 
 
 def test_a_hole_keeps_its_triangle_full_and_the_weight_follows():
     free, busy = generate_relief(plate(), {"tubes": TUBE}), generate_relief(plate([circle(0, -100, 5)]), {"tubes": TUBE})
-    assert room(free, 0, -100) == 0 and room(busy, 0, -100) >= 5 + 0.25 * IN - 1e-6
-    assert busy["report"]["pockets"] == free["report"]["pockets"] - busy["report"]["left_full"]
-    cut = sum(area(p) for p in pockets(free)) * THICK
-    assert free["steps"][-1]["volume"] == pytest.approx(WIDE * TALL * THICK - cut, rel=1e-6)
+    assert not is_full(free, 0, -100) and is_full(busy, 0, -100)
+    assert busy["report"]["pockets"] == free["report"]["pockets"] - busy["report"]["triangles_left_full"]
+    assert busy["steps"][-1]["volume"] > free["steps"][-1]["volume"]
     assert free["report"]["mass_g"] < 0.5 * free["report"]["mass_without_pockets_g"]
 
 
-def test_tubes_borders_cutouts_and_reserved_areas_stay_full():
+def test_ribs_stop_at_the_tubes_and_reserved_areas_stay_full():
     part = generate_relief(plate(rectangle(-120, 80, -80, 110)), {"tubes": TUBE, "keep": [[60, -150, 160, -90]]})
-    points = [p for loop in pockets(part) for p in _polyline(loop)]
-    assert min(abs(y) for _, y in points) >= IN + 0.25 * IN - 1e-6
-    assert max(abs(x) for x, _ in points) <= WIDE / 2 - 0.25 * IN + 1e-6
-    assert room(part, -100, 95) > 0 and room(part, 110, -120) > 0 and room(part, 61, -91) > 0
-    assert any("recorte" in w for w in part["report"]["warnings"])
+    assert min(abs(y) for _, a, b in lines(part, "nervura") for _, y in (a, b)) == pytest.approx(IN)
+    assert {round(abs(a[1]), 3) for _, a, b in lines(part, "tubo")} == {25.4}
+    assert is_full(part, -100, 95) and is_full(part, 110, -120)
+    assert "volume" not in part["steps"][-1] and any("recortes" in w for w in part["report"]["warnings"])
 
 
-@pytest.mark.parametrize("spec", [{"tubes": TUBE}, {"tubes": [{"at": 0, "width": "1 in", "along": "y"}]}, {}])
-def test_each_sketch_has_as_many_dimensions_as_freedoms(spec):
+def test_full_regions_have_a_point_each_and_never_touch():
+    part = generate_relief(plate([circle(x, y, 2) for x in (-150, -90, 0, 90) for y in (-120, 90)]), {"tubes": TUBE})
+    shapes = {}
+    for e in part["steps"][0]["sketch"][0]:
+        if e["id"].startswith("cheio"):
+            shapes.setdefault(e["id"].split("_")[0], []).append(("l", tuple(e["start"]), tuple(e["end"])))
+    groups, spots = list(shapes.values()), part["steps"][1]["options"]["spots"][1:]
+    assert len(groups) == len(spots) > 4
+    for i, (group, spot) in enumerate(zip(groups, spots)):
+        assert _inside([c[1] for c in group], spot)
+        others = [c for other in groups[:i] for c in other] + lines(part, "nervura")
+        assert min(_distance(c, p[1]) for c in others for p in group) > 1
+
+
+@pytest.mark.parametrize("spec", [{"tubes": TUBE}, {"tubes": [{"at": 0, "width": "1 in", "along": "y"}]}, {},
+                                  {"tubes": [*TUBE, {"at": "3 in", "width": "1 in", "along": "y"}]}])
+@pytest.mark.parametrize("frame", [None, 510])
+def test_the_sketch_has_as_many_dimensions_as_freedoms(spec, frame):
     def count(c):
-        return 2 if c["type"] == "COINCIDENT" and ("." in c["entities"][1] or c["entities"][1] == "ext:origin") else 1
-    sketches = [s["sketch"] for s in generate_relief(plate(), spec)["steps"] if "sketch" in s]
-    assert len(sketches) > 1 and all(len(c) < 260 for _, c in sketches)  # 704 took Onshape more than 30 s
-    for entities, constraints in sketches:
-        assert sum(UNKNOWNS[e["type"]] for e in entities) == sum(map(count, constraints))
-        assert "ext:base_sketch" not in json.dumps(constraints)
+        point = "." in c["entities"][0] and ("." in c["entities"][1] or c["entities"][1] == "ext:origin") if c["type"] == "COINCIDENT" else False
+        return 2 if point else 1
+    square = [*rectangle(-250, -250, 250, 250), circle(0, 60, 2)]
+    shape = {**plate(), "edges": [c for row in square for c in _curves(row)], "volume": 1e6}
+    entities, constraints = generate_relief(shape, {**spec, "frame": frame})["steps"][0]["sketch"]
+    assert 4 * len(entities) == sum(map(count, constraints)) and len(constraints) < 250
 
 
 @pytest.mark.parametrize("spec", [
     {"side": "2 in"}, {"ribWidth": "0.05 in"}, {"tubes": [{"at": 0, "width": 0}]}, {"tubes": [{"at": 0, "width": 5, "along": "z"}]},
-    {"keep": [[0, 0, -1, 5]]}, {"keep": [[-300, -300, 300, 300]]}])
+    {"keep": [[0, 0, -1, 5]]}, {"frame": 400}, {"tubes": TUBE * 2}, {"keep": [[-300, -300, 300, 300]]}])
 def test_bad_input(spec):
     with pytest.raises(ValueError):
         generate_relief(plate(), spec)
@@ -137,13 +148,12 @@ def onshape(monkeypatch):
         else:
             sent = body["feature"]
             if "featureid" not in r.url.path:
-                n = sum("triângulos" in f["name"] for f in fake.features)
-                sent = {**sent, "featureId": f"K{n + 1}" if sent["btType"] == "BTMSketch-151" else "C1"}
+                sent = {**sent, "featureId": "K1" if sent["btType"] == "BTMSketch-151" else "C1"}
                 fake.features.append(sent)
             if fake.slow:
                 raise httpx.ReadTimeout("")
             bad = fake.refuse and "old" not in sent
-            out = {"feature": sent, "featureState": {"featureStatus": "ERROR" if bad else "OK"}}
+            out = {"feature": sent, "featureState": {"featureStatus": "ERROR" if bad else "INFO" if sent.get("featureType") == "lighteningGen" else "OK"}}
         return httpx.Response(200, json=out)
 
     c = OnshapeClient(OnshapeCredentials(access_key="k", secret_key="s", base_url="https://x"))
@@ -172,12 +182,10 @@ async def test_plan_then_create_then_the_team_changes_the_plate(onshape):
     plan, made, sent = await lighten(onshape)
     assert plan["calls_spent"] == 2 and not plan["created"] and plan["changed_since_last_relief"].startswith("no earlier")
     assert made["ok"] and made["created"] and len(sent) == plan["plan"]["calls_to_create"]
-    tree = [f["featureId"] for f in onshape.features]
-    sketches = tree[2:-1]
-    assert tree == ["S", "P", *(f"K{n}" for n in range(1, len(sketches) + 1)), "C1"] and len(sketches) > 1
-    cut = {p["parameterId"]: p for p in onshape.features[-1]["parameters"]}
-    assert [q["featureId"] for q in cut["entities"]["queries"]] == sketches
-    assert 'makeId("P")' in cut["booleanScope"]["queries"][0]["queryString"]  # cuts the plate only
+    assert [f["featureId"] for f in onshape.features] == ["S", "P", "K1", "C1"]
+    params = {p["parameterId"]: p for p in onshape.features[-1]["parameters"]}
+    assert len(params) == 16 and 'makeId("P")' in params["face"]["queries"][0]["queryString"]
+    assert '"tubo0_0"' in params["locations"]["queries"][0]["queryString"] and "nervura" not in str(params["locations"])
 
     onshape.holes = [(0, -100, 5)]  # one hole in the sketch of the plate, one in a new sketch at the end
     onshape.features.append({"btType": "BTMSketch-151", "featureId": "N", "name": "Furo novo"})
@@ -185,8 +193,8 @@ async def test_plan_then_create_then_the_team_changes_the_plate(onshape):
     plan, made, sent = await lighten(onshape)
     assert plan["calls_spent"] == 3 and plan["plan"]["replaces_old_relief"] and "Furo novo" in plan["plan"]["warnings"][0]
     assert sorted(plan["changed_since_last_relief"]["new_x_y_radius_mm"]) == [[0, -100, 5], [100, 120, 2]]
-    assert made["ok"] and len(sent) == len(sketches) + 2 and len(onshape.features) == len(tree) + 1  # nothing new in the tree
-    assert [p.rsplit("/", 1)[-1] for _, p, _ in sent[:-2]] == sketches
+    assert made["ok"] and len(sent) == 5 and len(onshape.features) == 5  # nothing new in the tree
+    assert [p.rsplit("/", 1)[-1] for _, p, _ in sent[:2]] == ["K1", "C1"]
 
 
 @pytest.mark.asyncio
@@ -205,7 +213,7 @@ async def test_a_refused_drawing_puts_the_old_one_back(onshape):
     onshape.features[2] = {**onshape.features[2], "old": True}
     onshape.refuse = True
     _, made, sent = await lighten(onshape)
-    assert not made["ok"] and made["failed"] == "relief_sketch_1"
+    assert not made["ok"] and made["failed"] == "relief_sketch"
     assert sent[-1][2]["feature"]["old"] is True
 
 
@@ -217,6 +225,13 @@ async def test_no_answer_in_time_is_said_and_a_sketch_left_behind_is_used(onshap
     onshape.slow = False  # the fake made the sketch anyway, as Onshape can
     _, made, _ = await lighten(onshape)
     assert made["ok"] and sum(f["featureId"] == "K1" for f in onshape.features) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_old_relief_in_many_sketches_is_refused(onshape):
+    onshape.features += [{"btType": "BTMSketch-151", "featureId": f"K{n}", "name": f"Chapa: desenho do alívio em triângulos {n}"} for n in (1, 2)]
+    payload, sent = await call(onshape)
+    assert "deletes them all" in json.dumps(payload) and len(sent) == 1
 
 
 def test_script_is_ascii_and_shadows_no_function():

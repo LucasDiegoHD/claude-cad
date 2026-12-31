@@ -32,6 +32,7 @@ from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate, plate_steps
 from .builders.set_layout import generate_set
 from .builders.chassis_layout import generate_chassis_plate
+from .builders.part_lighten import build_part_lighten
 from .builders.relief_layout import generate_relief
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
@@ -2891,13 +2892,15 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="lighten_plate",
             description=(
-                "Cut triangular lightening pockets in a flat aluminum plate that is already in a Part Studio, parallel to Top. It "
+                "Cut triangular lightening pockets in a flat aluminum plate that is already in a Part Studio, parallel to Top, with "
+                "one sketch and the community feature Part Lighten. It "
                 "reads the plate as it is NOW, so holes, cutouts and outline changes the team made by hand count: a triangle near one "
                 "stays full. First call it without `create`: it spends 2 calls (3 when there are features below an earlier relief), "
                 "changes nothing, and returns a drawing, weight, warnings and the holes that came or went since the last relief. Show "
                 "them, and only after approval call it again with the same input and `create: true` (`calls_to_create`). If the plate "
-                "has a relief made by this tool, the same sketches get the new drawing.\n\n"
-                "The pockets do NOT follow later changes: after moving a hole or the frame, run it again. Ask the user which tubes lie "
+                "has a relief made by this tool, the same sketch gets the new drawing, and lines drawn by hand in it are lost.\n\n"
+                "Holes above it in the feature list get a wall by themselves, but one in the middle of a pocket floats, and Part Lighten "
+                "warns: run this again, or the user draws a line to it in the sketch. Ask the user which tubes lie "
                 "on the plate and which areas must stay full, such as under the battery. Bare numbers are mm; \"0.25 in\" also works."
             ),
             inputSchema={
@@ -3396,10 +3399,11 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
-    ({key, name, extrude: key of its sketch, or a list} with `depth` for a new body, or `cut`: keys of the
+    ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
     bodies to cut, all through or by `depth`; `start` is mm above the sketch), a linear pattern
     ({key, name, pattern: key of the feature, direction, distance, count}), or the Tube Converter
-    ({key, name, convert: key of the bar, options}). A sketch with `replace`, the feature it had, is
+    ({key, name, convert: key of the bar, options}), or Part Lighten ({key, name, lighten: key of the
+    sketch, plate: key of the plate, options}). A step with `replace`, the feature it had, is
     updated in place, and put back if Onshape refuses the new one. A step with `volume` (mm3) must leave a part with it. The keys in
     `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
@@ -3421,6 +3425,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             definition = builder.build()
         elif "convert" in step:
             definition = build_tube_converter(step["name"], done[step["convert"]], step["options"])
+        elif "lighten" in step:
+            definition = build_part_lighten(step["name"], done[step["plate"]], done[step["lighten"]], step["options"])
         elif "pattern" in step:
             direction = re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", step["direction"])
             definition = LinearPatternBuilder(step["name"], step["distance"], step["count"], direction).add_feature(done[step["pattern"]]).build()
@@ -3428,8 +3434,7 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             cut = {"operation_type": ExtrudeType.REMOVE, "target_feature_ids": [done[k] for k in step["cut"]]} if "cut" in step else {}
             if cut and "depth" not in step:
                 cut["end_type"] = ExtrudeEndType.THROUGH_ALL
-            first, *more = [done[k] for k in ([step["extrude"]] if isinstance(step["extrude"], str) else step["extrude"])]
-            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=first, more_sketch_ids=more, depth=step.get("depth", 1.0),
+            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step.get("depth", 1.0),
                                      start_offset=step.get("start") or None, **cut)
             definition = builder.build()
         old, change = step.get("replace"), {}
@@ -3450,7 +3455,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             return []
         if result.feature_id and not result.rolled_back:
             done[step["key"]] = result.feature_id
-        if result.status != "OK":
+        # Part Lighten says how much weight it took off as INFO
+        if result.status != "OK" and not ("lighten" in step and result.ok):
             payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
     images = await _measures_and_image(payload, where)

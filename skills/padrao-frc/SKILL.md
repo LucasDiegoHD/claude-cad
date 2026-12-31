@@ -298,8 +298,8 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
   do tubo. [FD learning-course/stage1/1c/exercise4]
 - O raio do canto deve ser maior que o raio da fresa. Os exemplos usam
   0.26" e 4 mm de diâmetro. [FD 1b/exercise3, 2C]
-- O FRCDesign usa a FeatureScript Part Lighten. O plugin não a insere: faça
-  um sketch de bolsos e um extrude REMOVE, ou deixe o passo para o usuário.
+- O FRCDesign usa a FeatureScript Part Lighten. O `lighten_plate` a insere em
+  chapa que já existe, com as nervuras num sketch.
 
 ## 8. Por processo
 

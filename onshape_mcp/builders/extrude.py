@@ -54,7 +54,6 @@ class ExtrudeBuilder:
         start_offset: Union[float, int, str, None] = None,
         region_points: Optional[List[List[float]]] = None,
         target_feature_ids: Optional[List[str]] = None,
-        more_sketch_ids: Optional[List[str]] = None,
     ):
         """Initialize extrude builder.
 
@@ -77,7 +76,6 @@ class ExtrudeBuilder:
                 that contain one of them are extruded. None extrudes all.
             target_feature_ids: For ADD, REMOVE and INTERSECT, touch only the
                 bodies created by these features. None touches every body.
-            more_sketch_ids: Other sketches to extrude in the same feature.
         """
         self.name = name
         self.sketch_feature_id = sketch_feature_id
@@ -89,7 +87,6 @@ class ExtrudeBuilder:
         self.start_offset = start_offset
         self.region_points = region_points
         self.target_feature_ids = target_feature_ids
-        self.more_sketch_ids = more_sketch_ids or []
 
     def set_depth(
         self,
@@ -122,14 +119,14 @@ class ExtrudeBuilder:
         self.sketch_feature_id = sketch_feature_id
         return self
 
-    def _regions_queries(self) -> List[Dict[str, Any]]:
+    def _regions_query(self) -> Dict[str, Any]:
         if not self.region_points:
-            return [{
+            return {
                 "btType": "BTMIndividualSketchRegionQuery-140",
                 "filterInnerLoops": True,
-                "queryString": f'query = qSketchRegion(id + "{sketch}", true);',
-                "featureId": sketch,
-            } for sketch in (self.sketch_feature_id, *self.more_sketch_ids)]
+                "queryString": f'query = qSketchRegion(id + "{self.sketch_feature_id}", true);',
+                "featureId": self.sketch_feature_id,
+            }
         if any(len(p) != 3 for p in self.region_points):
             raise ValueError("region_points needs world points [x, y, z] in mm")
         regions = f'qSketchRegion(makeId("{self.sketch_feature_id}"), false)'
@@ -137,7 +134,7 @@ class ExtrudeBuilder:
             f"qContainsPoint({regions}, vector({', '.join(str(float(v)) for v in p)}) * millimeter)"
             for p in self.region_points
         )
-        return [{"btType": "BTMIndividualQuery-138", "queryString": f"query = qUnion([{picks}]);"}]
+        return {"btType": "BTMIndividualQuery-138", "queryString": f"query = qUnion([{picks}]);"}
 
     def _optional_parameters(self) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
@@ -192,7 +189,7 @@ class ExtrudeBuilder:
                 "parameters": [
                     {
                         "btType": "BTMParameterQueryList-148",
-                        "queries": self._regions_queries(),
+                        "queries": [self._regions_query()],
                         "parameterId": "entities",
                     },
                     {
