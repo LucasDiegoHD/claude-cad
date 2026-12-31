@@ -20,7 +20,7 @@ from loguru import logger
 _package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(_package_dir, ".env"))
 
-from .api.client import API_OFF, OnshapeClient, OnshapeCredentials, api_enabled
+from .api.client import API_OFF, OnshapeClient, OnshapeCredentials, api_budget, api_enabled
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
 from .api.variable_test import test_variable as _test_variable
@@ -2671,12 +2671,12 @@ async def list_tools() -> list[Tool]:
                 "instantiates a BTMFeature-134 with the correct "
                 "`e{fs_eid}::m{microversion}` namespace.\n\n"
                 "`featureScript` is a COMPLETE FS source file. Prelude: "
-                "`FeatureScript 2909;\\nimport(path:\"onshape/std/geometry.fs\",version:\"2909.0\");`. "
+                "`FeatureScript 2931;\\nimport(path:\"onshape/std/geometry.fs\",version:\"2931.0\");`. "
                 "Export exactly one `defineFeature(...)` whose binding name matches "
                 "the `featureType` arg. Minimal worked example (offset plane):\n"
                 "```\n"
-                "FeatureScript 2909;\n"
-                "import(path:\"onshape/std/geometry.fs\",version:\"2909.0\");\n"
+                "FeatureScript 2931;\n"
+                "import(path:\"onshape/std/geometry.fs\",version:\"2931.0\");\n"
                 "annotation { \"Feature Type Name\" : \"My feat\" }\n"
                 "export const myFeat = defineFeature(function(context is Context, id is Id, definition is map)\n"
                 "    precondition { annotation{\"Name\":\"Offset\"} isLength(definition.offset, LENGTH_BOUNDS); }\n"
@@ -2686,7 +2686,13 @@ async def list_tools() -> list[Tool]:
                 "```\n"
                 "`parameters` is a list of `{id, type, value}` dicts to bind "
                 "precondition variables. type ∈ {quantity, string, boolean, real}. "
-                "For quantity, value is a unit-tagged string like \"25 mm\" or \"0.5 in\"."
+                "For quantity, value is a unit-tagged string like \"25 mm\" or \"0.5 in\".\n\n"
+                "This is the CHEAPEST way to make a part: write the whole part (body, holes, "
+                "pockets, name and material with setProperty) in one source. 6 calls to create, 6 to "
+                "change, with the check and one image included. To change a part, pass the "
+                "`fsElementId` and `featureId` of the first answer: the same Feature Studio and "
+                "feature are updated, and values the user typed stay. Do not call describe_part_studio "
+                "or set_part_properties after it."
             ),
             inputSchema={
                 "type": "object",
@@ -2700,7 +2706,7 @@ async def list_tools() -> list[Tool]:
                     },
                     "featureScript": {
                         "type": "string",
-                        "description": "Complete FS source. Must start with `FeatureScript <N>;` where N is the current std library version (currently 2909).",
+                        "description": "Complete FS source. Must start with `FeatureScript <N>;` where N is the current std library version (currently 2931).",
                     },
                     "featureName": {
                         "type": "string",
@@ -2725,6 +2731,18 @@ async def list_tools() -> list[Tool]:
                     "fsElementName": {
                         "type": "string",
                         "description": "Optional name for the Feature Studio element that carries the source. Defaults to ClaudeFS_<featureType>.",
+                    },
+                    "fsElementId": {
+                        "type": "string",
+                        "description": "Existing Feature Studio to overwrite with this source, instead of a new one.",
+                    },
+                    "featureId": {
+                        "type": "string",
+                        "description": "Existing feature to update in place. Needs fsElementId.",
+                    },
+                    "check": {
+                        "type": "boolean",
+                        "description": "Also return volume, area, box, full circles by diameter (a plain through hole has 2) and one iso image. 2 calls. Default true.",
                     },
                 },
                 "required": [
@@ -4506,7 +4524,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await _set_part_colors(
                     client, {k: arguments[k] for k in ("documentId", "workspaceId", "elementId")}, arguments["colors"]))
             elif name == "get_api_usage":
-                payload.update(usage_summary(), api="ligada" if api_enabled() else API_OFF)
+                payload.update(usage_summary(), api="ligada" if api_enabled() else API_OFF,
+                               sent_this_run=client.sent, limit_this_run=api_budget())
             elif name == "test_variable":
                 payload.update(await _test_variable(
                     client, arguments["documentId"], arguments["workspaceId"],
@@ -5862,6 +5881,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
         return [TextContent(type="text", text="\n".join(lines))]
 
     elif name == "write_featurescript_feature":
+        calls_before = client.sent
         try:
             out = await custom_feature_manager.apply_featurescript_feature(
                 document_id=arguments["documentId"],
@@ -5872,6 +5892,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 feature_name=arguments["featureName"],
                 parameters=arguments.get("parameters"),
                 fs_element_name=arguments.get("fsElementName"),
+                fs_element_id=arguments.get("fsElementId"),
+                feature_id=arguments.get("featureId"),
             )
             apply = out["apply_result"]
             payload = {
@@ -5885,7 +5907,19 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 "source_microversion_id": out.get("source_microversion_id"),
                 "tool": "write_featurescript_feature",
             }
-            return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str))]
+            images = []
+            if apply.ok and arguments.get("check", True):
+                where = (arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
+                try:
+                    payload["parts"] = await custom_feature_manager.check(*where)
+                    view = (await shaded_view_manager.render_part_studio_views(*where, views=["iso"]))[0]
+                    images.append(ImageContent(
+                        type="image", mimeType="image/png",
+                        data=base64.b64encode(get_image(view.image_id)).decode("ascii")))
+                except Exception as e:  # the feature is already in the model: keep its ids in the answer
+                    payload["check_error"] = str(e)
+            payload["calls_spent"] = client.sent - calls_before
+            return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
         except httpx.HTTPStatusError as e:
             return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
         except Exception as e:

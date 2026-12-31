@@ -44,7 +44,8 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from .client import OnshapeClient
-from .feature_apply import FeatureApplyResult, apply_feature_and_check
+from .feature_apply import FeatureApplyResult, _unwrap_fsvalue, apply_feature_and_check
+from .featurescript import FeatureScriptManager
 from .fs_notices import extract_fs_body, fetch_body_notices, format_notices
 
 
@@ -59,6 +60,43 @@ DEFAULT_FS_VERSION = "2931"
 # Onshape's public standard library document. Latest version entry = current
 # FS library version. See `discover_fs_version()`.
 _ONSHAPE_STD_DID = "12312312345abcabcabcdeff"
+
+
+# One evaluation with what is needed to compare the parts with the approved plan.
+_CHECK_FS = """function(context is Context, queries) {
+    var parts = [];
+    for (var body in evaluateQuery(context, qAllModifiableSolidBodies())) {
+        const box = evBox3d(context, { "topology" : body, "tight" : true });
+        var circles = {};
+        for (var edge in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.EDGE), GeometryType.CIRCLE))) {
+            const d = roundToPrecision(2 * evCurveDefinition(context, { "edge" : edge }).radius / millimeter, 3);
+            circles[d] = (circles[d] == undefined ? 0 : circles[d]) + 1;
+        }
+        var list = [];
+        for (var entry in circles)
+            list = append(list, [entry.key, entry.value]);
+        parts = append(parts, {
+            "volume_mm3" : evVolume(context, { "entities" : body }) / millimeter ^ 3,
+            "area_mm2" : evArea(context, { "entities" : qOwnedByBody(body, EntityType.FACE) }) / millimeter ^ 2,
+            "min_mm" : [box.minCorner[0] / millimeter, box.minCorner[1] / millimeter, box.minCorner[2] / millimeter],
+            "max_mm" : [box.maxCorner[0] / millimeter, box.maxCorner[1] / millimeter, box.maxCorner[2] / millimeter],
+            "circles_diameter_count" : list
+        });
+    }
+    return parts;
+}"""
+
+
+def check_source(source: str, feature_type: str) -> None:
+    """Refuse, before any call is spent, what Onshape is known to refuse."""
+    code = re.sub(r"^\s*//.*$", "", source, flags=re.MULTILINE)
+    if not re.match(r"\s*FeatureScript \d+;", code):
+        raise ValueError("Nothing was sent: the source must start with `FeatureScript <version>;`.")
+    if not re.search(rf"export\s+const\s+{re.escape(feature_type)}\s*=\s*defineFeature", code):
+        raise ValueError(f"Nothing was sent: the source does not export a feature named {feature_type!r}.")
+    bad = [line.strip() for line in code.splitlines() if not line.isascii()]
+    if bad:
+        raise ValueError(f"Nothing was sent: Onshape refuses accents outside comments: {bad[:3]}")
 
 
 _VALID_FEATURE_TYPE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -221,6 +259,44 @@ class CustomFeatureManager:
             operation="create",
         )
 
+    async def update_custom_feature(
+        self,
+        document_id: str,
+        workspace_id: str,
+        part_studio_element_id: str,
+        *,
+        feature_id: str,
+        fs_element_id: str,
+        source_microversion_id: str,
+        feature_type: str,
+        parameters: Optional[List[Dict[str, Any]]] = None,
+    ) -> FeatureApplyResult:
+        """Point an existing feature to the new source. Values set by the user are kept,
+        except those in `parameters`."""
+        base = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{part_studio_element_id}/features"
+        features = (await self.client.get(base)).get("features") or []
+        feature = next((f for f in features if f.get("featureId") == feature_id), None)
+        if feature is None:
+            raise ValueError(f"feature_id {feature_id!r} not found in element")
+        feature["featureType"] = feature_type
+        feature["namespace"] = _build_namespace(fs_element_id, source_microversion_id)
+        new = [_to_onshape_parameter(p) for p in (parameters or [])]
+        changed = {p["parameterId"] for p in new}
+        feature["parameters"] = [
+            p for p in feature.get("parameters") or [] if p.get("parameterId") not in changed
+        ] + new
+        return await apply_feature_and_check(
+            self.client, document_id, workspace_id, part_studio_element_id,
+            {"feature": feature}, operation="update", feature_id=feature_id,
+        )
+
+    async def check(self, document_id: str, workspace_id: str, part_studio_element_id: str) -> Any:
+        """Volume, area, box and full circles of each part, in one call."""
+        response = await FeatureScriptManager(self.client).evaluate(
+            document_id, workspace_id, part_studio_element_id, _CHECK_FS)
+        parts = _unwrap_fsvalue(response.get("result"))
+        return parts if isinstance(parts, list) else {"unreadable": format_notices(response.get("notices"))}
+
     # ---- One-call convenience -------------------------------------------
 
     async def apply_featurescript_feature(
@@ -234,9 +310,13 @@ class CustomFeatureManager:
         feature_name: str,
         parameters: Optional[List[Dict[str, Any]]] = None,
         fs_element_name: Optional[str] = None,
+        fs_element_id: Optional[str] = None,
+        feature_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """End-to-end: create a fresh FS element, write the source, and
-        instantiate the feature. Returns a dict carrying both the regen
+        instantiate the feature. With `fs_element_id` the source replaces the one
+        in that element, and with `feature_id` too, that feature is updated in
+        place instead of a new one being added. Returns a dict carrying both the regen
         FeatureApplyResult and the FS element id (so callers can inspect
         the uploaded source if debugging).
 
@@ -245,8 +325,11 @@ class CustomFeatureManager:
         a top-level name equal to `feature_type`. The worked example in the
         tool description shows the minimum boilerplate.
         """
+        if feature_id and not fs_element_id:
+            raise ValueError("Nothing was sent: feature_id needs the fs_element_id of its source.")
+        check_source(feature_script, feature_type)
         fs_name = fs_element_name or f"ClaudeFS_{feature_type}"
-        fs_eid = await self.create_feature_studio(
+        fs_eid = fs_element_id or await self.create_feature_studio(
             document_id, workspace_id, fs_name
         )
         upload_resp = await self.upload_fs_source(
@@ -285,20 +368,21 @@ class CustomFeatureManager:
         if not source_microversion:
             raise RuntimeError(
                 f"Could not extract sourceMicroversionId from featurespecs. "
-                f"Spec entry keys: {list(msg.keys())}; upload_resp keys: "
+                f"Spec entry keys: {list(target_spec.keys())}; upload_resp keys: "
                 f"{list(upload_resp.keys())}"
             )
 
-        apply_result = await self.instantiate_custom_feature(
-            document_id,
-            workspace_id,
-            part_studio_element_id,
-            fs_element_id=fs_eid,
-            source_microversion_id=source_microversion,
-            feature_type=feature_type,
-            feature_name=feature_name,
-            parameters=parameters,
-        )
+        same = {
+            "fs_element_id": fs_eid,
+            "source_microversion_id": source_microversion,
+            "feature_type": feature_type,
+            "parameters": parameters,
+        }
+        where = (document_id, workspace_id, part_studio_element_id)
+        if feature_id:
+            apply_result = await self.update_custom_feature(*where, feature_id=feature_id, **same)
+        else:
+            apply_result = await self.instantiate_custom_feature(*where, feature_name=feature_name, **same)
 
         # FS-error enrichment: when the feature compiled but failed at REGEN,
         # `apply_result.error_message` only carries the opaque enum

@@ -25,6 +25,14 @@ def api_enabled() -> bool:
     return os.environ.get("ONSHAPE_API", "").strip().lower() == "ligada"
 
 
+def api_budget() -> int:
+    """Calls one server run may send. A person sets ONSHAPE_API_LIMITE to change it."""
+    try:
+        return int(os.environ.get("ONSHAPE_API_LIMITE", ""))
+    except ValueError:
+        return 20
+
+
 class OnshapeCredentials(BaseModel):
     """Onshape API credentials."""
 
@@ -80,6 +88,7 @@ class OnshapeClient:
         # Goes up with each request that can change a model. feature_apply reuses a
         # snapshot while it stands still.
         self.writes = 0
+        self.sent = 0
 
     async def __aenter__(self):
         """Async context manager entry."""
@@ -96,6 +105,12 @@ class OnshapeClient:
         """Ensure HTTP client is initialized. Every request passes here, so the API switch is here too."""
         if not api_enabled():
             raise RuntimeError(API_OFF)
+        if self.sent >= api_budget():
+            raise RuntimeError(
+                f"Limite de {api_budget()} chamadas atingido: nada mais foi enviado. Pare e mostre à pessoa o que "
+                "foi gasto. Só ela libera mais, reiniciando o servidor (/mcp) ou com ONSHAPE_API_LIMITE."
+            )
+        self.sent += 1  # before the answer, so that parallel requests cannot pass the limit
         if self._client is None:
             # Create client if not using context manager (backwards compatibility)
             self._client = httpx.AsyncClient(timeout=30.0)

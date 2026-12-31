@@ -292,6 +292,17 @@ Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
 ([limits](https://onshape-public.github.io/docs/auth/limits/)). Only 2xx and
 3xx answers count. `get_api_usage` shows what this plugin spent.
 
+**One part, one FeatureScript.** This is the default way to make or change a part:
+
+1. Offline: write the plan, get it approved, and check the numbers. No calls.
+2. Write the whole part in one source: body, holes, pockets, name and material (`setProperty`), with the main sizes as fields.
+3. `write_featurescript_feature` once: 6 calls, with volume, box, hole diameters and one image. Compare them with the plan.
+4. To change it, call again with the `fsElementId` and `featureId` of the first answer: 6 calls, same feature, and the values the user typed stay.
+
+After it, do not call `describe_part_studio`, `set_part_properties` or `get_features`: the answer already has the data. Place the parts in one Part Studio, in their final positions, and let the user insert it in the assembly in the browser, where it costs nothing.
+
+The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person raises or resets it. When it stops, report what was spent.
+
 - A tracked feature costs 3 to 5 calls. A sketch costs 1. A view costs 1.
 - Put all the geometry of a sketch in one `create_sketch`.
 - Insert parts with one `add_assembly_instances` (2 calls for any number).
