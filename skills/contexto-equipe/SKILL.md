@@ -75,7 +75,13 @@ o desenho antes de mostrar, e leia os avisos.
 Em conjunto, faça nesta ordem: `plan_transmission`, depois `generate_set` com os
 eixos em `shafts_mm`. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
 e engrenagem de corrente #25 de 16 dentes. Motor e engrenagem ainda precisam do
-`read_component`. Componente não acompanha furo movido no Master Sketch.
+`read_component`. O Kraken X60 da biblioteca tem a origem na face de montagem e o
+eixo para +Z: leia com `axis: z` e `seat: origin`. Componente não acompanha furo movido no Master Sketch.
+
+Antes de furar as placas, confira três coisas na transmissão: se a loja vende
+aquelas rodas e aquela correia (WCP #25 sextavada de 1/2" vai só até 24 dentes),
+se a corrente passa por cima de cabeça de parafuso, e o sentido de giro de cada
+rolo. Correia e corrente mantêm o sentido; engrenagem inverte.
 
 O alívio das placas do `generate_set` usa o Part Lighten: o sketch tem só as
 nervuras, e a parede é a mesma na borda e em todo furo (`wall`, 0.25").
@@ -119,15 +125,16 @@ aba pela API custa uma chamada.
   iguais ao plano, e o contorno acompanhou a troca do quadro.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
+- `generate_set` com `components`: módulo de rolos com 2 laterais, 6 travessas e
+  21 peças da biblioteca, em 20 chamadas com a leitura da roda e do motor. Um
+  Part Lighten aliviou as 2 laterais, com volume igual ao plano. O mentor conferiu
+  a montagem e as linhas pretas.
 - `lighten_plate`: chapa de chassi com um tubo ao longo de X. Achou um furo novo
   no sketch da chapa e refez o alívio no mesmo sketch. As nervuras até os furos
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-Só com testes no computador: `components` e alívio com Part Lighten no
-`generate_set` (um alívio para todas as cópias da placa), `read_component` e
-`plan_transmission`; de que lado fica a aba do rolamento (confira na imagem e
-use `flip`); `lighten_plate` criando sozinho as nervuras até os
+Só com testes no computador: `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
