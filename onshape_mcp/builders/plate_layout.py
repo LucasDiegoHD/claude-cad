@@ -520,7 +520,7 @@ def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: O
 
 def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs: list, edge: List[tuple],
                    radii: Dict[int, str], size: Dict[str, str]):
-    """`base/` in a ref stands for the first sketch, whose id is known only after it is created."""
+    """`ext:base_sketch/` in a ref stands for the first sketch, whose id is known only after it is created."""
     entities, constraints, corners = [], [], []
     ids = list(holes)
     for i, rib in enumerate(ribs):
@@ -529,7 +529,7 @@ def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs
                          "construction": True})
         for end, ref, p in zip(("start", "end"), rib, ends):
             if isinstance(ref, str):
-                constraints.append(_pair("COINCIDENT", f"nervura{i}.{end}", f"ext:base/{ref}.center"))
+                constraints.append(_pair("COINCIDENT", f"nervura{i}.{end}", f"ext:base_sketch/{ref}.center"))
             else:
                 e, c = _place(f"nervura{i}.{end}", p, "ext:origin", (0.0, 0.0))
                 entities += e
@@ -556,15 +556,15 @@ def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs
             kind, i = tag[0], tag[1]
             if c[0] == "l":
                 ref, gap, side = (f"nervura{i}", f"{size['ribWidth']}/2", tag[2]) if kind == "rib" else (
-                    f"ext:base/borda{i}", size["border"], "LEFT")
+                    f"ext:base_sketch/borda{i}", size["border"], "LEFT")
                 constraints += [_pair("PARALLEL", name, ref),
                                 _pair("DISTANCE", f"{name}.start", ref, value=gap, side=side)]
                 continue
             center, value = {
-                "hole": lambda: (f"ext:base/{ids[i]}.center", holes[ids[i]]["boss_text"]),
+                "hole": lambda: (f"ext:base_sketch/{ids[i]}.center", holes[ids[i]]["boss_text"]),
                 "tip": lambda: (f"nervura{i}.{tag[2]}", f"{size['ribWidth']}/2"),
-                "corner": lambda: (f"ext:base/{_ends(f'borda{i}', edge[i])[0]}", size["border"]),
-                "edge": lambda: (f"ext:base/borda{i}.center", f"{radii[i]}{'-' if c[4] > 0 else '+'}{size['border']}"),
+                "corner": lambda: (f"ext:base_sketch/{_ends(f'borda{i}', edge[i])[0]}", size["border"]),
+                "edge": lambda: (f"ext:base_sketch/borda{i}.center", f"{radii[i]}{'-' if c[4] > 0 else '+'}{size['border']}"),
             }[kind]()
             if joints == 2 and abs(abs(c[4]) - math.pi) < 1e-3:
                 # Between parallel lines the radius is already known, but the arc can slide: hold it by its diameter.

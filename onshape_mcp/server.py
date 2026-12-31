@@ -30,6 +30,7 @@ from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate
+from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
@@ -116,6 +117,7 @@ call.
 
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
+- generate_tube — drilled rectangular tube, same way: the plan is free, native sketches in 6 to 8 calls.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -2746,6 +2748,53 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="generate_tube",
+            description=(
+                "Design a drilled rectangular tube. WITHOUT documentId it sends NOTHING to Onshape: it "
+                "returns a drawing, weight and warnings, for the plan the user approves. WITH documentId, "
+                "workspaceId and elementId (only after approval) it creates native, editable features: a "
+                "sketch of the section and its extrude, then a sketch and a cut for each drilled direction, "
+                "in 4 calls plus 2 per direction. The tube runs along X from the origin, width along Y, "
+                "height along Z.\n\n"
+                "Bare numbers are mm; \"0.25 in\" also works. Ask the user which tube the team uses: there is "
+                "no default section. Every hole goes through both walls. In a grid, one dimension drives the "
+                "pitch, but a longer tube does not gain holes: generate it again. A tube bought drilled comes "
+                "from find_cots. No angled cuts, pockets or strength check."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the tube, used in the features"},
+                    "width": {"type": ["number", "string"], "description": "Outside, across the top face"},
+                    "height": {"type": ["number", "string"], "description": "Outside, across the side face"},
+                    "wall": {"type": ["number", "string"]},
+                    "length": {"type": ["number", "string"]},
+                    "holes": {
+                        "type": "array",
+                        "description": "Each item is a grid, or loose holes if it has `at`.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "face": {"type": "string", "enum": ["top", "side"], "description": "Default top"},
+                                "diameter": {"type": ["number", "string"], "description": "Default 0.196 in"},
+                                "pitch": {"type": ["number", "string"], "description": "Default 0.5 in"},
+                                "rows": {"type": "array", "description": "Distance of each row from the tube edge. Default: one, centered"},
+                                "start": {"type": ["number", "string"], "description": "Tube end to the first hole. Default: the pitch"},
+                                "end": {"type": ["number", "string"], "description": "Least from the last hole to the other end. Default: same as start"},
+                                "skip": {"type": "array", "description": "[[from, to], ...] along the tube, without holes", "items": {"type": "array"}},
+                                "at": {"type": "array", "description": "Loose holes: [[along the tube, from the edge], ...]", "items": {"type": "array"}},
+                            },
+                        },
+                    },
+                    "material": {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"},
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                },
+                "required": ["name", "width", "height", "wall", "length"],
+            },
+        ),
+        Tool(
             name="write_featurescript_feature",
             description=(
                 "Paradigm escape hatch. Author an arbitrary FeatureScript custom "
@@ -3136,48 +3185,51 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
         return []
 
 
-async def _create_plate(payload: dict, where: tuple[str, str, str], name: str, plate: dict) -> list[ImageContent]:
-    """Create the features of `generate_plate`. Stops at the first one that is not OK."""
+async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict]) -> list[ImageContent]:
+    """Create the features of a generator. Stops at the first one that is not OK.
+
+    A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
+    ({key, name, extrude: key of its sketch} with `depth` for a new body or `cut`: key of the
+    body to cut through). `ext:<key>/` in a sketch ref points at the sketch of that step.
+    """
     payload["features"] = done = {}
-
-    async def add(key: str, feature: dict) -> bool:
+    for step in steps:
+        if "sketch" in step:
+            entities, constraints = step["sketch"]
+            builder = SketchBuilder(name=step["name"], plane=SketchPlane[step["plane"].upper()],
+                                    plane_id=await partstudio_manager.get_plane_id(*where, step["plane"]))
+            for entity in entities:
+                builder.add_entity_spec(entity)
+            for constraint in constraints:
+                if "entities" in constraint:
+                    refs = [re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", ref) for ref in constraint["entities"]]
+                    constraint = {**constraint, "entities": refs}
+                builder.add_constraint_spec(constraint)
+        elif "cut" in step:
+            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], operation_type=ExtrudeType.REMOVE,
+                                     end_type=ExtrudeEndType.THROUGH_ALL, target_feature_ids=[done[step["cut"]]])
+        else:
+            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step["depth"])
         try:
-            result = await apply_feature_and_check(client, *where, feature)
+            result = await apply_feature_and_check(client, *where, builder.build())
         except Exception as e:  # the features before this one exist: report them
-            payload.update(ok=False, failed=key, error_message=str(e))
-            return False
-        if result.feature_id and not result.rolled_back:
-            done[key] = result.feature_id
-        if result.status != "OK":
-            payload.update(ok=False, failed=key, error_message=f"{result.status}: {result.error_message}")
-        return result.status == "OK"
-
-    def sketch(title: str, entities: list, constraints: list) -> dict:
-        builder = SketchBuilder(name=title, plane=SketchPlane.TOP, plane_id=plane)
-        for entity in entities:
-            builder.add_entity_spec(entity)
-        for constraint in constraints:
-            builder.add_constraint_spec(constraint)
-        return builder.build()
-
-    plane = await partstudio_manager.get_plane_id(*where, "Top")
-    if not await add("base_sketch", sketch(f"{name}: contorno e furos", *plate["base"])):
-        return []
-    if not await add("plate", ExtrudeBuilder(name=name, sketch_feature_id=done["base_sketch"], depth=plate["depth"]).build()):
-        return []
-    if plate["pockets"]:
-        entities, constraints = plate["pockets"]
-        base = f"ext:{done['base_sketch']}/"
-        constraints = [{**c, "entities": [r.replace("ext:base/", base) for r in c["entities"]]} if "entities" in c else c
-                       for c in constraints]
-        if not await add("pocket_sketch", sketch(f"{name}: desenho do alívio", entities, constraints)):
+            payload.update(ok=False, failed=step["key"], error_message=str(e))
             return []
-        if not await add("pockets", ExtrudeBuilder(
-            name=f"{name}: alívio de peso", sketch_feature_id=done["pocket_sketch"], operation_type=ExtrudeType.REMOVE,
-            end_type=ExtrudeEndType.THROUGH_ALL, target_feature_ids=[done["plate"]],
-        ).build()):
+        if result.feature_id and not result.rolled_back:
+            done[step["key"]] = result.feature_id
+        if result.status != "OK":
+            payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
     return await _measures_and_image(payload, where)
+
+
+def _plate_steps(name: str, plate: dict) -> list[dict]:
+    steps = [{"key": "base_sketch", "name": f"{name}: contorno e furos", "plane": "Top", "sketch": plate["base"]},
+             {"key": "plate", "name": name, "extrude": "base_sketch", "depth": plate["depth"]}]
+    if plate["pockets"]:
+        steps += [{"key": "pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": plate["pockets"]},
+                  {"key": "pockets", "name": f"{name}: alívio de peso", "extrude": "pocket_sketch", "cut": "plate"}]
+    return steps
 
 
 async def _sketch_is_on_face(
@@ -6075,21 +6127,22 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             logger.exception("write_featurescript_feature failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
-    elif name == "generate_plate":
+    elif name in ("generate_plate", "generate_tube"):
         calls_before = client.sent
         try:
-            plate = generate_plate(arguments)
-            payload = {"tool": name, "ok": True, "plan": plate["report"]}
+            part = generate_plate(arguments) if name == "generate_plate" else generate_tube(arguments)
+            payload = {"tool": name, "ok": True, "plan": part["report"]}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
             if any(where) and not all(where):
                 raise ValueError("pass documentId, workspaceId and elementId together, or none for the plan only")
-            images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(plate["png"]).decode("ascii"))]
+            images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
             if all(where):
-                images = await _create_plate(payload, where, arguments["name"], plate) or images
+                steps = _plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
+                images = await _create_features(payload, where, steps) or images
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:
-            logger.exception("generate_plate failed")
+            logger.exception("%s failed", name)
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     else:

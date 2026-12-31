@@ -224,6 +224,9 @@ Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 - Use #10-32 em quase tudo. 1/4"-20 só onde precisa de mais força.
 - Grade de tubo: passo de 0.5", furos de 0.196". O furo da chapa que cai no
   tubo segue essa grade. [2A, 2C]
+- Tubo furado sai de `generate_tube`: o desenho do plano não gasta chamada. Ele
+  não tem seção padrão: pergunte a medida do tubo da equipe. O primeiro furo
+  fica a um passo da ponta. [critério]
 - Espaçador entre chapas: OD 3/8". [FD 1b/exercise3]
 - Confira o furo de rolamento com uma peça de teste na máquina da equipe: o
   ajuste depende da fresa ou do laser. [critério]
