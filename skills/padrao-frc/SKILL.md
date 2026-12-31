@@ -16,6 +16,8 @@ Cada regra traz a fonte entre colchetes:
   intake).
 - [6328]: árvore do "SUPER SKETCH" do robô 2026 da 6328.
 - [Simplex]: robô nacional do time, documento `b58468f70741a060a078afef`.
+- [2910]: caderno técnico 2026 da equipe 2910, em PDF.
+- [4414]: caderno técnico 2026 da equipe 4414, https://2026.team4414.com.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
 
 ## 0. Modo econômico e modo completo
@@ -108,6 +110,21 @@ plano, responda; se não souber, pergunte ao usuário:
 4. Peças que dependem da primeira: segunda chapa, gusset, espaçador "até a
    face". [2C]
 5. Alívio de peso e fillets por último. [2C]
+
+### Conjunto: primeiro blocos, depois detalhe
+
+Vale para mecanismo com várias peças, como elevador, intake e shooter. [4414]
+
+1. Modele o conjunto em blocos: transmissão, eixos, entre-centros, curso e
+   limites com a medida exata; chapas com o contorno mais simples possível, sem
+   alívio.
+2. Mostre os blocos ao usuário e espere a aprovação. Mudar de ideia aqui é
+   barato. [equipe, 2026-12-30]
+3. Modele as peças finais sobre os blocos aprovados, no mesmo Part Studio. O
+   detalhe altera a feature do bloco; não cria outro corpo por cima.
+
+O plano do conjunto diz o que entra em cada fase. A aprovação dos blocos não
+substitui a aprovação do plano de cada peça.
 
 ### Como montar o Master Sketch
 
@@ -214,6 +231,29 @@ Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 | Peça que sai do frame e leva impacto | policarbonato 1/4" | [FD materials, 2C] |
 | Cobertura e guia | policarbonato 1/32" a 1/8" | [FD materials] |
 | Alta carga, quando 6061 não basta | Al 7075 | [FD materials] |
+| Dente ou pista com desgaste (setor de hood, engrenagem de torreta) | 2 chapas de Al 7075 1/8" juntas | [4414] |
+| Estrutura larga e leve (bumper, suporte de eletrônica) | alumínio dobrado, 0.090" ou 0.060" | [4414] |
+
+Chapa dobrada é opção, não padrão: confirme se a equipe tem como dobrar e o raio
+de dobra. O plugin não modela sheet metal; diga isso no plano.
+
+### Peça que leva impacto
+
+- Lateral de intake e outras peças fora do frame: aumente a espessura antes de
+  aliviar. A 2910 passou a placa principal do intake de 0.25" para cerca de 0.6" e o tubo
+  da frente de 1x1 para 2x2. Use como referência, não como medida pronta.
+- Em chapa grossa de alumínio, prefira bolso que não atravessa: tira peso e
+  mantém a face lisa. `generate_plate` só faz bolso passante. [2910]
+- Divida a peça grande em partes trocáveis, unidas por parafusos. A 2910 dividiu a
+  lateral do intake em duas seções, com 5 parafusos cada. Diga no plano qual parte
+  quebra primeiro e como ela sai.
+
+### Placa de gearbox
+
+Preveja mais de uma redução na mesma placa, para trocar a velocidade sem
+refazer a peça. [2910] No plano, liste as reduções previstas, com dentes e
+entre-centros de cada uma, e confira que os furos não se cruzam e que a maior
+engrenagem cabe. Se só uma couber, diga por quê.
 
 Trava-rosca comum trinca policarbonato. Perto dele, use Loctite 425 ou
 Vibra-Tite VC-3. [FD design-handbook/structure/fasteners]
@@ -291,6 +331,9 @@ Acrescente ao plano da peça:
 - Função em uma frase e as respostas da seção 2.
 - Posição do mecanismo no robô, com os números e de onde vieram.
 - Que outras peças vão nesse Part Studio, agora ou depois.
+- Conjunto: o que entra nos blocos e o que fica para o detalhe.
+- Peça de impacto: espessura, tipo de bolso e como se troca.
+- Gearbox: as reduções previstas.
 - O modo (econômico ou completo) e quantas chamadas deve gastar.
 - No modo completo, quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
 - Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
