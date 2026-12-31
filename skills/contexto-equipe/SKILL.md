@@ -110,11 +110,11 @@ aba pela API custa uma chamada.
   linhas presas umas às outras em cadeia. Com os pontos medidos direto da origem,
   o mesmo desenho foi aceito. Sem resposta, a feature pode ter sido criada: olhe a
   lista antes de tentar de novo.
-- **Layout vermelho ao trocar uma cota na tela:** o `MS Lateral`, com 133 restrições,
-  foi aceito e ficou preto, mas deu `Sketch could not be solved` com a cota nova. A
-  causa não foi achada. Não era o ângulo: sem ele, falhou igual. As mesmas restrições,
-  com a mesma cota, foram resolvidas por `eval_featurescript` no plano Right. Sketch
-  aceito não prova que ele aguenta mudança: troque uma cota antes de seguir.
+- **Cotas que não aparecem, ou sketch vermelho ao trocar uma cota na tela:** as
+  restrições foram criadas sem identificador. A tela mostra só uma das cotas, e
+  editar pode dar `Sketch could not be solved`, embora o status pela API seja OK. O
+  plugin já põe os identificadores. Sketch criado antes de 2026-12-31: qualquer
+  `edit_sketch` nele completa os que faltam.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
 - **Parou no meio:** mande `resume` ao `generate_set`. Se uma feature ficou
@@ -149,11 +149,10 @@ aba pela API custa uma chamada.
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-- `generate_layout`: a versão antiga, com 2 sketches, foi criada com linhas pretas e
-  na posição certa, mas ficou vermelha ao trocar uma cota.
+- `generate_layout`: layout de intake com 9 sketches em 9 chamadas, linhas pretas. Na
+  tela, a troca da largura do quadro e da distância entre o pivô e o rolo funcionou.
 
-Só com testes no computador: o `generate_layout` com um sketch por assunto e as posições
-do que se move, e a vista de cima acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
+Só com testes no computador: a vista de cima do `generate_layout` acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
 nesse plano; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
