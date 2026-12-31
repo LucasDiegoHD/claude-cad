@@ -48,6 +48,7 @@ from .api.library import find_library_parts as _find_library_parts, read_compone
 from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
+from .api.memory import memory_note, remembering
 from .api.usage import balance, set_balance, usage_summary
 from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
@@ -186,6 +187,7 @@ list_entities, or from create_offset_plane).
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
+- Reading tools reuse earlier answers, with their date; `fresh: true` reads Onshape again after an edit by hand.
 - get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
 - check_part_studio — delivery check: names, materials, statuses, hole sizes
 - delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part; set_part_colors — paint parts
@@ -269,7 +271,28 @@ def _element_schema(element: str, properties: dict, required: list[str]) -> dict
     }
 
 
+# Tools that only look. A tool that reads to change something always asks Onshape.
+_REMEMBERING_TOOLS = frozenset({
+    "get_assembly", "get_assembly_features", "get_assembly_positions", "get_assembly_report", "get_mate_values",
+    "check_assembly_interference", "render_assembly_views", "render_part_studio_views", "render_sketch", "inspect_sketch",
+    "list_sketches", "get_parts", "get_features", "get_elements", "get_document_summary", "get_body_details", "get_mass_properties",
+    "get_bounding_box", "get_variables", "get_face_coordinate_system", "describe_part_studio", "check_part_studio", "list_entities",
+    "measure", "eval_featurescript", "find_library_parts", "read_component",
+})
+_FRESH = {"type": "boolean", "description": "Read Onshape again instead of the memory of the plugin. Use it when somebody changed "
+          "the CAD by hand. Default false"}
+
+
 @app.list_tools()
+async def advertised_tools() -> list[Tool]:
+    """The tools, with the options that every reading tool has."""
+    tools = await list_tools()
+    for tool in tools:
+        if tool.name in _REMEMBERING_TOOLS:
+            tool.inputSchema["properties"]["fresh"] = _FRESH
+    return tools
+
+
 async def list_tools() -> list[Tool]:
     """List available MCP tools."""
     return [
@@ -4008,7 +4031,14 @@ def _spent_line(sent: int) -> str:
 async def dispatch(name: str, arguments: Any) -> list[TextContent | ImageContent]:
     """Run a tool and say what it cost."""
     before = client.sent
-    out = list(await call_tool(name, arguments))
+    if name in _REMEMBERING_TOOLS:
+        fresh = bool(arguments.get("fresh"))
+        with remembering("fresh" if fresh else "read") as recall:
+            out = list(await call_tool(name, {k: v for k, v in arguments.items() if k != "fresh"}))
+        if recall.dates:
+            out.append(TextContent(type="text", text=memory_note(recall.dates)))
+    else:
+        out = list(await call_tool(name, arguments))
     # shortcut: tools that run at the same time share this count, count by task if that starts to matter
     if client.sent > before:
         out.append(TextContent(type="text", text=_spent_line(client.sent - before)))

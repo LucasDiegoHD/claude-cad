@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 from pydantic import BaseModel
 from loguru import logger
 
+from .memory import forget, recall, remember
 from .usage import balance, record_call
 
 
@@ -91,6 +92,7 @@ class OnshapeClient:
         # Goes up with each request that can change a model. feature_apply reuses a
         # snapshot while it stands still.
         self.writes = 0
+        self._changes = 0  # goes up before and after each write, so that no old answer is remembered
         self.sent = 0
         self.answered = 0
         # Calls kept back while a mechanism is out of place, to put it back at the end.
@@ -279,6 +281,10 @@ class OnshapeClient:
             JSON response data
         """
         path, params = self._apply_version_read("GET", path, params)
+        known = recall(path, params)
+        if known is not None:
+            return known
+        changes = self._changes
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -297,6 +303,8 @@ class OnshapeClient:
             response = await self._client.get(url, params=params, headers=headers)
         self._check_response(response, "GET", url)
         result = response.json()
+        if self._changes == changes:
+            remember(result, path, params)
         logger.debug(f"GET {url} response: {self._sanitize_for_logging(result, max_length=500)}")
         return result
 
@@ -352,8 +360,24 @@ class OnshapeClient:
             JSON response data
         """
         path, params = self._apply_version_read("POST", path, params)
-        if not path.endswith("/featurescript"):
-            self.writes += 1
+        if path.endswith("/featurescript"):  # it only reads
+            known = recall(path, params, data)
+            if known is not None:
+                return known
+            changes = self._changes
+            result = await self._post(path, data, params)
+            if self._changes == changes:
+                remember(result, path, params, data)
+            return result
+        self.writes += 1
+        self._changes += 1
+        try:
+            return await self._post(path, data, params)
+        finally:  # also after an error: a request that times out may have changed the model
+            self._changes += 1
+            forget(path)
+
+    async def _post(self, path: str, data: Optional[Dict[str, Any]], params: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -391,6 +415,7 @@ class OnshapeClient:
         """
         path, params = self._apply_version_read("DELETE", path, params)
         self.writes += 1
+        self._changes += 1
         url = f"{self.base_url}{path}"
         headers = {
             "Authorization": self._get_auth_header(),
@@ -398,7 +423,11 @@ class OnshapeClient:
         }
 
         self._ensure_client()
-        response = await self._client.delete(url, params=params, headers=headers)
+        try:
+            response = await self._client.delete(url, params=params, headers=headers)
+        finally:
+            self._changes += 1
+            forget(path)
         self._check_response(response, "DELETE", url)
         if not response.content:
             return {}

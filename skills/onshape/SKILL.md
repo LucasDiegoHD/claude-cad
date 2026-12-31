@@ -310,6 +310,8 @@ After it, do not call `describe_part_studio`, `set_part_properties` or `get_feat
 
 **Keep the real balance.** When the person tells you the numbers of My Account > Developer, call `set_api_balance` with them. When they approve a plan, call it with `plan` and `planCalls`: every tool then refuses to pass that ceiling, also after a new `/mcp`, and a job that does not fit is refused before its first call. Write only numbers the person gave, and never raise a ceiling by yourself. Each answer ends with what it cost and what is left.
 
+**Look twice, pay once.** The plugin keeps on this computer what Onshape answers. Tools that only look (`get_assembly`, renders, interference, `get_parts` and so on) reuse it until the plugin itself changes that document, and say the date of the data. The plugin cannot see what a person changes by hand: when somebody edited the CAD in the browser, or may have, ask, and pass `fresh: true` once. Tools that change something always read the real document. Parts of a published library version are free after the first read.
+
 The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person raises or resets it. When it stops, report what was spent.
 
 - A sketch, an extrude or a mirror costs 1 call. `trackChanges: true` adds 2 to
