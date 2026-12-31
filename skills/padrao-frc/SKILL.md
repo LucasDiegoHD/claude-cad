@@ -26,6 +26,8 @@ Cada regra traz a fonte entre colchetes:
   são a maioria. Mostram o que foi desenhado, não o que resiste.
 - [2910]: caderno técnico 2026 da equipe 2910, em PDF.
 - [4414]: caderno técnico 2026 da equipe 4414, https://2026.team4414.com.
+- [ref]: `docs/referencias/robos-2025-2026.md`, com a equipe na frente. É o que a equipe
+  publicou em texto, sem medir o CAD.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
 
 ## 0. Modo econômico e modo completo
@@ -443,6 +445,48 @@ partida.
   padrão do gerador, ±0.5", use `converter` com `wideFace: CITRUS` no
   `generate_tube`.
 
+## 9.2 Intake e braço: o que equipes fortes aprenderam
+
+Compare o plano com esta lista e diga no plano onde ele foge. A regra da equipe
+vence: aqui, rolo é eixo de 1/2" com rodas, mesmo que a 254 e a 2056 usem tubo.
+
+**Pivô e braço**
+
+- Coroa grande presa por 1/4"-20 que atravessa as duas placas do braço, com
+  espaçador. #10-32 em uma placa só quebrou. [2910 ref]
+- Pivô em policarbonato: 1/4"-20, espaçador de alumínio e arruela larga, para não
+  trincar. Melhor ainda, placas de alumínio prendendo a de policarbonato. [254 e 2056 ref]
+- Junte os dois lados do pivô com um eixo, para o braço não torcer. [2056 e 2910 ref]
+- O eixo dos rolos pode passar por dentro do pivô: o motor fica no robô. [2056 ref]
+- Toda corrente precisa de esticador: em linha, came ou pivô em rasgo. [2056 e 2910 ref]
+
+**Intake por cima do bumper**
+
+- Rolo com carga e polia pequena: a correia pula dente. Prefira corrente ou
+  engrenagem, ou polia maior. [2910 ref]
+- A primeira barra que bate na parede é a que entorta: 1/4" e 3/8" não bastaram, aço
+  de 1/2" sim. [2910 ref]
+- Rolo de cima ou da frente flutuante, com mola ou elástico, para a peça entrar de
+  qualquer lado. [254 e 2056 ref]
+- Aperto no coral: 1/8" nominal com roda macia. Faça protótipo. [2910 ref]
+
+**Números para comparar, não para copiar**
+
+| Item | Valores publicados |
+|---|---|
+| Redução do pivô do intake | 43,2:1 (254) e 51:1 (2056), com um X44 |
+| Redução do pivô de braço grande | 120,83:1 com três X60 (2910), 123,45:1 com quatro (6995) |
+| Tempo de abertura do intake | cerca de 0,15 s (254); meta geral de 0,25 a 0,5 s (2910) |
+| Velocidade na superfície do rolo | cerca de 15 pés/s (254) |
+| Largura do intake | 20" (2056) |
+
+**Oficina**
+
+- Meça a chapa antes de cortar: 1/4" pode vir com 6,7 mm. [1690 ref]
+- Parafuso na ponta de eixo leva trava-rosca. [2813 ref] Perto de policarbonato, veja a
+  seção 6.
+- Cubo ou engrenagem impressa não serve onde o mecanismo pode travar. [2813 ref]
+
 ## 10. No plano
 
 Acrescente ao plano da peça:
@@ -489,6 +533,7 @@ sketch e de `test_variable`:
 - [ ] Lado oposto feito com espelho; outras cópias, na Assembly.
 - [ ] Antes de criar: `check_plan` com as peças do plano, os parafusos (com porca e
       `access`) e a montagem, incluindo os módulos do swerve. Não gasta chamada.
+- [ ] Mecanismo que se move ou sai do bumper: comparado com a seção 9.2.
 - [ ] `check_assembly_interference` com `clear: true`.
 - [ ] Mecanismo que se move: `check_motion` nos dois extremos e no meio, com
       `assembly_box_mm` dentro dos limites de altura e extensão.
