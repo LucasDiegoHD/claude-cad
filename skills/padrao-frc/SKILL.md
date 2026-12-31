@@ -290,8 +290,9 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 - Borda entre o bolso e o contorno: igual à nervura, salvo pedido. [2813]
 - Raio de canto: 0.15" por padrão. Aceita até 3/32", só com fresa de até 3/16":
   pergunte o diâmetro da fresa. [FD 1b/exercise3, 2C; 2813]
-- Bolsos triangulares: nervuras ligam furo a furo, no caminho da carga.
-  [critério]
+- Bolsos triangulares: nervuras ligam furo a furo ou o furo ao canto. Onde não
+  cabe um triângulo inteiro, o bolso toma outra forma, contornando o anel do
+  furo; não fica área cheia sem função. [2813; placas]
 - Furos simétricos pedem nervuras simétricas; assimetria só com motivo escrito no
   plano. `generate_plate` avisa. [equipe, 2026-12-31]
 - Não alivie a chapa presa contra o tubo, ou deixe 1/16" de material do lado

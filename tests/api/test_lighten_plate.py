@@ -12,7 +12,7 @@ from onshape_mcp.api.custom_features import CustomFeatureManager
 from onshape_mcp.api.partstudio import PartStudioManager
 from onshape_mcp.api.plate_read import _READ_FS, _curves
 from onshape_mcp.api.rendering import ShadedViewManager
-from onshape_mcp.builders.plate_layout import IN, _distance, _inside
+from onshape_mcp.builders.plate_layout import IN, _inside
 from onshape_mcp.builders.relief_layout import generate_relief
 
 WHERE = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
@@ -57,34 +57,39 @@ def is_full(part, x, y):
     return any(_inside(p, (x, y)) for p in shapes.values())
 
 
-def test_a_hole_keeps_its_triangle_full_and_the_weight_follows():
+def ribs_at(part, x, y):
+    return [c for c in lines(part, "nervura") if min(math.dist(p, (x, y)) for p in c[1:]) < 0.01]
+
+
+def test_a_hole_in_a_triangle_is_tied_to_its_corners_and_nothing_stays_full():
     free, busy = generate_relief(plate(), {"tubes": TUBE}), generate_relief(plate([circle(0, -100, 5)]), {"tubes": TUBE})
-    assert not is_full(free, 0, -100) and is_full(busy, 0, -100)
-    assert busy["report"]["pockets"] == free["report"]["pockets"] - busy["report"]["triangles_left_full"]
-    assert busy["steps"][-1]["volume"] > free["steps"][-1]["volume"]
-    assert free["report"]["mass_g"] < 0.5 * free["report"]["mass_without_pockets_g"]
+    assert len(ribs_at(busy, 0, -100)) == 3 == busy["report"]["ribs_to_holes"]
+    assert not is_full(busy, 0, -100) and busy["report"]["triangles_left_full"] == 0
+    assert busy["report"]["pockets"] == free["report"]["pockets"] + 2
+    # three ribs and a ring, where a full triangle would weigh 3 times more
+    assert 0 < busy["steps"][-1]["volume"] - free["steps"][-1]["volume"] < 8000
+
+
+def test_a_heavy_sketch_is_said():
+    row = [circle(x, y, 2) for x in range(-200, 201, 40) for y in (-150, -100, 100, 150)]
+    assert any("pesado" in w for w in generate_relief(plate(row), {"tubes": TUBE})["report"]["warnings"])
+
+
+def test_symmetrical_holes_get_symmetrical_ribs_and_one_on_a_rib_gets_none():
+    part = generate_relief(plate([circle(x, y, 2) for x in (-15, 15) for y in (-85, -115)]), {"tubes": TUBE})
+    ends = {tuple(sorted((round(x, 2), round(y, 2)) for x, y in c[1:])) for c in lines(part, "nervura")}
+    assert ends == {tuple(sorted((-x + 0.0, y) for x, y in e)) for e in ends} and part["report"]["ribs_to_holes"] >= 6
+    _, a, b = lines(generate_relief(plate(), {"tubes": TUBE}), "nervura")[0]
+    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    assert generate_relief(plate([circle(*middle, 2)]), {"tubes": TUBE})["report"]["ribs_to_holes"] == 0
 
 
 def test_ribs_stop_at_the_tubes_and_reserved_areas_stay_full():
     part = generate_relief(plate(rectangle(-120, 80, -80, 110)), {"tubes": TUBE, "keep": [[60, -150, 160, -90]]})
     assert min(abs(y) for _, a, b in lines(part, "nervura") for _, y in (a, b)) == pytest.approx(IN)
     assert {round(abs(a[1]), 3) for _, a, b in lines(part, "tubo")} == {25.4}
-    assert is_full(part, -100, 95) and is_full(part, 110, -120)
-    assert "volume" not in part["steps"][-1] and any("recortes" in w for w in part["report"]["warnings"])
-
-
-def test_full_regions_have_a_point_each_and_never_touch():
-    part = generate_relief(plate([circle(x, y, 2) for x in (-150, -90, 0, 90) for y in (-120, 90)]), {"tubes": TUBE})
-    shapes = {}
-    for e in part["steps"][0]["sketch"][0]:
-        if e["id"].startswith("cheio"):
-            shapes.setdefault(e["id"].split("_")[0], []).append(("l", tuple(e["start"]), tuple(e["end"])))
-    groups, spots = list(shapes.values()), part["steps"][1]["options"]["spots"][1:]
-    assert len(groups) == len(spots) > 4
-    for i, (group, spot) in enumerate(zip(groups, spots)):
-        assert _inside([c[1] for c in group], spot)
-        others = [c for other in groups[:i] for c in other] + lines(part, "nervura")
-        assert min(_distance(c, p[1]) for c in others for p in group) > 1
+    assert is_full(part, 110, -120) and not is_full(part, 110, -80)
+    assert any("recortes" in w for w in part["report"]["warnings"])
 
 
 @pytest.mark.parametrize("spec", [{"tubes": TUBE}, {"tubes": [{"at": 0, "width": "1 in", "along": "y"}]}, {},
@@ -102,7 +107,7 @@ def test_the_sketch_has_as_many_dimensions_as_freedoms(spec, frame):
 
 @pytest.mark.parametrize("spec", [
     {"side": "2 in"}, {"ribWidth": "0.05 in"}, {"tubes": [{"at": 0, "width": 0}]}, {"tubes": [{"at": 0, "width": 5, "along": "z"}]},
-    {"keep": [[0, 0, -1, 5]]}, {"frame": 400}, {"tubes": TUBE * 2}, {"keep": [[-300, -300, 300, 300]]}])
+    {"keep": [[0, 0, -1, 5]]}, {"frame": 400}, {"tubes": TUBE * 2}, {"keep": [[-249, -199, 249, 199]]}])
 def test_bad_input(spec):
     with pytest.raises(ValueError):
         generate_relief(plate(), spec)

@@ -15,7 +15,7 @@ from __future__ import annotations
 import io
 import math
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -173,10 +173,12 @@ def _shift(c: tuple, d: float) -> Optional[tuple]:
 
 def find_pockets(
     edge: List[tuple], bosses: List[Tuple[Vec, float]], ribs: List[Tuple[Vec, Vec]],
-    rib_width: float, border: float, radius: float,
+    rib_width: float, border: float, radius: float, inner: Sequence[List[tuple]] = (),
 ) -> List[Pocket]:
-    """Curves of each pocket, counterclockwise. `edge` is the outline, counterclockwise too."""
-    poly = _polyline(edge)
+    """Curves of each pocket, counterclockwise. `edge` is the outline, counterclockwise too, and `inner` has clockwise cutouts."""
+    poly, cutouts = _polyline(edge), [_polyline(c) for c in inner]
+    before = [c for loop in (edge, *inner) for c in loop[-1:] + loop[:-1]]
+    edge = [c for loop in (edge, *inner) for c in loop]
     keep = [(c, border + radius) for c in edge]
     keep += [(("l", a, b), rib_width / 2 + radius) for a, b in ribs]
 
@@ -191,7 +193,7 @@ def find_pockets(
                   (_shift(("l", b, a), rib_width / 2 + radius), ("rib", i, "RIGHT"))]
         circles += [(a, rib_width / 2 + radius, ("tip", i, "start")), (b, rib_width / 2 + radius, ("tip", i, "end"))]
     for i, after in enumerate(edge):
-        a, b = _tangent(edge[i - 1], 1), _tangent(after, 0)
+        a, b = _tangent(before[i], 1), _tangent(after, 0)
         if a[0] * b[1] - a[1] * b[0] < -1e-6:  # inner corner of the outline
             circles.append((_point(after, 0), border + radius, ("corner", i)))
     found += [(("c", c, r, 0.0, -math.tau), tag) for c, r, tag in circles]
@@ -213,7 +215,7 @@ def find_pockets(
         ts = sorted(cuts)
         for t0, t1 in zip(ts, ts[1:]):
             part, middle = _part(c, t0, t1), _point(c, (t0 + t1) / 2)
-            if math.dist(_point(part, 0), _point(part, 0.5)) > 1e-6 and clearance(middle) > -1e-6 and _inside(poly, middle):
+            if math.dist(_point(part, 0), _point(part, 0.5)) > 1e-6 and clearance(middle) > -1e-6 and _inside(poly, middle) and not any(_inside(c, middle) for c in cutouts):
                 # a rib side can lie on the border line: keep one of them
                 if not any(all(math.dist(_point(part, t), _point(o, t)) < 1e-4 for t in (0, 0.5, 1)) for o, _ in pieces):
                     pieces.append((part, tag))
@@ -264,7 +266,8 @@ def _rounded(loop: Pocket, radius: float) -> Pocket:
         turn = _turn(a, _tangent(c, 0))
         if turn > 2e-3:  # less than that is a tangent of a rounded outline, not a corner
             out.append((("c", _point(c, 0), radius, math.atan2(-a[0], a[1]), turn), None))
-        out.append((_shift(c, -radius), tag))
+        if side := _shift(c, -radius):  # an arc of that radius shrinks to a point
+            out.append((side, tag))
     return out
 
 

@@ -2894,8 +2894,8 @@ async def list_tools() -> list[Tool]:
             description=(
                 "Cut triangular lightening pockets in a flat aluminum plate that is already in a Part Studio, parallel to Top, with "
                 "one sketch and the community feature Part Lighten. It "
-                "reads the plate as it is NOW, so holes, cutouts and outline changes the team made by hand count: a triangle near one "
-                "stays full. First call it without `create`: it spends 2 calls (3 when there are features below an earlier relief), "
+                "reads the plate as it is NOW, so holes, cutouts and outline changes the team made by hand count: a hole inside a "
+                "triangle gets a ring and ribs to the corners and to the other holes, as published plates do. First call it without `create`: it spends 2 calls (3 when there are features below an earlier relief), "
                 "changes nothing, and returns a drawing, weight, warnings and the holes that came or went since the last relief. Show "
                 "them, and only after approval call it again with the same input and `create: true` (`calls_to_create`). If the plate "
                 "has a relief made by this tool, the same sketch gets the new drawing, and lines drawn by hand in it are lost.\n\n"

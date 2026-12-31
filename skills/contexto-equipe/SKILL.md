@@ -36,6 +36,10 @@ da pessoa vence qualquer preferência abaixo.
   sketches. Pergunte antes
   quais tubos apoiam na chapa e que áreas ficam cheias, como a da bateria.
   [equipe, 2026-12-31]
+- Não deixe triângulo cheio por causa de um furo: a equipe achou estranho. O
+  furo ganha um anel e nervuras até os cantos ou até o furo vizinho, e o que
+  sobra vira bolso com a forma que couber. O `lighten_plate` já faz assim.
+  [equipe, 2026-12-31]
 - Furo novo fica acima do alívio na lista de features e ganha parede sozinho. Se
   ele ficar solto no meio de um bolso, o Part Lighten avisa: rode o
   `lighten_plate` de novo ou desenhe uma linha até ele no sketch do alívio. Rodar
@@ -108,7 +112,8 @@ aba pela API custa uma chamada.
 - `lighten_plate`: chapa de chassi com um tubo ao longo de X. Achou um furo novo
   no sketch da chapa e refez o alívio no mesmo sketch.
 
-Só com testes no computador: `lighten_plate` com furo abaixo do alívio, recorte
+Só com testes no computador: `lighten_plate` com nervuras até os furos, furo
+abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
