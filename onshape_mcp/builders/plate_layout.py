@@ -32,7 +32,7 @@ MATERIALS = {  # name in the Onshape library, g/cm3
 }
 
 
-DEFAULTS = {"thickness": None, "wall": "0.25 in", "ribWidth": "0.15 in", "border": "0.1875 in", "cornerRadius": "0.15 in"}
+DEFAULTS = {"thickness": None, "wall": "0.25 in", "ribWidth": "0.15 in", "border": None, "cornerRadius": "0.15 in"}
 
 
 def _mm(value: Any) -> float:
@@ -204,11 +204,23 @@ def find_pockets(
         for j, (other, _) in enumerate(cs):
             if i != j:
                 cuts |= {min(1.0, max(0.0, t)) for p in _crossings(c, other) if _params(other, p) for t in _params(c, p)}
+                cuts |= {min(1.0, max(0.0, t)) for p in (_point(other, 0), _point(other, 1))
+                         if _distance(c, p) < 1e-9 for t in _params(c, p)}
         ts = sorted(cuts)
         for t0, t1 in zip(ts, ts[1:]):
             part, middle = _part(c, t0, t1), _point(c, (t0 + t1) / 2)
             if math.dist(_point(part, 0), _point(part, 0.5)) > 1e-6 and clearance(middle) > -1e-6 and _inside(poly, middle):
-                pieces.append((part, tag))
+                # a rib side can lie on the border line: keep one of them
+                if not any(all(math.dist(_point(part, t), _point(o, t)) < 1e-4 for t in (0, 0.5, 1)) for o, _ in pieces):
+                    pieces.append((part, tag))
+
+    # A measured outline is rounded, so nearly tangent neighbours leave loose tips past their crossing.
+    count = -1
+    while count != len(pieces):
+        count = len(pieces)
+        for here, there in ((1, 0), (0, 1)):
+            marks = [_point(c, there) for c, _ in pieces]
+            pieces = [p for p in pieces if any(math.dist(_point(p[0], here), m) <= 1e-4 for m in marks)]
 
     pockets = []
     while pieces:
@@ -246,7 +258,7 @@ def _rounded(loop: Pocket, radius: float) -> Pocket:
     for (before, _), (c, tag) in zip(loop[-1:] + loop[:-1], loop):
         a = _tangent(before, 1)
         turn = _turn(a, _tangent(c, 0))
-        if turn > 1e-4:
+        if turn > 2e-3:  # less than that is a tangent of a rounded outline, not a corner
             out.append((("c", _point(c, 0), radius, math.atan2(-a[0], a[1]), turn), None))
         out.append((_shift(c, -radius), tag))
     return out
@@ -293,12 +305,15 @@ def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
 def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report` and `png`."""
     lengths = {key: _mm(spec.get(key, default)) for key, default in DEFAULTS.items() if default or key in spec}
+    lengths.setdefault("border", lengths["ribWidth"])
     if "thickness" not in lengths or min(lengths.values()) <= 0:
         raise ValueError("thickness is required, and every length must be positive")
     names = spec.get("variables") or {}
     if set(names) - set(DEFAULTS):
         raise ValueError(f"variables takes only {list(DEFAULTS)}")
     size = {key: f"#{names[key].lstrip('#')}" if key in names else _text(v) for key, v in lengths.items()}
+    if "border" not in spec and "border" not in names:
+        size["border"] = size["ribWidth"]  # follows the rib variable too
     material = MATERIALS.get(str(spec.get("material", "6061")).lower())
     if material is None:
         raise ValueError(f"material must be one of {sorted(MATERIALS)}")
@@ -369,8 +384,11 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     pockets = big
     if not pockets:
         warnings.append("Sem alívio de peso: a regra da equipe pede alívio em toda chapa de alumínio.")
-    elif min(lengths["ribWidth"], radius) < 0.15 * IN - 0.01:
-        warnings.append('Nervura ou raio de canto abaixo de 0,15", o mínimo do padrão.')
+    else:
+        if lengths["ribWidth"] < 0.15 * IN - 0.01:
+            warnings.append('Nervura abaixo de 0,15", o mínimo do padrão.')
+        if radius < 3 / 32 * IN - 0.01:
+            warnings.append('Raio de canto abaixo de 3/32", o mínimo do padrão.')
 
     full = area(edge) - sum(math.pi * h["d"] ** 2 / 4 for h in holes.values())
     volume = (full - sum(area([c for c, _ in p]) for p in pockets)) * lengths["thickness"]

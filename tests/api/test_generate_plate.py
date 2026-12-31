@@ -29,7 +29,7 @@ async def call(**extra):
 
 def test_pockets_match_the_area_computed_apart():
     """20027.4 mm3 comes from shapely, with the same rules and polygons of 800 sides."""
-    report = generate_plate(PLATE)["report"]
+    report = generate_plate({**PLATE, "border": "0.1875 in"})["report"]
     assert report["pockets"] == 4 and report["size_mm"] == [137.7, 97.7, 5]
     assert report["volume_mm3"] == pytest.approx(20027.4, rel=1e-4)
 
@@ -47,6 +47,41 @@ def test_rib_that_ends_inside_a_pocket():
     plate = generate_plate({**PLATE, "ribs": [["A1", "B1", "A3"], ["B1", [30, 60]]]})
     entities, constraints = plate["pockets"]
     assert plate["report"]["pockets"] == 2
+    assert sum(UNKNOWNS[e["type"]] for e in entities) == _equations(constraints)
+
+
+def test_border_follows_the_rib_unless_given():
+    def drawn(**extra):
+        plate = generate_plate({**PLATE, **extra})
+        return plate["report"]["volume_mm3"], json.dumps(plate["pockets"][1])
+
+    assert drawn(ribWidth="0.25 in") == drawn(ribWidth="0.25 in", border="0.25 in")
+    assert drawn(ribWidth="0.25 in") != drawn(ribWidth="0.25 in", border="0.15 in")
+    linked = {"variables": {"ribWidth": "nervura"}}
+    assert drawn(**linked)[1] == drawn(variables={"ribWidth": "nervura", "border": "nervura"})[1]
+    assert drawn(**linked)[1] != drawn(**linked, border="0.15 in")[1]
+
+
+@pytest.mark.parametrize("extra, warned", [({"cornerRadius": "0.09375 in"}, ""), ({"cornerRadius": 2}, "Raio"), ({"ribWidth": 3}, "Nervura")])
+def test_minimum_rib_and_corner(extra, warned):
+    warnings = generate_plate({**PLATE, **extra})["report"]["warnings"]
+    assert len(warnings) == bool(warned) and all(w.startswith(warned) for w in warnings)
+
+
+@pytest.mark.parametrize("rib", ["0.15 in", "0.25 in", "0.5 in"])
+@pytest.mark.parametrize("corner", ["0.09375 in", "0.15 in"])
+def test_measured_outline_closes_with_every_rib_width(rib, corner):
+    """Corner of a real plate: rounded to 0.001 mm, and with 0.5 in ribs one side lies on the border line."""
+    plate = generate_plate({
+        "thickness": 6.35, "ribWidth": rib, "cornerRadius": corner,
+        "outline": [[-50.402, 12.794, -0.023663900609454558], [-51.377, 12.7, 0], [-90.255, 12.7, 1.4878975515723378],
+                    [-95.335, 7.62, 0], [-95.335, -76.2, 0], [20, -76.2, 0], [20, 26.555, 0]],
+        "holes": [{"id": "L", "diameter": 5.105, "at": [[x, y] for x in (-63.585, -88.985) for y in (6.35, -19.05, -44.45, -69.85)]},
+                  {"id": "O", "diameter": 28.575, "at": [[-10, -10]]}],
+        "ribs": [["L1", "L2", "L3", "L4"], ["L5", "L6", "L7", "L8"], ["L1", "L5"], ["L2", "L6"], ["L3", "L7"], ["L4", "L8"],
+                 ["L2", "O1", "L4"]]})
+    assert plate["report"]["pockets"] >= 5
+    entities, constraints = plate["pockets"]
     assert sum(UNKNOWNS[e["type"]] for e in entities) == _equations(constraints)
 
 

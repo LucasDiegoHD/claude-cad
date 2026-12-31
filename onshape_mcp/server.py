@@ -2729,9 +2729,9 @@ async def list_tools() -> list[Tool]:
                     },
                     "ribs": {"type": "array", "items": {"type": "array"}},
                     "wall": {"type": ["number", "string"], "description": "Material around each hole. Default 0.25 in"},
-                    "ribWidth": {"type": ["number", "string"], "description": "Default 0.15 in"},
-                    "border": {"type": ["number", "string"], "description": "Material between pocket and edge. Default 0.1875 in"},
-                    "cornerRadius": {"type": ["number", "string"], "description": "Pocket corners. Default 0.15 in"},
+                    "ribWidth": {"type": ["number", "string"], "description": "0.15, 0.25 or 0.5 in: offer the three in the plan, the user picks. Default 0.15 in"},
+                    "border": {"type": ["number", "string"], "description": "Material between pocket and edge. Default: same as ribWidth"},
+                    "cornerRadius": {"type": ["number", "string"], "description": "Pocket corners. Default 0.15 in; down to 3/32 in if the cutter is 3/16 in or smaller"},
                     "material": {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"},
                     "variables": {
                         "type": "object",

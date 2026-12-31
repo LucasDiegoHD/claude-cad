@@ -16,6 +16,9 @@ Cada regra traz a fonte entre colchetes:
   intake).
 - [6328]: árvore do "SUPER SKETCH" do robô 2026 da 6328.
 - [Simplex]: robô nacional do time, documento `b58468f70741a060a078afef`.
+- [2813]: medido em três placas de 1/4" do CAD 2026 da equipe 2813, documento
+  `c22fd4847bbe4fe499e73a85`. A primeira placa veio sem link; foi reconhecida
+  pelo contorno.
 - [2910]: caderno técnico 2026 da equipe 2910, em PDF.
 - [4414]: caderno técnico 2026 da equipe 4414, https://2026.team4414.com.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
@@ -267,8 +270,13 @@ o tamanho da peça antes de desistir. [equipe, 2026-12-30]
 Faça depois de pronta a função. Policarbonato em peça de
 impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 
-- Nervura de 0.15" a 3/16" e raio de canto de 0.15" a 3/16".
-  [FD 1b/exercise3, 2C]
+- Nervura: ofereça 0.15", 0.25" e 0.50" no plano, com a massa de cada uma, e
+  deixe o usuário escolher. A 2813 usa uma largura por placa. As cargas não são
+  conhecidas: não diga que uma opção aguenta. [2813; 0.15" também em
+  FD 1b/exercise3, 2C]
+- Borda entre o bolso e o contorno: igual à nervura, salvo pedido. [2813]
+- Raio de canto: 0.15" por padrão. Aceita até 3/32", só com fresa de até 3/16":
+  pergunte o diâmetro da fresa. [FD 1b/exercise3, 2C; 2813]
 - Bolsos triangulares: nervuras ligam furo a furo, no caminho da carga.
   [critério]
 - Não alivie a chapa presa contra o tubo, ou deixe 1/16" de material do lado
@@ -336,7 +344,7 @@ Acrescente ao plano da peça:
 - Gearbox: as reduções previstas.
 - O modo (econômico ou completo) e quantas chamadas deve gastar.
 - No modo completo, quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
-- Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
+- Bolsos de alívio: quantos, onde, nervura (as três opções), borda, raio e massa antes e depois.
 - Peças distintas e quantidade de cada uma.
 - Processo, material e espessura.
 - Tabela de furos: uso, diâmetro, quantidade, de onde é cotado.
