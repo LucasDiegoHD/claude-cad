@@ -110,10 +110,12 @@ aba pela API custa uma chamada.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 - `lighten_plate`: chapa de chassi com um tubo ao longo de X. Achou um furo novo
-  no sketch da chapa e refez o alívio no mesmo sketch.
+  no sketch da chapa e refez o alívio no mesmo sketch. As nervuras até os furos
+  saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
+  leitura da chapa ficou sem resposta nesse dia.
 
-Só com testes no computador: `lighten_plate` com nervuras até os furos, furo
-abaixo do alívio, recorte
+Só com testes no computador: `lighten_plate` criando sozinho as nervuras até os
+furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno

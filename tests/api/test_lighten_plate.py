@@ -241,3 +241,7 @@ async def test_the_old_relief_in_many_sketches_is_refused(onshape):
 
 def test_script_is_ascii_and_shadows_no_function():
     assert _READ_FS.isascii() and "const size" not in _READ_FS and " box " not in _READ_FS
+
+
+def test_an_error_without_text_says_its_type():
+    assert "ReadTimeout" in server._exception_json(httpx.ReadTimeout(""), tool_name="lighten_plate")

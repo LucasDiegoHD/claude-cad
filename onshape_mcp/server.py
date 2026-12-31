@@ -3612,7 +3612,7 @@ def _exception_json(
     tree's current state -- an exception here usually means the feature
     wasn't even attempted on Onshape's side, so the prior state is intact.
     """
-    msg = str(error)
+    msg = str(error) or type(error).__name__
     if status_code is not None:
         msg = f"HTTP {status_code}: {msg}"
     payload: dict[str, Any] = {
