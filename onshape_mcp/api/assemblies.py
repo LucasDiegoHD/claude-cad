@@ -116,6 +116,14 @@ class AssemblyManager:
         )
         return await self.client.delete(path)
 
+    async def delete_instances(
+        self, document_id: str, workspace_id: str, element_id: str, node_ids: List[str]
+    ) -> Dict[str, Any]:
+        """Delete several instances in one call."""
+        return await self.client.post(
+            f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}/modify",
+            data={"deleteInstances": node_ids})
+
     async def transform_occurrences(
         self,
         document_id: str,

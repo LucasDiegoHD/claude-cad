@@ -3019,6 +3019,30 @@ async def test_delete_instance_calls_the_api(mock_manager):
 
 
 @pytest.mark.asyncio
+@patch("onshape_mcp.server.assembly_manager")
+async def test_delete_several_instances_in_one_call(mock_manager):
+    mock_manager.delete_instances = AsyncMock()
+    where = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
+    result = await call_tool("delete_instance", {**where, "instanceIds": ["i", "j"]})
+    mock_manager.delete_instances.assert_awaited_once_with("d", "w", "e", ["i", "j"])
+    assert json.loads(result[0].text)["ok"] is True
+    result = await call_tool("delete_instance", where)
+    assert "either instanceId or instanceIds" in result[0].text
+
+
+@pytest.mark.asyncio
+@patch("onshape_mcp.server.assembly_manager")
+async def test_get_assembly_features_shows_group_members(mock_manager):
+    from onshape_mcp.builders.mate import build_mate_group
+
+    group = build_mate_group(["i", "j"], "Base")["feature"]
+    mock_manager.get_features = AsyncMock(return_value={"features": [{**group, "featureId": "g"}]})
+    result = await call_tool(
+        "get_assembly_features", {"documentId": "d", "workspaceId": "w", "elementId": "e"})
+    assert "Members (2): i, j" in result[0].text
+
+
+@pytest.mark.asyncio
 @patch("onshape_mcp.server.apply_feature_and_check")
 async def test_create_sketch_accepts_a_plate_without_entities(mock_apply):
     from onshape_mcp.api.feature_apply import FeatureApplyResult

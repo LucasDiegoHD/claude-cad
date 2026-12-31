@@ -1252,7 +1252,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="delete_instance",
-            description="Delete one instance from an assembly. The part itself is not touched.",
+            description="Delete one or more instances from an assembly, in 1 call. The parts themselves are not touched.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1260,8 +1260,10 @@ async def list_tools() -> list[Tool]:
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
                     "instanceId": {"type": "string", "description": "Instance ID (from get_assembly)"},
+                    "instanceIds": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                                    "description": "Several at once, instead of instanceId"},
                 },
-                "required": ["documentId", "workspaceId", "elementId", "instanceId"],
+                "required": ["documentId", "workspaceId", "elementId"],
             },
         ),
         Tool(
@@ -5133,11 +5135,13 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await _check_part_studio(client, *where, arguments.get("expectedParts")))
                 images = await _measures_and_image(payload, where)
                 return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
+            elif bool(arguments.get("instanceId")) == bool(arguments.get("instanceIds")):
+                raise ValueError("pass either instanceId or instanceIds")
+            elif arguments.get("instanceIds"):
+                await assembly_manager.delete_instances(*where, arguments["instanceIds"])
+                payload["instance_ids"] = arguments["instanceIds"]
             else:
-                await assembly_manager.delete_instance(
-                    arguments["documentId"], arguments["workspaceId"],
-                    arguments["elementId"], arguments["instanceId"],
-                )
+                await assembly_manager.delete_instance(*where, arguments["instanceId"])
                 payload["instance_id"] = arguments["instanceId"]
             return [TextContent(type="text", text=json.dumps(payload, indent=2))]
         except httpx.HTTPStatusError as e:
@@ -6089,6 +6093,11 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     ]
                     if limits:
                         line += "\n   Limits: " + ", ".join(limits)
+
+                if feat.get("btType") == "BTMMateGroup-65":
+                    members = ["/".join(q.get("path") or []) for p in feat.get("parameters") or []
+                               for q in p.get("queries") or []]
+                    line += f"\n   Members ({len(members)}): " + ", ".join(members)
 
                 feature_lines.append(line)
 

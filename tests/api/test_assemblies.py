@@ -174,6 +174,13 @@ class TestAssemblyManager:
         assert node_id in path
 
     @pytest.mark.asyncio
+    async def test_delete_instances_sends_one_call(self, assembly_manager, onshape_client):
+        onshape_client.post = AsyncMock(return_value={})
+        await assembly_manager.delete_instances("d", "w", "e", ["i", "j"])
+        onshape_client.post.assert_awaited_once_with(
+            "/api/v9/assemblies/d/d/w/w/e/e/modify", data={"deleteInstances": ["i", "j"]})
+
+    @pytest.mark.asyncio
     async def test_transform_occurrences_success(
         self, assembly_manager, onshape_client, sample_document_ids
     ):
