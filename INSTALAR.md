@@ -1,54 +1,35 @@
 # Instalar o plugin de CAD (mentores, Windows)
 
-Leva quatro etapas. Você copia, cola e responde às perguntas. Não precisa saber programar.
+O Claude instala quase tudo. Você aprova os comandos e responde às perguntas. Não precisa saber programar.
 
 **Antes de começar, tenha:**
 
 - uma conta do Claude com plano pago, que inclui o Claude Code;
-- uma conta do Onshape;
-- uma conta do GitHub com acesso a este repositório. Se você está lendo esta página logado, já tem.
+- uma conta do Onshape.
 
-## 1. Instalar os programas
+## 1. Instalar o Claude Code
 
-Abra o **PowerShell**: menu Iniciar, digite `powershell`, Enter. Cole tudo de uma vez:
+Abra o **PowerShell**: menu Iniciar, digite `powershell`, Enter. Cole:
 
 ```powershell
-winget install --id Git.Git -e
-winget install --id GitHub.cli -e
-winget install --id astral-sh.uv -e
 winget install --id Anthropic.ClaudeCode -e
 ```
 
-Se algum já estiver instalado, o Windows avisa e segue. **Feche o PowerShell e abra de novo.**
+**Feche o PowerShell e abra de novo.** Digite `claude`, aperte Enter e entre na sua conta.
 
-## 2. Entrar no GitHub
+## 2. Pedir para o Claude instalar o plugin
 
-```powershell
-gh auth login --web --git-protocol https
-```
+Cole no Claude:
 
-Copie o código que aparecer, aperte Enter e termine no navegador.
+> Instale o plugin de CAD da equipe neste computador Windows. Rode, nesta ordem, e me explique cada passo: `winget install --id Git.Git -e`, `winget install --id astral-sh.uv -e`, `claude plugin marketplace add https://github.com/LucasDiegoHD/claude-cad.git` e `claude plugin install jarvis-onshape-mcp@jarvis-onshape-mcp`. Pule o que já estiver instalado. Se um comando novo não for reconhecido, me peça para fechar e abrir o PowerShell. Não me peça chaves no chat.
 
-## 3. Instalar o plugin
+O Claude pede permissão para cada comando: leia e aprove. O Windows também pode pedir confirmação.
 
-Digite `claude` e aperte Enter. Na primeira vez, ele pede para entrar na sua conta. Depois, cole uma linha por vez:
+Para fazer à mão, cole os mesmos quatro comandos no PowerShell, um por vez. Depois dos dois primeiros, feche e abra o PowerShell.
 
-```
-/plugin marketplace add LucasDiegoHD/claude-cad
-```
+## 3. Conferir
 
-```
-/plugin install jarvis-onshape-mcp@jarvis-onshape-mcp
-```
-
-O Claude Code pergunta três coisas:
-
-| Campo | O que pôr |
-|---|---|
-| Onshape: Access Key e Secret Key | As chaves da etapa 4. Pode deixar vazio agora |
-| Ligar a API do Onshape | Deixe desligado até ter as chaves |
-
-Feche o Claude Code, abra de novo e digite:
+Feche o PowerShell, abra de novo, digite `claude` e depois:
 
 ```
 /jarvis-onshape-mcp:comecar
@@ -57,6 +38,8 @@ Feche o Claude Code, abra de novo e digite:
 O Claude confere a instalação e mostra uma placa de exemplo. **Já dá para usar:** planos, desenhos, peso e avisos funcionam sem chave e sem gastar nada.
 
 ## 4. Deixar o Claude criar as peças no Onshape
+
+Esta parte é só sua: o Claude não deve ver as chaves.
 
 1. Abra <https://dev-portal.onshape.com/> e entre com a sua conta do Onshape.
 2. Em **API keys**, crie uma chave nova. Marque só as permissões de **ler** e **escrever** documentos. Não marque as de apagar nem de compartilhar.
@@ -88,7 +71,7 @@ Digite `/plugin`, abra a aba **Marketplaces**, escolha `jarvis-onshape-mcp` e cl
 | O que aparece | O que fazer |
 |---|---|
 | `uv` ou `claude` não é reconhecido | Feche o PowerShell e abra de novo. Se continuar, repita a etapa 1 |
-| Erro ao adicionar o marketplace | Refaça a etapa 2 e confira se você consegue abrir este repositório no navegador |
+| Erro ao adicionar o marketplace | Falta o Git: rode `winget install --id Git.Git -e`, feche e abra o PowerShell e tente de novo |
 | O servidor `onshape` aparece como `failed` | Digite `/mcp` e reconecte. A primeira vez baixa componentes e pode demorar |
 | "A API do Onshape está desligada" | Faça a etapa 4 |
 | `401` | A chave está errada ou foi apagada: cole de novo na configuração |
