@@ -6,6 +6,7 @@ import json
 import pytest
 
 from onshape_mcp import server
+from onshape_mcp.api.assemblies import AssemblyManager
 from onshape_mcp.builders.set_layout import generate_set
 
 from .test_custom_features import onshape  # noqa: F401  (fixture: the server wired to a fake Onshape)
@@ -75,3 +76,74 @@ def test_bad_sets(spec, error):
 async def test_the_plan_sends_nothing(onshape):  # noqa: F811
     out = await server.call_tool("generate_set", BOX)
     assert json.loads(out[0].text)["ok"] and len(out) == 2 and onshape.requests == []
+
+
+WHERE = {"documentId": "d", "workspaceId": "w", "elementId": "e"}
+
+
+@pytest.fixture
+def modeled(onshape, monkeypatch):  # noqa: F811
+    """The fake Onshape with 7 parts and an assembly that answers the ids of what goes in."""
+    manager = AssemblyManager(onshape.client)
+    onshape.parts = [{"partId": f"P{i}"} for i in range(7)]
+    send = onshape.client.post
+
+    async def get_parts(*_):
+        await onshape.client.get("/api/v9/parts/d/d/w/w/e/e")
+        return onshape.parts
+
+    async def post(path, data=None, **kw):
+        out = await send(path, data=data, **kw)
+        if path.endswith("transformedinstances"):
+            return {"insertInstanceResponses": [{"occurrences": [{"path": [f"I{i}"]}]} for i in range(len(data["transformGroups"]))]}
+        return out
+
+    monkeypatch.setattr(server, "assembly_manager", manager)
+    monkeypatch.setattr(server.partstudio_manager, "get_parts", get_parts)
+    monkeypatch.setattr(onshape.client, "post", post)
+    return onshape
+
+
+async def model(**extra):
+    return json.loads((await server.call_tool("generate_set", {**BOX, **WHERE, **extra}))[0].text)
+
+
+def extrudes(requests):
+    features = [b["feature"] for _, _, b in requests if b.get("feature", {}).get("featureType") == "extrude"]
+    return {f["name"]: {p["parameterId"]: p for p in f["parameters"]} for f in features}
+
+
+@pytest.mark.asyncio
+async def test_model_costs_what_the_plan_says(modeled):
+    payload = await model()
+    assert payload["ok"], payload
+    assert payload["calls_spent"] == len(modeled.requests) == payload["plan"]["calls"] == 19
+    assert payload["features"]["instances"] == [f"I{i}" for i in range(7)] and payload["features"]["group"]
+    inserted = next(b["transformGroups"] for _, end, b in modeled.requests if end == "transformedinstances")
+    assert [g["instances"][0].get("isFixed", False) for g in inserted] == [True] + [False] * 6
+    e = extrudes(modeled.requests)
+    assert "startOffset" not in e["Placa"] and e["Placa (2)"]["startOffsetDistance"]["value"] == pytest.approx(0.03175)
+    inside = e["Tubo: corte do vão"]  # between the walls of a 1 in tube that starts at 0.25 in
+    assert inside["operationType"]["value"] == "REMOVE" and "endBound" not in inside
+    assert [inside[k]["value"] for k in ("startOffsetDistance", "depth")] == pytest.approx([0.009525, 0.01905])
+    assert e["Placa: alívio de peso"]["booleanScope"]["queries"][0]["queryString"].count("qCreatedBy") == 2
+
+
+@pytest.mark.asyncio
+async def test_goes_on_after_the_limit_of_calls(modeled, monkeypatch):
+    monkeypatch.setenv("ONSHAPE_API_LIMITE", "7")
+    first = await model()
+    assert not first["ok"] and first["failed"] == "t1_tube" and len(first["features"]) == 7
+    monkeypatch.setenv("ONSHAPE_API_LIMITE", "40")
+    second = await model(resume=first["features"])
+    assert second["ok"], second
+    names = [b["feature"]["name"] for _, _, b in modeled.requests if "feature" in b]
+    assert len(names) == len(set(names)) == 13 and len(modeled.requests) == 19  # nothing twice
+
+
+@pytest.mark.asyncio
+async def test_a_different_number_of_parts_is_not_inserted(modeled):
+    modeled.parts = modeled.parts[:6]
+    payload = await model()
+    assert not payload["ok"] and payload["failed"] == "assembly" and "6 parts" in payload["error_message"]
+    assert "p1_plate" in payload["features"] and not any(end == "transformedinstances" for _, end, _ in modeled.requests)

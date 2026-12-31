@@ -119,7 +119,7 @@ call.
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
-- generate_set — plates, tubes and spacers that fit together, from one master sketch. The plan is free.
+- generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -2819,8 +2819,11 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="generate_set",
             description=(
-                "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. It sends NOTHING to "
-                "Onshape: it returns a drawing, weights, screw grips and warnings, for the plan the user approves. Moving a hole "
+                "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. WITHOUT documentId it "
+                "sends NOTHING to Onshape: it returns a drawing, weights, screw grips and warnings, for the plan the user approves, and "
+                "`calls`, what the model costs. WITH documentId, workspaceId and elementId of an EMPTY Part Studio (only after "
+                "approval) it creates native, editable features there, and a new assembly with every part in place, locked in one "
+                "group. If it stops midway, such as at the limit of calls, call it again with the same input and `resume`. Moving a hole "
                 "of the master sketch moves every part that uses it; heights (`z`) are numbers of each extrude and do not follow "
                 "a change of thickness. It refuses parts in the same place and warns about loose parts, covered holes and screws "
                 "across a gap.\n\n"
@@ -2881,6 +2884,10 @@ async def list_tools() -> list[Tool]:
                             "material": {**_MATERIAL, "description": "For the weight only. No default"},
                         }},
                     },
+                    "resume": {"type": "object", "description": "`features` of the answer that stopped. Leave out the `failed` one if you deleted it"},
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
                 "required": ["name", "holes"],
             },
@@ -3276,15 +3283,18 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
         return []
 
 
-async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict]) -> list[ImageContent]:
+async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict], resume: dict | None = None) -> list[ImageContent]:
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
     ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
-    bodies to cut, all through or by `depth`; `start` is mm above the sketch). `ext:<key>/` in a sketch ref points at the sketch of that step.
+    bodies to cut, all through or by `depth`; `start` is mm above the sketch). The keys in
+    `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
-    payload["features"] = done = {}
+    payload["features"] = done = dict(resume or {})
     for step in steps:
+        if step["key"] in done:
+            continue
         if "sketch" in step:
             entities, constraints = step["sketch"]
             builder = SketchBuilder(name=step["name"], plane=SketchPlane[step["plane"].upper()],
@@ -3313,6 +3323,30 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
     return await _measures_and_image(payload, where)
+
+
+async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int) -> None:
+    """Put every part of a Part Studio in a new assembly, where they are, locked in one group. 5 calls."""
+    document_id, workspace_id, part_studio = where
+    done = payload["features"]
+    try:
+        parts = [p for p in await partstudio_manager.get_parts(*where) if p.get("bodyType", "solid") == "solid"]
+        if len(parts) != bodies:
+            raise ValueError(f"the Part Studio has {len(parts)} parts and the plan has {bodies}: nothing was inserted")
+        if "assembly" not in done:
+            done["assembly"] = (await assembly_manager.create_assembly(document_id, workspace_id, name))["id"]
+        target = (document_id, workspace_id, done["assembly"])
+        if "instances" not in done:
+            rows = await _add_instances(assembly_manager, *target, [
+                {"partStudioElementId": part_studio, "partId": p["partId"], "fixed": i == 0} for i, p in enumerate(parts)])
+            done["instances"] = [r["instance_id"] for r in rows]
+        if "group" not in done:
+            result = await apply_assembly_feature_and_check(client, *target, build_mate_group(done["instances"], name))
+            if result.status != "OK":
+                raise ValueError(f"group: {result.status}: {result.error_message}")
+            done["group"] = result.feature_id
+    except Exception as e:  # the parts exist: report them
+        payload.update(ok=False, failed="assembly", error_message=str(e))
 
 
 async def _sketch_is_on_face(
@@ -6221,7 +6255,9 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
             if all(where):
                 steps = plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
-                images = await _create_features(payload, where, steps) or images
+                images = await _create_features(payload, where, steps, arguments.get("resume")) or images
+                if name == "generate_set" and payload["ok"]:
+                    await _assemble(payload, where, arguments["name"], part["bodies"])
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:

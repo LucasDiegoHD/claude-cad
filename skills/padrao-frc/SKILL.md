@@ -320,6 +320,16 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
   `add_assembly_instances` insere e posiciona todas numa chamada.
 - Prefira peça simétrica, que serve dos dois lados só com translação. Peça
   girada anda para o lado contrário quando uma variável de posição muda.
+- Placas, tubos e espaçadores que se encaixam saem de `generate_set`: um
+  `Master Sketch` com os furos, as peças presas a ele e o assembly com um
+  grupo. Mostre no plano o desenho, os avisos, o aperto dos parafusos e o
+  custo (`calls`). Se passar de 20 chamadas, diga antes: a criação para e
+  continua com `resume`, depois que a pessoa liberar.
+- No `generate_set` as peças acompanham os furos do `Master Sketch`, mas as
+  alturas não acompanham a espessura: mudou a espessura, gere de novo. Chapa a
+  90°, furo na lateral do tubo, motor e rolamento ficam de fora.
+- Em conjunto há um espaçador em cada furo, para acompanhar o furo. Fora dele,
+  modele um de cada medida e repita no assembly. [equipe, 2026-12-31]
 - Mínimo de mates. Peças estáticas juntas; uma submontagem por conjunto que
   se move.
 - Parafuso atravessando tubo de 1/16" pede crush block.
