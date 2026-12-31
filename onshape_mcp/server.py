@@ -41,6 +41,7 @@ from .builders.belts import generate_belts
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .builders.tube_converter import build_tube_converter
+from .api.assemble import TYPES as _JOINTS, assemble, plan_mechanism
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
 from .api.plate_read import changed_holes, read_plate, remember_holes
@@ -187,6 +188,7 @@ list_entities, or from create_offset_plane).
 - create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
+- assemble_mechanism — parts, groups, mates with limits and motion in one command. The plan is free.
 - check_plan — overlaps, screws and heads of a plan against the remembered assembly, before creating. Free.
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
 - Reading tools reuse earlier answers, with their date; `fresh: true` reads Onshape again after an edit by hand.
@@ -254,6 +256,7 @@ _MATE_OPTIONS = {
 _LENGTH = {"type": ["number", "string"]}
 _GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set, "generate_layout": generate_layout,
                "generate_chassis_plate": generate_chassis_plate, "generate_belts": generate_belts}
+_SHOWN_MECHANISMS: set[str] = set()  # inputs of assemble_mechanism whose plan was shown in this run
 _READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and plate of the last lighten_plate plan
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
 _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
@@ -1260,6 +1263,39 @@ async def list_tools() -> list[Tool]:
                 "operationType": {"type": "string", "enum": ["NEW", "ADD", "REMOVE", "INTERSECT"], "description": "For bodies. Default NEW."},
                 "name": {"type": "string"},
             }, ["plane"]),
+        ),
+        Tool(
+            name="assemble_mechanism",
+            description=(
+                "Build a mechanism in an assembly in one command: insert the parts in place, delete old ones, lock the rigid sets in "
+                "groups, join them with mates that already have their limits, and move it through `positions` with an image of each one. "
+                "First call: a free plan, with the cost of each step, warnings and the free overlap check of check_plan. After the person "
+                "approves, call again with the same input and `create: true`. It costs 1 call for all the parts, 1 for the deletes, 1 "
+                "for each group and 3 for each mate. When it stops midway, call again with the same input and the `done` of the answer "
+                "as `resume`. Parts of `insert` have a `key`; groups and mates take keys or ids of instances. The first part of a mate "
+                "moves and the second stays. Name the anchor of a connector on a hole or shaft (MID_AXIS_POINT): it saves 2 calls."
+            ),
+            inputSchema=_element_schema("Assembly", {
+                "insert": {"type": "array", "items": {"type": "object", "required": ["key", "partStudioElementId"],
+                                                      "properties": {"key": {"type": "string"}, **_INSTANCE}}},
+                "delete": {**_IDS, "description": "Instances to take out, after the insert"},
+                "groups": {"type": "array", "items": {"type": "object", "required": ["name", "members"], "properties": {
+                    "name": {"type": "string"}, "members": {**_IDS, "minItems": 2}}}},
+                "mates": {"type": "array", "items": {
+                    "type": "object", "required": ["name", "type", "first", "second", "firstFaceId", "secondFaceId"], "properties": {
+                        "name": {"type": "string"}, "type": {"type": "string", "enum": list(_JOINTS)},
+                        "first": {"type": "string"}, "second": {"type": "string"},
+                        "firstFaceId": {"type": "string"}, "secondFaceId": {"type": "string"}, **_MATE_OPTIONS,
+                        **{f"{side}Offset{a}": _LENGTH for side in ("first", "second") for a in "XYZ"},
+                        "minLimit": {**_LENGTH, "description": "Degrees for REVOLUTE, mm for the others"}, "maxLimit": _LENGTH}}},
+                "positions": {"type": "array", "items": {"type": "object"},
+                              "description": "Mate name to value, such as {\"Giro\": \"-118 deg\"}. It goes back at the end"},
+                "view": {"type": "string", "description": "Image at each position, or at the end: iso, right, top..."},
+                "screws": {"type": "array", "items": {"type": "object"}, "description": "For the check only, as in check_plan"},
+                "ignore": {**_IDS, "description": "Instances to leave out of the check"},
+                "create": {"type": "boolean", "default": False},
+                "resume": {"type": "object", "description": "`done` of the answer that stopped midway"},
+            }, []),
         ),
         Tool(
             name="check_plan",
@@ -6743,6 +6779,47 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:
             logger.exception("%s failed", name)
+            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
+
+    elif name == "assemble_mechanism":
+        try:
+            where = tuple(arguments[k] for k in ("documentId", "workspaceId", "elementId"))
+            key = json.dumps({k: v for k, v in arguments.items() if k not in ("create", "resume")}, sort_keys=True)
+            with remembering("only"):
+                try:
+                    root = (await assembly_manager.get_assembly_definition(*where)).get("rootAssembly") or {}
+                    existing = {i["id"] for i in root.get("instances") or []}
+                except NotRemembered:
+                    existing = None
+            resume = arguments.get("resume")
+            plan = plan_mechanism(arguments, None if resume else existing)
+            payload, images = {"tool": name, "ok": True, "created": False, "plan": plan}, []
+            if arguments.get("create") and (resume or key in _SHOWN_MECHANISMS):
+                async def mate(spec: dict) -> FeatureApplyResult:
+                    return await _create_mate(client, dict(zip(("documentId", "workspaceId", "elementId"), where), **spec), MateType[spec["type"]])
+
+                async def picture(row: dict) -> None:
+                    try:
+                        for v in await shaded_view_manager.render_assembly_views(*where, views=[arguments["view"]]):
+                            row["image_id"] = v.image_id
+                            images.append(ImageContent(type="image", mimeType="image/png",
+                                                       data=base64.b64encode(get_image(v.image_id)).decode("ascii")))
+                    except Exception as e:  # noqa: BLE001  the assembly itself is still good
+                        row["image_error"] = str(e)
+
+                payload.update(created=True, **await assemble(client, where, arguments, plan, mate, picture))
+            else:
+                _SHOWN_MECHANISMS.add(key)
+                if existing is None:
+                    plan["warnings"].append("A montagem não está na memória: ids e batidas não foram conferidos.")
+                if arguments.get("insert") or arguments.get("screws"):
+                    payload["check"] = await _plan_check(
+                        {**{k: arguments.get(k) for k in ("insert", "screws", "ignore")}, "remove": arguments.get("delete")}, where)
+                if arguments.get("create"):
+                    payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
+            return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
+        except Exception as e:
+            logger.exception("assemble_mechanism failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     elif name == "lighten_plate":

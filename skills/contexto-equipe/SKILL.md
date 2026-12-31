@@ -105,6 +105,9 @@ aba pela API custa uma chamada.
 
 ## Onshape: o que já deu errado
 
+- **Cota quase no fim:** em 31/12/2026 a conta estava em 2.393 de 2.500. Ferramenta
+  nova se testa no simulador (`tests/onshape_sim.py`), nunca no Onshape. Antes de
+  gastar: `check_plan`, plano com custo, aprovação e `set_api_balance` com o teto.
 - **`429 Too Many Requests`** não é a cota anual: é um limite por tempo, e a
   mensagem diz quantos minutos esperar. Chamada recusada não conta na cota.
   Não insista antes do prazo. É comum na leitura de medidas que os geradores

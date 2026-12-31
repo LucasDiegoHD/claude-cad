@@ -330,6 +330,8 @@ The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person ra
 
 ## Mechanisms
 
+`assemble_mechanism` does all the steps below in one command, with a free plan first and `resume` when it stops midway. Use the single tools to repair or to add one thing.
+
 1. Insert the parts already in position, with one part `fixed: true`.
 2. Lock each rigid set with `create_mate_group`.
 3. One slider or revolute per motion, with `minLimit` and `maxLimit`. On a hole

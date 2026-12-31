@@ -39,9 +39,9 @@ def _instance(spec: Dict[str, Any], document_id: str) -> Dict[str, Any]:
 
 async def add_instances(
     assemblies: AssemblyManager, document_id: str, workspace_id: str, element_id: str,
-    specs: List[Dict[str, Any]],
+    specs: List[Dict[str, Any]], names: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Returns one row per spec, in order. Onshape inserts all of them or none."""
+    """Returns one row per spec, in order. Onshape inserts all of them or none. `names` costs one more call."""
     where = (document_id, workspace_id, element_id)
     groups = [{"transform": placement(s), "instances": [_instance(s, document_id)]} for s in specs]
     answer = await assemblies.client.post(
@@ -53,6 +53,8 @@ async def add_instances(
         raise RuntimeError(
             "Onshape accepted the insert but did not return the instance ids. "
             "Read them with get_assembly and do not send the insert again.")
+    if not names:
+        return [{"instance_id": i} for i in ids]
     doc = await assemblies.get_assembly_definition(*where)
-    names = {i["id"]: i.get("name") for i in doc.get("rootAssembly", {}).get("instances", [])}
-    return [{"instance_id": i, "name": names.get(i)} for i in ids]
+    titles = {i["id"]: i.get("name") for i in doc.get("rootAssembly", {}).get("instances", [])}
+    return [{"instance_id": i, "name": titles.get(i)} for i in ids]
