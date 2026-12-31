@@ -3061,11 +3061,18 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
     """Put the measures of each body in `payload` and return one iso image. 2 calls."""
     try:
         payload["measures"] = await custom_feature_manager.check(*where)
+    except Exception as e:  # FeatureScript has its own rate limit: mass properties still answer
+        payload["check_error"] = str(e)
+        try:
+            payload["mass_properties"] = await measurement_manager.mass_properties_part_studio(*where)
+        except Exception as e2:
+            payload["check_error"] += f" | {e2}"
+    try:
         view = (await shaded_view_manager.render_part_studio_views(*where, views=["iso"]))[0]
         return [ImageContent(type="image", mimeType="image/png",
                              data=base64.b64encode(get_image(view.image_id)).decode("ascii"))]
     except Exception as e:  # the model is already changed or checked: keep the rest of the answer
-        payload["check_error"] = str(e)
+        payload["image_error"] = str(e)
         return []
 
 

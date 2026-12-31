@@ -9,6 +9,7 @@ from onshape_mcp import server
 from onshape_mcp.api import client as client_module
 from onshape_mcp.api.client import OnshapeCredentials, OnshapeClient
 from onshape_mcp.api.custom_features import CustomFeatureManager
+from onshape_mcp.api.measurements import MeasurementManager
 from onshape_mcp.api.partstudio import PartStudioManager
 from onshape_mcp.api.rendering import ShadedViewManager
 
@@ -27,6 +28,7 @@ def onshape(monkeypatch):
     class Fake:
         requests = []
         status = "OK"
+        limited = False
         stored = {"btType": "BTMFeature-134", "featureId": "F", "name": "Nome do usuario", "featureType": "placa",
                   "namespace": "eFS::mold", "parameters": [
                       {"btType": "BTMParameterQuantity-147", "parameterId": "espessura", "expression": "5 mm"},
@@ -41,6 +43,10 @@ def onshape(monkeypatch):
         fake.requests.append((r.method, end, body))
         if end == "featurespecs":
             out = {"featureSpecs": [{"featureType": "placa", "sourceMicroversionId": "new"}]}
+        elif end == "featurescript" and fake.limited:
+            return httpx.Response(429, headers={"Retry-After": "13301"}, json={})
+        elif end == "massproperties":
+            out = {"bodies": {"-all-": {"volume": [1, 1, 1]}}}
         elif end == "featurescript":
             out = {"result": {"btType": "BTFSValueArray", "value": [{"btType": "BTFSValueMap", "value": [
                 {"key": {"btType": "BTFSValueString", "value": "volume_mm3"}, "value": number(20897)}]}]}}
@@ -61,6 +67,7 @@ def onshape(monkeypatch):
     c = OnshapeClient(OnshapeCredentials(access_key="k", secret_key="s", base_url="https://x"))
     c._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
     monkeypatch.setattr(server, "client", c)
+    monkeypatch.setattr(server, "measurement_manager", MeasurementManager(c))
     monkeypatch.setattr(server, "partstudio_manager", PartStudioManager(c))
     monkeypatch.setattr(server, "custom_feature_manager", CustomFeatureManager(c))
     monkeypatch.setattr(server, "shaded_view_manager", ShadedViewManager(c))
@@ -156,3 +163,13 @@ async def test_final_check_costs_five_calls(onshape):
     out = await server.call_tool("check_part_studio", where)
     assert json.loads(out[0].text)["measures"] == [{"volume_mm3": 20897}]
     assert len(out) == 2 and len(onshape.requests) == 5
+
+
+@pytest.mark.asyncio
+async def test_featurescript_limit_still_gives_volume_and_image(onshape):
+    """Seen live on 2026-12-30: the part was made and only the FeatureScript check got a 429."""
+    onshape.limited = True
+    payload, images = await call()
+    assert payload["ok"] and "429" in payload["check_error"]
+    assert payload["mass_properties"]["bodies"]["-all-"]["volume"] == [1, 1, 1]
+    assert len(images) == 1
