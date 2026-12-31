@@ -166,7 +166,7 @@ async def test_the_screws_go_from_a_free_plan_to_the_assembly(sim):
 
 SUBS = {
     "subassemblies": [
-        {"name": "0210-A-Base", "fixed": True, "insert": ARM["insert"][:2]},
+        {"name": "0210-A-Base", "insert": ARM["insert"][:2]},
         {"name": "0220-A-Braço", "insert": [{k: v for k, v in i.items() if k != "fixed"} for i in ARM["insert"][2:]]}],
     "mates": ARM["mates"],
 }
@@ -182,7 +182,7 @@ async def test_each_set_becomes_a_subassembly_and_the_mate_reaches_inside(sim):
     base, arm = (out["done"]["steps"][f"{s['name']}: criar"] for s in SUBS["subassemblies"])
     assert [bool(i.get("isFixed")) for i in sim.assemblies[base][0].values()] == [True, False]
     assert [bool(i.get("isFixed")) for i in sim.assemblies[arm][0].values()] == [True, False]
-    assert [bool(i.get("isFixed")) for i in sim.instances.values()] == [True, False]
+    assert not any(i.get("isFixed") for i in sim.instances.values()) and "Fix" in plan["plan"]["warnings"][0]
     ids, inside = out["done"]["instances"], out["done"]["inside"]
     first = next(f for f in sim.features.values() if f["name"] == "Giro - MC1")
     assert json.dumps([ids["0220-A-Braço"], inside["braco"][1]]) in json.dumps(first)

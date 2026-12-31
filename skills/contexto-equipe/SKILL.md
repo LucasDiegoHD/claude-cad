@@ -170,12 +170,18 @@ aba pela API custa uma chamada.
   gira e um `create_revolute_mate`. Esse comando aceita só instância direta; para peça
   dentro de submontagem, use `assemble_mechanism` com `subassemblies`.
 - `assemble_mechanism` com `subassemblies`: submontagem de 2 peças, inserção e giro com
-  limites apontando para uma peça dentro dela, em 7 chamadas, como no plano.
+  limites apontando para uma peça dentro dela, em 7 chamadas, como no plano. O Onshape
+  ignora `fixed` em submontagem: o mate moveu a base. Fixe a base à mão, com Fix.
+- `TOP_AXIS_POINT` e `BOTTOM_AXIS_POINT` seguem o eixo do furo, não o "para cima" do robô:
+  em duas placas deitadas saíram trocados. Confira a posição depois do mate.
+- `assemble_mechanism` com `delete` e `move`: os dois em 1 chamada.
+- `plan_hardware`: achou os furos de três placas, uma delas solta e duas na submontagem, em
+  2 chamadas de leitura.
 - `update_feature` com `features`: duas espessuras em 3 chamadas.
 - `use_template`: cópia de aba dentro do mesmo documento, em 1 chamada.
 
 Só com testes no computador: `use_template` para outro documento ou trocando medidas;
-`assemble_mechanism` com `delete` e `move` juntos; `plan_hardware`; a vista de cima do `generate_layout` acompanhando a lateral; `lighten_plate` criando sozinho as nervuras até os
+colocar na montagem os parafusos do `plan_hardware`; a vista de cima do `generate_layout` acompanhando a lateral; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao

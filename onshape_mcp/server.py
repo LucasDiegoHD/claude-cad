@@ -282,7 +282,7 @@ _INSTANCE = {
     "documentId": {"type": "string", "description": "Only for another document"},
     "versionId": {"type": "string", "description": "Required with documentId"},
     "configuration": {"type": "string", "description": "id=value;id=value"},
-    "fixed": {"type": "boolean", "description": "Ground it. Fix one part of the assembly."},
+    "fixed": {"type": "boolean", "description": "Ground it. Fix one part of the assembly. Onshape ignores it for an assembly inserted in another"},
     **_PLACE,
 }
 _CONTOUR = {
@@ -1304,7 +1304,7 @@ async def list_tools() -> list[Tool]:
                                                       "properties": {"key": {"type": "string"}, **_INSTANCE}}},
                 "subassemblies": {"type": "array", "description": "Name them as 0210-A-Base, 0220-A-Braço", "items": {
                     "type": "object", "required": ["name", "insert"], "properties": {
-                        "name": {"type": "string"}, "fixed": {"type": "boolean", "description": "It does not move in the main assembly"},
+                        "name": {"type": "string"},
                         "insert": {"type": "array", "minItems": 1, "description": "Placed as in the main assembly. The first one is fixed inside, or the one with `fixed`",
                                    "items": {"type": "object", "required": ["key", "partStudioElementId"],
                                              "properties": {"key": {"type": "string"}, **_INSTANCE}}}}}},

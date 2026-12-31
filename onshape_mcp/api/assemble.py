@@ -70,6 +70,9 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     loose = [k for k in keys if k not in used]
     if loose:
         warnings.append(f"Peças que ficam soltas, sem grupo nem mate: {', '.join(loose)}.")
+    if subs:  # Onshape takes isFixed for an assembly, answers OK and ignores it (seen on 2026-12-31)
+        warnings.append("Nenhuma submontagem fica fixa, e um mate pode mover a base. No Onshape, clique com o botão direito na submontagem "
+                        "parada e escolha Fix. Para já nascer fixa, coloque a base como peças em `insert`, com `fixed` em uma delas.")
     steps = []
     for s in subs:
         create, parts, lock = _steps(s["name"])
@@ -148,7 +151,7 @@ async def assemble(
                     await feature(step, await apply_assembly_feature_and_check(client, *inner, build_mate_group(members, sub["name"])))
             elif step == "insert":
                 # Its parts are placed in the coordinates of the main assembly, so it goes in at the origin.
-                whole = [{"partStudioElementId": done["steps"][_steps(s["name"])[0]], "isAssembly": True, "fixed": s.get("fixed")}
+                whole = [{"partStudioElementId": done["steps"][_steps(s["name"])[0]], "isAssembly": True}
                          for s in spec.get("subassemblies") or []]
                 rows = await add_instances(assemblies, *where, [*(spec.get("insert") or []), *whole], names=False)
                 done["instances"] = {k: r["instance_id"] for k, r in zip(_keys(spec), rows)}
