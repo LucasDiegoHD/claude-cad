@@ -459,3 +459,16 @@ def test_render_draws_the_arc_between_its_ends_not_the_rest_of_the_circle():
 
     assert quadrants(arc) == {(True, True)}
     assert (False, False) in quadrants({**arc, "clockwise": True})
+
+
+def test_every_constraint_of_a_sketch_has_an_id_of_its_own():
+    """Without ids the Onshape page shows only one dimension, and changing it breaks the sketch."""
+    from onshape_mcp.builders.sketch import SketchBuilder, SketchPlane
+
+    builder = SketchBuilder(name="S", plane=SketchPlane.TOP, plane_id="JDC")
+    builder.add_entity_spec({"id": "a", "type": "circle", "center": [0, 0], "radius": 5})
+    for spec in ({"type": "DIAMETER", "entity": "a", "value": 10, "id": "restricao_0"},
+                 {"type": "COINCIDENT", "entities": ["a.center", "ext:origin"]}, {"type": "COINCIDENT", "entities": ["a.center", "ext:origin"]}):
+        builder.add_constraint_spec(spec)
+    ids = [c["entityId"] for c in builder.build()["feature"]["constraints"]]
+    assert ids[0] == "restricao_0" and len(set(ids)) == 3 and all(ids)

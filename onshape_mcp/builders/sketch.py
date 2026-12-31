@@ -4,7 +4,7 @@ import math
 from typing import Any, Dict, List, Tuple, Optional, Union
 from enum import Enum
 
-from .sketch_constraints import face_query
+from .sketch_constraints import face_query, with_ids
 from ._units import parse_angle, parse_length
 
 
@@ -1204,6 +1204,6 @@ class SketchBuilder:
                     }
                 ],
                 "entities": self.entities,
-                "constraints": self.constraints,
+                "constraints": with_ids(self.constraints),
             }
         }

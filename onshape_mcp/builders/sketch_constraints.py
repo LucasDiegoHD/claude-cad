@@ -517,6 +517,23 @@ def serialize(
     return out
 
 
+def with_ids(constraints: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The same constraints, each one with an id of its own.
+
+    The Onshape page takes constraints without an id for the same one: it shows only one of their
+    dimensions, and changing it breaks the sketch. The solver on the server does not mind.
+    """
+    used, n, out = {c.get("entityId") for c in constraints}, 0, []
+    for c in constraints:
+        if not c.get("entityId"):
+            while (name := f"restricao_{n}") in used:
+                n += 1
+            used.add(name)
+            c = {**c, "entityId": name}
+        out.append(c)
+    return out
+
+
 def _seed_point(ref: str, wire_entities: List[Dict[str, Any]]) -> Optional[tuple]:
     """Seed (x, y) in meters of a point ref, or None if `ref` is not a point."""
     if ref == "ext:origin":

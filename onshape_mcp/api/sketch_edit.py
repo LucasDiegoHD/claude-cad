@@ -339,7 +339,7 @@ async def edit_sketch(
     # merge. Preserves the user's `id` as the wire-level entityId so the
     # cascade / remove-by-id logic in _merge resolves cleanly.
     from ..builders.sketch import serialize_entity_spec
-    from ..builders.sketch_constraints import serialize as serialize_constraint
+    from ..builders.sketch_constraints import serialize as serialize_constraint, with_ids
 
     serialized_add_entities: List[Dict[str, Any]] = []
     for i, spec in enumerate(add_entities):
@@ -388,7 +388,7 @@ async def edit_sketch(
     # round-trip via apply_feature_and_check(update).
     merged_target = dict(target)
     merged_target["entities"] = merged_entities
-    merged_target["constraints"] = merged_constraints
+    merged_target["constraints"] = with_ids(merged_constraints)
 
     apply_result = await apply_feature_and_check(
         client,
