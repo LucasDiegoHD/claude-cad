@@ -130,7 +130,7 @@ and what was learned about Onshape.
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
-- generate_layout — layout (master sketch) of the robot or mechanism, side and top. The plan is free, 2 calls. Before generate_set.
+- generate_layout — layout (master sketch) of the robot or mechanism, one small sketch for each subject. The plan is free, 1 call for each sketch. Before generate_set.
 - generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
 - generate_chassis_plate — bottom plate of a square MK4i swerve chassis. The plan is free, native features in 10 to 16 calls.
 - lighten_plate — triangular pockets in a plate as it is now, with the holes the team added. Run it again after a change.
@@ -2981,16 +2981,16 @@ async def list_tools() -> list[Tool]:
                 "Draw the layout (master sketch) of a robot or mechanism as FRCDesign.org teaches: drivetrain, bumper, floor, game piece, "
                 "rollers, motors, gears, belts, chains, pivot, open and stowed. Do it before generate_set. WITHOUT documentId it sends "
                 "NOTHING to Onshape and returns a drawing for the user to approve. WITH documentId, workspaceId and elementId of an empty "
-                "Part Studio (only after approval) it creates up to 2 native sketches, 1 call each. Never put plate shapes or screw holes "
-                "here. The origin is the robot center on the floor. Side view (Right plane): [forward, up]. Top view (Top plane): "
+                "Part Studio (only after approval) it creates native sketches, 1 call each. Use one small sketch for each subject, as top teams "
+                "do: drivetrain, limits, game piece path, each mechanism, its drive. Never put plate shapes or screw holes here. The origin is the robot center on the floor. Side view (Right plane): [forward, up]. Top view (Top plane): "
                 "[across, forward]. Bare numbers are mm. `at` is always measured from the origin; `from` is only what the dimension hangs "
                 "from, so moving that one moves this. An item of the top view may hang from one of the side view: it follows its "
                 "forward position."
             ),
-            inputSchema={"type": "object", "required": ["name", "items"], "properties": {
-                "name": {"type": "string"},
+            inputSchema={"type": "object", "required": ["items"], "properties": {
                 "items": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id"], "properties": {
                     "id": {"type": "string", "description": "Letters without accents and digits, such as roloCoral. It is the label of the drawing"},
+                    "sketch": {"type": "string", "description": "Name of its sketch, such as Chassi lateral. A sketch has one view and hangs from the ones before it"},
                     "view": {"type": "string", "enum": ["side", "top"], "description": "Default side"},
                     "shape": {"type": "string", "enum": ["circle", "box", "line"], "description": "Default circle"},
                     "kind": {"type": "string", "enum": list(LAYOUT_KINDS), "description": "Color. Default shaft"},
@@ -2998,17 +2998,18 @@ async def list_tools() -> list[Tool]:
                     "from": {"type": "string", "description": "An item above it. box.0 to box.3 are corners, counterclockwise from the lowest left; line.1 is its end. Default: the origin"},
                     "centers": {"type": "boolean", "description": "Dimension the center distance to `from`, for shafts joined by gears, belt or chain"},
                     "d": {**_LENGTH, "description": "Diameter of a circle. Pitch diameter for gears, sprockets and pulleys"},
-                    "size": {"type": "array", "description": "[width, height] of a box"},
+                    "size": {"type": "array", "description": "[width, height] of a box. The id of a box above it means as long as the width of that box"},
                     "to": {"type": "array", "description": "End of a line. null in one axis: same as its start"},
                     "dashed": {"type": "boolean", "description": "Construction. Default true for frame, game and limit"},
                 }}},
-                "loops": {"type": "array", "description": "Belts and chains, around 2 pitch circles", "items": {
+                "loops": {"type": "array", "description": "Belts and chains, around 2 pitch circles of the same sketch", "items": {
                     "type": "object", "required": ["around"], "properties": {
                         "around": {"type": "array", "items": {"type": "string"}}, "kind": {"type": "string", "enum": ["belt", "chain"]}}}},
-                "stowed": {"type": "object", "required": ["pivot", "angle", "items"],
-                           "description": "Dashed copies of circles, turned about the pivot. They follow the open position", "properties": {
-                               "pivot": {"type": "string"}, "angle": {"type": "number", "description": "Degrees, counterclockwise"},
-                               "items": {"type": "array", "items": {"type": "string"}}}},
+                "states": {"type": "array", "description": "Other positions of what turns, such as stowed: each one is a sketch with dashed copies of circles, which follow the drawn position", "items": {
+                    "type": "object", "required": ["name", "pivot", "angle", "items"], "properties": {
+                        "name": {"type": "string", "description": "Name of its sketch, such as Intake recolhido"}, "pivot": {"type": "string"},
+                        "angle": {"type": "number", "description": "Degrees from the drawn position, counterclockwise"},
+                        "items": {"type": "array", "items": {"type": "string"}}}}},
                 "resume": {"type": "object", "description": "`features` of the answer that stopped"},
                 "documentId": {"type": "string"}, "workspaceId": {"type": "string"},
                 "elementId": {"type": "string", "description": "Part Studio element ID"},

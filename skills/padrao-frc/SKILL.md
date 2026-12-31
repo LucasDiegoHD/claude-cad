@@ -51,9 +51,9 @@ raios, espessura, alívio) valem nos dois.
 
 No modo completo:
 
-- **Até 2 sketches por conjunto**, um por vista, com limites, vizinhos e todos
-  os contornos de peça. Contornos que se cruzam dividem as regiões: evite, ou
-  marque um ponto em cada pedaço.
+- **Um sketch pequeno por assunto** no layout, com nome, em vez de um sketch com
+  tudo. Contornos de peça que se cruzam dividem as regiões: evite, ou marque um
+  ponto em cada pedaço. [FD best-practices/master-sketch-setup] [equipe, 2026-12-31]
 - **Nenhum plano extra.** A altura vem de `startOffset`; o contorno, de
   `regionPoints`. Sketch ou plano a mais só com o motivo escrito no plano.
 - Corte com `THROUGH_ALL` leva sempre `targetFeatureIds`, para não furar a peça
@@ -111,8 +111,8 @@ plano, responda; se não souber, pergunte ao usuário:
    deslocamento lateral) e mostre os números no plano, para o usuário
    confirmar. Sem essa medida, pergunte; não centralize por falta de dado.
    [equipe, 2026-12-30]
-2. `Master Sketch`, no modo completo, mesmo para uma peça só: até 2 sketches,
-   descritos em "Como montar o Master Sketch". [equipe, 2026-12-30]
+2. `Master Sketch`, no modo completo, mesmo para uma peça só,
+   como descrito em "Como montar o Master Sketch". [equipe, 2026-12-30]
 3. Um extrude por peça, a partir do `Master Sketch`. Os exemplos fazem
    parecido: um sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
 4. Peças que dependem da primeira: segunda chapa, gusset, espaçador "até a
@@ -140,8 +140,11 @@ Fontes [Simplex]: Part Studios "PS DriveTrain Nacional", "PS SuperEstrutura
 Nacional" e "PS Shooter" do time. Esse robô cabe em 360 mm: copie o método,
 não as medidas.
 
-- **Até 2 sketches, um por vista**, com nome. [equipe, 2026-12-30] O FRCDesign
-  e o Simplex separam um sketch por assunto; a equipe junta por causa da cota.
+- **Vários sketches pequenos, um por assunto**, com nome: chassi lateral, limites,
+  caminho da peça de jogo, cada mecanismo, a transmissão dele, cada posição do que
+  se move, e as vistas de cima. [FD best-practices/master-sketch-setup] [Simplex]
+  O limite de 2 sketches era só para economizar chamadas e não vale mais.
+  [equipe, 2026-12-31]
 - O que entra, nesta ordem, só o que a peça precisa:
   1. Limites, só com linhas de construção, em **três vistas**: base (Top),
      longitudinal (Right) e transversal (Front), centrados na origem. No
@@ -178,6 +181,16 @@ não as medidas.
   [FD best-practices/master-sketch-setup] [equipe, 2026-12-31]
 - Use o `generate_layout`: vista lateral no plano Right (frente para a direita,
   chão em zero) e vista de cima no Top, presa à lateral.
+- Intake por cima do bumper: [FD stage2/2c]
+  - a peça de jogo passa **por baixo** do primeiro rolo e sobe por fora do bumper.
+    Confira o contato com os rolos em todo o caminho, não só em um ponto;
+  - peça baixa e dura, como um tubo de 4.5", precisa de rampa no braço: sem ela, o
+    rolo que deixa a peça passar não a alcança encostada no bumper; [cálculo, 2026-12-31]
+  - peça dura pede rolo macio, e peça macia pede rolo rígido;
+  - velocidade na superfície do rolo: pelo menos o dobro da velocidade do robô;
+  - recolhido, cabe dentro do quadro. O pivô fica em chapas presas a um tubo do chassi;
+  - o motor dos rolos fica na base, e o eixo do pivô leva a força até eles;
+  - redução do pivô entre 30:1 e 42:1, com os dois lados movidos pelo mesmo eixo.
 - Peça isolada: limites, drivetrain e o mecanismo onde ela prende bastam.
   [critério] Se o mecanismo se move, mostre os dois extremos.
 
@@ -446,7 +459,7 @@ sketch e de `test_variable`:
 - [ ] Todo furo está na tabela da seção 5 ou justificado no plano.
 - [ ] Material além da borda de cada furo #10 ≥ 0.25".
 - [ ] Contorno externo sem canto vivo.
-- [ ] No máximo 2 sketches e nenhum plano extra, ou o motivo está no plano.
+- [ ] Layout com um sketch por assunto, e nenhum plano extra sem motivo no plano.
 - [ ] O `Master Sketch` vem antes das peças e mostra limites, drivetrain e
       mecanismo, com os extremos do movimento.
 - [ ] A peça está na posição que ocupa no robô.

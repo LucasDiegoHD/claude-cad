@@ -68,7 +68,7 @@ da pessoa vence qualquer preferência abaixo.
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
 | Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 7; 7 ou 8 para refazer |
-| Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 2 |
+| Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 1 por sketch |
 | Peças que se encaixam, com rolamento, eixo e engrenagem | `generate_set` com `components` | o plano informa em `calls`; componente não soma |
 | Distância entre eixos, redução, correia e corrente | `plan_transmission` | 0 |
 | Medir peça nova da biblioteca para o `generate_set` | `find_cots`, `find_library_parts`, `read_component` | até 3 por peça, uma vez só |
@@ -110,10 +110,11 @@ aba pela API custa uma chamada.
   linhas presas umas às outras em cadeia. Com os pontos medidos direto da origem,
   o mesmo desenho foi aceito. Sem resposta, a feature pode ter sido criada: olhe a
   lista antes de tentar de novo.
-- **ANGLE:** um layout com três cotas de ângulo foi aceito e ficou preto, mas deu
-  `Sketch could not be solved` quando a pessoa trocou outra cota. Prefira
-  distâncias. Sketch aceito não prova que ele aguenta mudança: peça à pessoa que
-  troque uma cota.
+- **Layout vermelho ao trocar uma cota na tela:** o `MS Lateral`, com 133 restrições,
+  foi aceito e ficou preto, mas deu `Sketch could not be solved` com a cota nova. A
+  causa não foi achada. Não era o ângulo: sem ele, falhou igual. As mesmas restrições,
+  com a mesma cota, foram resolvidas por `eval_featurescript` no plano Right. Sketch
+  aceito não prova que ele aguenta mudança: troque uma cota antes de seguir.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
 - **Parou no meio:** mande `resume` ao `generate_set`. Se uma feature ficou
@@ -148,11 +149,11 @@ aba pela API custa uma chamada.
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-- `generate_layout`: layout de intake com 2 sketches em 2 chamadas, linhas pretas
-  e na posição certa. Trocar uma cota falhou por causa do ângulo.
+- `generate_layout`: a versão antiga, com 2 sketches, foi criada com linhas pretas e
+  na posição certa, mas ficou vermelha ao trocar uma cota.
 
-Só com testes no computador: a posição recolhida do `generate_layout` sem ângulo,
-e a vista de cima acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
+Só com testes no computador: o `generate_layout` com um sketch por assunto e as posições
+do que se move, e a vista de cima acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
 nesse plano; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um

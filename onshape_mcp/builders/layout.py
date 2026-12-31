@@ -1,4 +1,4 @@
-"""Draw the layout (master sketch) of a robot or mechanism in 2 sketches. Runs offline.
+"""Draw the layout (master sketch) of a robot or mechanism, one small sketch for each subject. Runs offline.
 
 The origin is the robot center on the floor. The side view lies on the Right plane: x is forward,
 y is up. The top view lies on the Top plane: x is across, y is forward. It has no plates and no
@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .plate import _loop_corners, _pair, _sized, position
 from .plate_layout import ORIGIN, Vec, _mm, _place, _text
 
-VIEWS = {"side": ("Right", "MS Lateral"), "top": ("Top", "MS Superior")}
+VIEWS = {"side": ("Right", "Lateral"), "top": ("Top", "Superior")}
 COLORS = {"frame": "#4b5563", "game": "#d6336c", "roller": "#1a7f37", "motor": "#7a3db8", "shaft": "#1f4e8c",
           "chain": "#d9730d", "gear": "#b8860b", "belt": "#008b8b", "limit": "#c00000"}
 SHAPES = ("circle", "box", "line")
@@ -70,9 +70,11 @@ class _Sketch:
 
 def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `steps` (the sketches), `report` and `png`."""
-    name, items = spec["name"], {}
-    points: Dict[str, Tuple[str, str, Vec]] = {}  # ref of the input: view, ref in its sketch, place
-    sketches = {view: _Sketch() for view in VIEWS}
+    items: Dict[str, Dict[str, Any]] = {}
+    points: Dict[str, Tuple[str, str, Vec]] = {}  # ref of the input: key of its sketch, ref in it, place
+    sketches: Dict[str, _Sketch] = {}
+    titles: Dict[str, Tuple[str, str]] = {}  # key of the sketch: its name, its view
+    reach: Dict[str, List[Vec]] = {}  # corners of what the states move, as drawn and in each one
     drawn: Dict[str, List[tuple]] = {view: [] for view in VIEWS}  # shape, geometry, kind, dashed, label
 
     def new(iid: Any) -> str:
@@ -80,17 +82,28 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"id {iid!r} must be new, with letters without accents and digits only")
         return str(iid)
 
-    def base(ref: Any, view: str) -> Tuple[str, Vec]:
+    def open_sketch(title: str, view: str) -> str:
+        key = next((k for k, (known, _) in titles.items() if known == title), f"ms{len(titles) + 1}")
+        if titles.setdefault(key, (title, view))[1] != view:
+            raise ValueError(f"sketch {title!r} has items of both views: use one sketch for each view")
+        sketches.setdefault(key, _Sketch())
+        return key
+
+    def base(ref: Any, key: str) -> Tuple[str, Vec]:
         if ref is None:
             return ORIGIN
         if ref not in points:
             raise ValueError(f"`from` {ref!r} is not above in the list. Known: {sorted(points)}")
         home, inner, p = points[ref]
-        if home == view:
+        if home == key:
             return inner, p
-        if home == "top":
-            raise ValueError(f"{ref!r} is in the top view, drawn after the side view: tie the top view to the side view instead")
-        return f"ext:{home}/{inner}", (0.0, p[0])  # seen from above, only its forward position is left
+        if titles[home][1] != titles[key][1]:
+            if titles[home][1] == "top":
+                raise ValueError(f"{ref!r} is in the top view, drawn after the side view: tie the top view to the side view instead")
+            return f"ext:{home}/{inner}", (0.0, p[0])  # seen from above, only its forward position is left
+        if list(titles).index(home) > list(titles).index(key):
+            raise ValueError(f"{ref!r} is in sketch {titles[home][0]!r}, made after {titles[key][0]!r}: a sketch hangs only from the ones before it")
+        return f"ext:{home}/{inner}", p
 
     def place(at: Any, b: Vec) -> Vec:
         x, y = at if at is not None else (None, None)
@@ -102,8 +115,9 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
         kind, dashed = item.get("kind", "shaft"), bool(item.get("dashed", item.get("kind") in ("frame", "game", "limit")))
         if view not in VIEWS or shape not in SHAPES or kind not in COLORS:
             raise ValueError(f"{iid}: view is one of {list(VIEWS)}, shape one of {SHAPES}, kind one of {list(COLORS)}")
-        sketch, (ref, b) = sketches[view], base(item.get("from"), view)
-        p, items[iid] = place(item.get("at"), b), {"view": view, "shape": shape, "kind": kind}
+        key = open_sketch(item.get("sketch") or VIEWS[view][1], view)
+        sketch, (ref, b) = sketches[key], base(item.get("from"), key)
+        p, items[iid] = place(item.get("at"), b), {"key": key, "shape": shape, "kind": kind}
         if shape == "line":
             q = place(item["to"], p)
             if math.dist(p, q) < 0.01:
@@ -112,17 +126,23 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
             sketch.add(_place(f"{iid}.start", p, ref, b))
             for axis, flat, d in zip("xy", ("VERTICAL", "HORIZONTAL"), (q[0] - p[0], q[1] - p[1])):
                 sketch.constraints.append({"type": flat, "entity": iid} if abs(d) < 1e-3 else position(f"{iid}.end", axis, [f"{iid}.start", _text(d)]))
-            points.update({iid: (view, f"{iid}.start", p), f"{iid}.1": (view, f"{iid}.end", q)})
+            points.update({iid: (key, f"{iid}.start", p), f"{iid}.1": (key, f"{iid}.end", q)})
             drawn[view].append(("line", (p, q), kind, dashed, iid))
             continue
         if shape == "box":
-            w, h = (_mm(v) for v in item["size"])
+            like = [items.get(v, {}) for v in item["size"]]  # a side as long as the width of a box above
+            w, h = (_mm(same.get("width", v)) for v, same in zip(item["size"], like))
             if min(w, h) <= 0:
                 raise ValueError(f"{iid}: `size` must be positive")
             center = f"{iid}_a.end"
             corners = [(p[0] + sx * w / 2, p[1] + sy * h / 2) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             sketch.box(iid, corners, p, dashed)
-            points.update({f"{iid}.{i}": (view, f"{iid}_{i}.start", c) for i, c in enumerate(corners)})
+            items[iid]["width"] = w
+            for side, (v, same) in enumerate(zip(item["size"], like)):
+                if same.get("width"):
+                    away = "" if same["key"] == key else f"ext:{same['key']}/"
+                    sketch.constraints[side - 2] = _pair("EQUAL", f"{iid}_{side}", f"{away}{v}_0")
+            points.update({f"{iid}.{i}": (key, f"{iid}_{i}.start", c) for i, c in enumerate(corners)})
             drawn[view].append(("box", (corners[0], corners[2]), kind, dashed, iid))
         else:
             r, center = _mm(item["d"]) / 2, f"{iid}.center"
@@ -132,7 +152,7 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
             sketch.sizes.append((iid, _text(2 * r)))
             items[iid].update(at=p, r=r)
             drawn[view].append(("circle", (p, r), kind, dashed, iid))
-        points[iid] = (view, center, p)
+        points[iid] = (key, center, p)
         d = p[0] - b[0], p[1] - b[1]
         if item.get("centers") and min(map(abs, d)) > 1e-3:
             # the center distance, and the smaller offset: the other one is what is left
@@ -141,10 +161,11 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
         else:
             sketch.add(_place(center, p, ref, b))
 
-    def circle(iid: Any, view: str | None = None) -> Dict[str, Any]:
+    def circle(iid: Any, **same: str) -> Dict[str, Any]:
         found = items.get(iid)
-        if not found or found["shape"] != "circle" or view not in (None, found["view"]):
-            raise ValueError(f"{iid!r} must be a circle of the layout, in the same view as the others")
+        if not found or found["shape"] != "circle" or same.get("key", found["key"]) != found["key"] or (
+                same.get("view", titles[found["key"]][1]) != titles[found["key"]][1]):
+            raise ValueError(f"{iid!r} must be a circle of the layout, in the same {' and '.join(same) or 'layout'} as the others")
         return found
 
     for n, loop in enumerate(spec.get("loops") or []):
@@ -152,67 +173,66 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
         if len(ids) != 2 or kind not in COLORS:
             raise ValueError("a loop goes around 2 circles")
         a = circle(ids[0])
-        view, b = a["view"], circle(ids[1], a["view"])
+        key, b = a["key"], circle(ids[1], key=a["key"])
         for side, ends in enumerate(_tangents(a["at"], a["r"], b["at"], b["r"])):
             eid = f"volta{n}_{side}"
-            sketches[view].line(eid, *ends, False)
-            sketches[view].constraints += [c for end, i in zip(("start", "end"), ids)
+            sketches[key].line(eid, *ends, False)
+            sketches[key].constraints += [c for end, i in zip(("start", "end"), ids)
                                            for c in (_pair("COINCIDENT", f"{eid}.{end}", i), _pair("TANGENT", eid, i))]
-            drawn[view].append(("line", ends, kind, False, ""))
+            drawn[titles[key][1]].append(("line", ends, kind, False, ""))
 
-    turned = spec.get("stowed")
-    if turned:
-        pivot, angle = circle(turned["pivot"]), float(turned["angle"])
+    for state in spec.get("states") or []:
+        title, pivot, angle = str(state["name"]), circle(state["pivot"]), float(state["angle"])
         if not 1 <= abs(angle) <= 179:
-            raise ValueError("stowed `angle` is between 1 and 179 degrees, positive is counterclockwise")
-        view, c, turn = pivot["view"], pivot["at"], math.radians(angle)
-        sketch, center, first = sketches[view], f"{turned['pivot']}.center", None
+            raise ValueError(f"state {title!r}: `angle` is between 1 and 179 degrees, positive is counterclockwise")
+        if title in {known for known, _ in titles.values()}:
+            raise ValueError(f"state {title!r}: there is a sketch with this name")
+        view, c, turn, first = titles[pivot["key"]][1], pivot["at"], math.radians(angle), None
+        sketch = sketches[open_sketch(title, view)]
+        center = f"ext:{pivot['key']}/{state['pivot']}.center"
 
         def equal(name: str, opened: Tuple[str, Vec, str, Vec], closed: Tuple[str, Vec, str, Vec]) -> None:
-            """The same distance, open and stowed, with one construction line in each."""
-            for eid, (ref, p, other, q) in ((f"{name}_aberto", opened), (f"{name}_fechado", closed)):
+            """The same distance in both states, with one construction line in each."""
+            for eid, (ref, p, other, q) in ((f"{name}_antes", opened), (f"{name}_depois", closed)):
                 sketch.line(eid, p, q, True)
                 sketch.constraints.extend((_pair("COINCIDENT", f"{eid}.start", ref), _pair("COINCIDENT", f"{eid}.end", other)))
-            sketch.constraints.append(_pair("EQUAL", f"{name}_aberto", f"{name}_fechado"))
+            sketch.constraints.append(_pair("EQUAL", f"{name}_antes", f"{name}_depois"))
 
-        # No ANGLE: Onshape could not solve one after another dimension changed. The first copy lies on a
-        # fixed direction, and the others keep their distances to the pivot and to it, as in a rigid body.
-        for iid in turned["items"]:
-            item, copy = circle(iid, view), f"{iid}_recolhido"
-            p, r = item["at"], item["r"]
+        # The first copy lies on a fixed direction, and the others keep their distances to the pivot and to it, as in a rigid body.
+        for iid in state["items"]:
+            item = circle(iid, view=view)
+            p, r, home = item["at"], item["r"], f"ext:{item['key']}/{iid}"
             d = p[0] - c[0], p[1] - c[1]
             if math.hypot(*d) < 0.01:
-                raise ValueError(f"stowed: {iid} is on the pivot, leave it out")
+                raise ValueError(f"state {title!r}: {iid} is on the pivot, leave it out")
             e = d[0] * math.cos(turn) - d[1] * math.sin(turn), d[0] * math.sin(turn) + d[1] * math.cos(turn)
             q = c[0] + e[0], c[1] + e[1]
-            sketch.circle(copy, q, r, True)
-            sketch.constraints.append(_pair("EQUAL", iid, copy))
-            equal(iid, (center, c, f"{iid}.center", p), (center, c, f"{copy}.center", q))
+            sketch.circle(iid, q, r, True)
+            sketch.constraints.append(_pair("EQUAL", iid, home))
+            equal(iid, (center, c, f"{home}.center", p), (center, c, f"{iid}.center", q))
             if first is None:
-                first = iid, p, q, d
+                first = iid, p, q, d, home
                 ray = c[0] + 1.25 * e[0], c[1] + 1.25 * e[1]
-                sketch.line("direcao_recolhido", c, ray, True)
-                sketch.constraints += [_pair("COINCIDENT", "direcao_recolhido.start", center),
-                                       _pair("COINCIDENT", f"{copy}.center", "direcao_recolhido")]
-                sketch.add(_place("direcao_recolhido.end", ray, center, c))
+                sketch.line("direcao", c, ray, True)
+                sketch.constraints += [_pair("COINCIDENT", "direcao.start", center), _pair("COINCIDENT", f"{iid}.center", "direcao")]
+                sketch.add(_place("direcao.end", ray, center, c))
             else:
-                one, p1, q1, d1 = first
+                one, p1, q1, d1, home1 = first
                 if abs(d[0] * d1[1] - d[1] * d1[0]) < 0.05 * math.hypot(*d) * math.hypot(*d1):
-                    raise ValueError(f"stowed: {iid} is in line with {one} and the pivot, leave it out")
-                equal(f"{iid}_{one}", (f"{one}.center", p1, f"{iid}.center", p), (f"{one}_recolhido.center", q1, f"{copy}.center", q))
-            drawn[view].append(("circle", (q, r), item["kind"], True, f"{iid} recolhido"))
+                    raise ValueError(f"state {title!r}: {iid} is in line with {one} and the pivot, leave it out")
+                equal(f"{iid}_{one}", (f"{home1}.center", p1, f"{home}.center", p), (f"{one}.center", q1, f"{iid}.center", q))
+            drawn[view].append(("circle", (q, r), item["kind"], True, f"{iid} ({title})"))
+            reach.setdefault("drawn", []).extend(_bounds("circle", (p, r)))
+            reach.setdefault(title, []).extend(_bounds("circle", (q, r)))
 
     steps = []
-    for view, (plane, title) in VIEWS.items():
-        s = sketches[view]
-        if s.entities:
-            steps.append({"key": view, "name": f"{title}: {name}", "plane": plane, "sketch": (s.entities, s.constraints + _sized("DIAMETER", s.sizes))})
-    if not steps:
-        raise ValueError("pass at least one item")
+    for key, (title, view) in sorted(titles.items(), key=lambda t: t[1][1] == "top"):
+        s = sketches[key]
+        steps.append({"key": key, "name": f"MS {title}", "plane": VIEWS[view][0], "sketch": (s.entities, s.constraints + _sized("DIAMETER", s.sizes))})
     return {"steps": steps, "png": _draw(drawn), "report": {
-        "sketches": {s["name"]: {"plane": s["plane"], "entities": len(s["sketch"][0]), "constraints": len(s["sketch"][1])} for s in steps},
+        "sketches": {s["key"]: {"name": s["name"], "plane": s["plane"], "entities": len(s["sketch"][0]), "constraints": len(s["sketch"][1])} for s in steps},
         "shafts_mm": {i: [round(v, 3) for v in item["at"]] for i, item in items.items() if "at" in item},
-        "reach_mm": {view: _reach(d) for view, d in drawn.items() if d}, "calls": len(steps),
+        "reach_mm": {name: _reach(p) for name, p in reach.items()}, "calls": len(steps),
         "not_checked": "rules of the season, what touches what, belt and chain lengths (plan_transmission)"}}
 
 
@@ -223,9 +243,8 @@ def _bounds(shape: str, g: tuple) -> List[Vec]:
     return list(g)
 
 
-def _reach(drawn: List[tuple]) -> Dict[str, List[float]]:
-    """From and to, of what is neither field nor game piece nor limit, open and stowed."""
-    points = [p for shape, g, kind, _, _ in drawn if kind not in ("game", "limit") for p in _bounds(shape, g)]
+def _reach(points: List[Vec]) -> Dict[str, List[float]]:
+    """From and to, of what a state moves."""
     return {axis: [round(min(v), 1), round(max(v), 1)] for axis, v in zip("xy", zip(*points))}
 
 
@@ -242,7 +261,7 @@ def _draw(drawn: Dict[str, List[tuple]]) -> bytes:
     image = Image.new("RGB", size, "white")
     pen, font, big = ImageDraw.Draw(image), ImageFont.load_default(15), ImageFont.load_default(20)
     floor = 0.0
-    titles = {"side": "MS Lateral (Right): frente para a direita, o zero fica no piso", "top": "MS Superior (Top): frente para cima"}
+    titles = {"side": "Vista lateral (Right): frente para a direita, o zero fica no piso", "top": "Vista de cima (Top): frente para cima"}
     for view, (x0, _, y0, y1) in spans.items():
         pen.text((pad, floor + 12), titles[view], fill="#111111", font=big)
         floor += (y1 - y0) * scale + 2 * pad
