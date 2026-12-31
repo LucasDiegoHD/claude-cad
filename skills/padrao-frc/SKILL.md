@@ -359,9 +359,11 @@ entrega.
 
 ## 9.1 Chassi swerve: chapa inferior
 
-O módulo da equipe é o SDS MK4i. O contorno e os furos das bordas quase não
-mudam de um robô para outro; os furos do meio mudam conforme o robô. Pergunte o
-tamanho do quadro, os tubos e o que vai no meio. [equipe, 2026-12-31]
+O módulo da equipe é o SDS MK4i, o quadro é sempre quadrado e a chapa é sempre
+de alumínio. O contorno e os furos das bordas quase não mudam; os do meio mudam
+conforme o robô. Pergunte em todo robô: tamanho do quadro, espessura da chapa,
+parede dos tubos, posição dos tubos atravessados e o que vai no meio. [equipe,
+2026-12-31]
 
 Medidas da chapa da 2813, com o centro do robô na origem. Servem de ponto de
 partida.
@@ -383,9 +385,15 @@ partida.
 - Quadro de outro tamanho: mantenha as medidas do canto e mude o meio. Da borda
   do quadro, o recorte começa a 8" e o último furo fica a 8.5". Do canto, o
   chanfro passa em x + y = 11". [conclusão]
-- MK4i: prende no tubo com seis parafusos #8-32 x 2.5". [guia de montagem da SDS,
-  Rev2, etapa 12] Distância da roda até a borda do quadro: confira no desenho
-  oficial, ainda não foi lida.
+- MK4i, medido da borda de fora do quadro: centro da roda a 2.625", chapa
+  principal até 6.69", módulo inteiro até 7.48". Distância entre rodas = quadro
+  - 5.25". [desenho am-4756 da AndyMark]
+- MK4i: tubo de 1" de largura e 2" de altura, com a linha de furos a 0.5" da
+  borda. A base do tubo fica a 1.75" do chão. [desenho am-4756; 1.75" = 3.75" -
+  2.00"] Prende com seis parafusos #8-32 x 2.5". [guia de montagem da SDS, Rev2]
+- O recorte a 8" deixa 0.52" até o módulo. A chapa da 2813 tem o topo a 1.75"
+  da origem, a mesma altura da base do tubo: ela vai por baixo dos tubos.
+  [conclusão]
 - Tubo e chapa usam a mesma grade de 0.5" a partir do centro do robô. O Tube
   Converter também centraliza a grade no tubo, por isso os dois combinam quando
   o tubo está centrado no robô. Confira as fileiras: o padrão dele na face de

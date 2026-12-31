@@ -81,7 +81,8 @@ aba pela API custa uma chamada.
 
 - `generate_plate`: placa com alívio, bolsos acompanhando o furo movido.
 - `generate_tube`: tubo 2" x 1" com 78 furos, espaçador sextavado e tubo 2" x 1"
-  x 8" com o Tube Converter (o volume deste ainda não foi conferido).
+  x 8" com o Tube Converter: os furos
+  aumentam sozinhos com o comprimento (volume ainda não conferido).
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
