@@ -95,7 +95,7 @@ class OnshapeClient:
 
     async def __aenter__(self):
         """Async context manager entry."""
-        self._client = httpx.AsyncClient(timeout=30.0)
+        self._client = httpx.AsyncClient(timeout=90.0)
         self._own_client = True
         return self
 
@@ -116,7 +116,7 @@ class OnshapeClient:
         self.sent += 1  # before the answer, so that parallel requests cannot pass the limit
         if self._client is None:
             # Create client if not using context manager (backwards compatibility)
-            self._client = httpx.AsyncClient(timeout=30.0)
+            self._client = httpx.AsyncClient(timeout=90.0)
             self._own_client = True
 
     def _get_auth_header(self) -> str:

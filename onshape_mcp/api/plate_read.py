@@ -98,19 +98,15 @@ async def read_plate(client: OnshapeClient, document_id: str, workspace_id: str,
     features = (await PartStudioManager(client).get_features(*where)).get("features") or []
     ids = [f.get("featureId") for f in features]
     mine = [i for i, f in enumerate(features) if NAME in (f.get("name") or "")]
-    relief: Dict[str, Dict[str, Any]] = {}
-    for i in mine:
-        f = features[i]
-        pair = relief.setdefault(f["name"].rsplit(" ", 1)[-1], {})
-        pair.update({"sketch": f} if f.get("btType") == "BTMSketch-151" else {"cut": ids[i]})
-    if any("sketch" not in pair for pair in relief.values()):
-        raise ValueError(f"a cut named {NAME!r} has no sketch: the user deletes it and asks again")
-    cuts = [pair["cut"] for pair in relief.values() if "cut" in pair]
+    sketches = [features[i] for i in mine if features[i].get("btType") == "BTMSketch-151"]
+    cuts = [features[i] for i in mine if features[i] not in sketches]
+    if len(cuts) > 1 or cuts and not sketches:
+        raise ValueError(f"the features named {NAME!r} are not one cut and its sketches: the user deletes them and asks again")
     below = [f for i, f in enumerate(features) if mine and i > mine[0] and i not in mine]
 
-    async def look(rollback: int, sketches: List[str]) -> Dict[str, Any]:
+    async def look(rollback: int, others: List[str]) -> Dict[str, Any]:
         script = _READ_FS
-        for key, value in (("@OWNERS", ids), ("@OLD", cuts), ("@SKETCHES", sketches)):
+        for key, value in (("@OWNERS", ids), ("@OLD", [f["featureId"] for f in cuts]), ("@SKETCHES", others)):
             script = script.replace(key, json.dumps(value))
         response = await FeatureScriptManager(client).evaluate(*where, script, rollback)
         found = _unwrap_fsvalue(response.get("result"))
@@ -131,7 +127,7 @@ async def read_plate(client: OnshapeClient, document_id: str, workspace_id: str,
     owner = next((f for f in features if f.get("featureId") == now["owner"]), None)
     if owner is None:
         raise ValueError("the feature that creates the plate was not found")
-    return {"name": owner.get("name"), "owner": now["owner"], "relief": [relief[k] for k in sorted(relief)],
+    return {"name": owner.get("name"), "owner": now["owner"], "relief": {"sketches": sketches, "cut": cuts[0] if cuts else None},
             "thickness": now["thickness"], "volume": now["volume"], "below": extra,
             "edges": [c for row in now["edges"] for c in _curves(row)]}
 

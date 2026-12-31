@@ -39,7 +39,7 @@ OUTLINE = rectangle(-WIDE / 2, -TALL / 2, WIDE / 2, TALL / 2)
 
 
 def plate(rows=(), **extra):
-    return {"name": "Chapa", "owner": "P", "relief": [], "thickness": THICK, "volume": WIDE * TALL * THICK,
+    return {"name": "Chapa", "owner": "P", "relief": {"sketches": [], "cut": None}, "thickness": THICK, "volume": WIDE * TALL * THICK,
             "below": {"holes": [], "edges": [], "names": []}, "edges": [c for r in [*OUTLINE, *rows] for c in _curves(r)], **extra}
 
 
@@ -83,7 +83,7 @@ def test_each_sketch_has_as_many_dimensions_as_freedoms(spec):
     def count(c):
         return 2 if c["type"] == "COINCIDENT" and ("." in c["entities"][1] or c["entities"][1] == "ext:origin") else 1
     sketches = [s["sketch"] for s in generate_relief(plate(), spec)["steps"] if "sketch" in s]
-    assert len(sketches) == (2 if spec else 1)
+    assert len(sketches) > 1 and all(len(c) < 260 for _, c in sketches)  # 704 took Onshape more than 30 s
     for entities, constraints in sketches:
         assert sum(UNKNOWNS[e["type"]] for e in entities) == sum(map(count, constraints))
         assert "ext:base_sketch" not in json.dumps(constraints)
@@ -111,7 +111,7 @@ def onshape(monkeypatch):
     class Fake:
         features = [{"btType": "BTMSketch-151", "featureId": "S", "name": "Esboco"},
                     {"btType": "BTMFeature-134", "featureId": "P", "name": "Chapa"}]
-        holes, circles, requests, refuse = [], [], [], False
+        holes, circles, requests, refuse, slow = [], [], [], False, False
 
         def result(self, script, rollback):
             if '"volume_mm3"' in script:
@@ -138,8 +138,10 @@ def onshape(monkeypatch):
             sent = body["feature"]
             if "featureid" not in r.url.path:
                 n = sum("triângulos" in f["name"] for f in fake.features)
-                sent = {**sent, "featureId": ("K" if sent["btType"] == "BTMSketch-151" else "C") + str(n // 2 + 1)}
+                sent = {**sent, "featureId": f"K{n + 1}" if sent["btType"] == "BTMSketch-151" else "C1"}
                 fake.features.append(sent)
+            if fake.slow:
+                raise httpx.ReadTimeout("")
             bad = fake.refuse and "old" not in sent
             out = {"feature": sent, "featureState": {"featureStatus": "ERROR" if bad else "OK"}}
         return httpx.Response(200, json=out)
@@ -169,9 +171,13 @@ async def lighten(onshape):
 async def test_plan_then_create_then_the_team_changes_the_plate(onshape):
     plan, made, sent = await lighten(onshape)
     assert plan["calls_spent"] == 2 and not plan["created"] and plan["changed_since_last_relief"].startswith("no earlier")
-    assert made["ok"] and made["created"] and len(sent) == plan["plan"]["calls_to_create"] == 6
-    assert 'makeId("P")' in json.dumps(sent[1][2]).replace('\\"', '"')  # cuts the plate only
-    assert [f["featureId"] for f in onshape.features] == ["S", "P", "K1", "C1", "K2", "C2"]
+    assert made["ok"] and made["created"] and len(sent) == plan["plan"]["calls_to_create"]
+    tree = [f["featureId"] for f in onshape.features]
+    sketches = tree[2:-1]
+    assert tree == ["S", "P", *(f"K{n}" for n in range(1, len(sketches) + 1)), "C1"] and len(sketches) > 1
+    cut = {p["parameterId"]: p for p in onshape.features[-1]["parameters"]}
+    assert [q["featureId"] for q in cut["entities"]["queries"]] == sketches
+    assert 'makeId("P")' in cut["booleanScope"]["queries"][0]["queryString"]  # cuts the plate only
 
     onshape.holes = [(0, -100, 5)]  # one hole in the sketch of the plate, one in a new sketch at the end
     onshape.features.append({"btType": "BTMSketch-151", "featureId": "N", "name": "Furo novo"})
@@ -179,8 +185,8 @@ async def test_plan_then_create_then_the_team_changes_the_plate(onshape):
     plan, made, sent = await lighten(onshape)
     assert plan["calls_spent"] == 3 and plan["plan"]["replaces_old_relief"] and "Furo novo" in plan["plan"]["warnings"][0]
     assert sorted(plan["changed_since_last_relief"]["new_x_y_radius_mm"]) == [[0, -100, 5], [100, 120, 2]]
-    assert made["ok"] and len(sent) == 4 and len(onshape.features) == 7  # nothing new in the tree
-    assert [p.rsplit("/", 1)[-1] for _, p, _ in sent[:2]] == ["K1", "K2"]
+    assert made["ok"] and len(sent) == len(sketches) + 2 and len(onshape.features) == len(tree) + 1  # nothing new in the tree
+    assert [p.rsplit("/", 1)[-1] for _, p, _ in sent[:-2]] == sketches
 
 
 @pytest.mark.asyncio
@@ -201,6 +207,16 @@ async def test_a_refused_drawing_puts_the_old_one_back(onshape):
     _, made, sent = await lighten(onshape)
     assert not made["ok"] and made["failed"] == "relief_sketch_1"
     assert sent[-1][2]["feature"]["old"] is True
+
+
+@pytest.mark.asyncio
+async def test_no_answer_in_time_is_said_and_a_sketch_left_behind_is_used(onshape):
+    onshape.slow = True
+    _, made, sent = await lighten(onshape)
+    assert not made["ok"] and "too long" in made["error_message"] and len(sent) == 1
+    onshape.slow = False  # the fake made the sketch anyway, as Onshape can
+    _, made, _ = await lighten(onshape)
+    assert made["ok"] and sum(f["featureId"] == "K1" for f in onshape.features) == 1
 
 
 def test_script_is_ascii_and_shadows_no_function():

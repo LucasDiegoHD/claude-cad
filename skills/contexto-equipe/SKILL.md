@@ -53,7 +53,7 @@ da pessoa vence qualquer preferência abaixo.
 | Tubo com furo solto, trecho sem furo ou uma direção só | `generate_tube` com `holes` | 4, mais 2 por direção furada |
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
-| Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 8 na chapa de chassi; 6 ou 7 para refazer |
+| Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 11 na chapa de chassi; 10 ou 11 para refazer |
 | Peças que se encaixam | `generate_set` | o plano informa em `calls` |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
@@ -71,6 +71,9 @@ aba pela API custa uma chamada.
   mensagem diz quantos minutos esperar. Chamada recusada não conta na cota.
   Não insista antes do prazo. É comum na leitura de medidas que os geradores
   fazem no fim; nesse caso eles conferem pelo volume.
+- **Sketch pesado:** um com 704 restrições passou de 30 s sem resposta. Divida em
+  sketches de até umas 250. Sem resposta, a feature pode ter sido criada: olhe a
+  lista antes de tentar de novo.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
 - **Parou no meio:** mande `resume` ao `generate_set`. Se uma feature ficou

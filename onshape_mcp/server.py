@@ -3396,7 +3396,7 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
-    ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
+    ({key, name, extrude: key of its sketch, or a list} with `depth` for a new body, or `cut`: keys of the
     bodies to cut, all through or by `depth`; `start` is mm above the sketch), a linear pattern
     ({key, name, pattern: key of the feature, direction, distance, count}), or the Tube Converter
     ({key, name, convert: key of the bar, options}). A sketch with `replace`, the feature it had, is
@@ -3428,7 +3428,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             cut = {"operation_type": ExtrudeType.REMOVE, "target_feature_ids": [done[k] for k in step["cut"]]} if "cut" in step else {}
             if cut and "depth" not in step:
                 cut["end_type"] = ExtrudeEndType.THROUGH_ALL
-            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step.get("depth", 1.0),
+            first, *more = [done[k] for k in ([step["extrude"]] if isinstance(step["extrude"], str) else step["extrude"])]
+            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=first, more_sketch_ids=more, depth=step.get("depth", 1.0),
                                      start_offset=step.get("start") or None, **cut)
             definition = builder.build()
         old, change = step.get("replace"), {}
@@ -3439,6 +3440,11 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             result = await apply_feature_and_check(client, *where, definition, **change)
             if old and not result.ok:
                 await apply_feature_and_check(client, *where, {"feature": old}, **change)
+        except httpx.TimeoutException:
+            payload.update(ok=False, failed=step["key"], error_message=(
+                "Onshape took too long to answer. It may still have made this feature: the user looks at the feature list before "
+                "anything else is sent"))
+            return []
         except Exception as e:  # the features before this one exist: report them
             payload.update(ok=False, failed=step["key"], error_message=str(e))
             return []
@@ -6409,7 +6415,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             payload = {"tool": name, "ok": True, "created": planned, "plan": part["report"]}
             images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
             if planned:
-                done = {"plate": plate["owner"], **{f"relief_{n}": r["cut"] for n, r in enumerate(plate["relief"], 1) if "cut" in r}}
+                done = {"plate": plate["owner"]}
                 images = await _create_features(payload, where, part["steps"], done) or images
                 if payload["ok"]:
                     remember_holes(where[2], part["holes"])

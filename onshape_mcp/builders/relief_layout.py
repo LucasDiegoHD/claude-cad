@@ -20,6 +20,7 @@ from .plate_layout import (
 SIDE = "6 in"
 LEAST_AREA = 0.6 * IN**2  # smaller pockets are not worth the cut
 CLOSE = 1 * IN  # a grid line this near a parallel tube edge would leave slivers
+MOST_CURVES = 48  # a sketch of 176 took Onshape more than 30 s
 NAME = "alívio em triângulos"  # how an earlier relief is found again
 Rib = Tuple[Vec, Vec]
 
@@ -188,29 +189,34 @@ def generate_relief(plate: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, An
     if not bands:
         warnings.append("Nenhum tubo informado: só os triângulos com furo ficaram cheios.")
 
-    strips: Dict[tuple, List[Pocket]] = {}
-    for pocket in pockets:
-        x, y = (sum(v) / len(pocket) for v in zip(*(_point(c, 0) for c, _ in pocket)))
-        strips.setdefault(tuple(sum(at < (y if along == a else x) for along, at, _ in tubes if along == a) for a in ("x", "y")), []).append(pocket)
-    relief = plate["relief"]
-    if len(relief) > len(strips):
-        raise ValueError(f"the new relief needs {len(strips)} sketch(es) and the plate has {len(relief)}: "
-                         f"the user deletes the last ones named {NAME!r}, sketch and cut, and asks again")
+    old, cut = plate["relief"]["sketches"], plate["relief"]["cut"]
+    total = sum(map(len, pockets))
+    # an existing cut stays above any new sketch, so it can only use the ones it has
+    count = len(old) if cut else max(len(old), min(len(pockets), math.ceil(total / MOST_CURVES)))
+    if count > len(pockets) or total > 2 * count * MOST_CURVES:
+        raise ValueError(f"the new relief does not fit in the {len(old)} sketch(es) of the old one: "
+                         f"the user deletes the cut and the sketches named {NAME!r} and asks again")
+
+    def middle(p: Pocket) -> Vec:
+        x, y = (sum(v) / len(p) for v in zip(*(_point(c, 0) for c, _ in p)))
+        return round(y / (2 * IN)), x
+
+    pockets.sort(key=middle)  # neighbours share ribs, so they go together
+    groups = [pockets[i * len(pockets) // count:(i + 1) * len(pockets) // count] for i in range(count)]
     size = {"ribWidth": _text(rib), "border": _text(border), "cornerRadius": _text(radius)}
     steps: List[Dict[str, Any]] = []
     curves = []
-    for n, key in enumerate(sorted(strips), 1):
-        group, used = strips[key], []
+    for n, group in enumerate(groups, 1):
+        used: List[int] = []
         for _, tag in (c for p in group for c in p):
             if tag and tag[1] not in used:
                 used.append(tag[1])
         group = [[(c, tag and (tag[0], used.index(tag[1]), *tag[2:])) for c, tag in p] for p in group]
         curves.append(sum(map(len, group)))
-        old = relief[n - 1] if n <= len(relief) else {}
         steps.append({"key": f"relief_sketch_{n}", "name": f"{plate['name']}: desenho do {NAME} {n}", "plane": "Top",
-                      "sketch": _pocket_sketch(group, {}, [ribs[i] for i in used], [], {}, size, ORIGIN), "replace": old.get("sketch")})
-        if not old.get("cut"):
-            steps.append({"key": f"relief_{n}", "name": f"{plate['name']}: {NAME} {n}", "extrude": f"relief_sketch_{n}", "cut": ["plate"]})
+                      "sketch": _pocket_sketch(group, {}, [ribs[i] for i in used], [], {}, size, ORIGIN), "replace": old[n - 1] if n <= len(old) else None})
+    if not cut:
+        steps.append({"key": "relief", "name": f"{plate['name']}: {NAME}", "extrude": [s["key"] for s in steps], "cut": ["plate"]})
     removed = sum(area([c for c, _ in p]) for p in pockets) * thickness
     if not plate["below"]["names"]:  # what they removed from the pockets is not known
         steps[-1]["volume"] = plate["volume"] - removed
@@ -222,7 +228,7 @@ def generate_relief(plate: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, An
         "report": {
             "mass_g": round((plate["volume"] - removed) * density, 1), "mass_without_pockets_g": round(plate["volume"] * density, 1),
             "material": MATERIALS["6061"][0], "thickness_mm": round(thickness, 3), "holes": len(holes), "pockets": len(pockets),
-            "left_full": full, "curves_per_sketch": curves, "replaces_old_relief": bool(relief), "calls_to_create": len(steps) + 2,
+            "left_full": full, "curves_per_sketch": curves, "replaces_old_relief": bool(old), "calls_to_create": len(steps) + 2,
             "warnings": warnings, "not_checked": "strength, what each hole holds, protection of what is above the plate",
         },
     }
