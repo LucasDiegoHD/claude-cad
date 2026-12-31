@@ -10,7 +10,7 @@
 //
 // VERIFIED: criada pela API em uma chamada de write_featurescript_feature. Volume de 24507 mm3
 // e 66.2 g no Onshape, iguais ao calculado; vista de cima igual ao desenho do plano.
-// Falta testar: editar os campos e desligar o alivio ou o escareado.
+// Campos editados no navegador sem erro. Falta testar: mudar a peca pela API.
 
 FeatureScript 2931;
 import(path : "onshape/std/geometry.fs", version : "2931.0");
