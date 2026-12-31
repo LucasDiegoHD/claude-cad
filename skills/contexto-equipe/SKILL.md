@@ -53,6 +53,8 @@ da pessoa vence qualquer preferência abaixo.
 - Não use o CheeseIt!: a equipe achou pesado e pouco confiável.
 - Espaçador avulso: um de cada medida, e as cópias no assembly. Em conjunto do
   `generate_set`: um em cada furo.
+- Rolo de intake, funil ou shooter: eixo sextavado de 1/2" que gira, com rodas da
+  biblioteca. Não use tubo grosso de policarbonato como rolo.
 - Tubo: pergunte seção, comprimento, parede e furos antes do plano. Sem resposta
   sobre parede e furos, use `converter: {}`: 1/8", furo de 0.196", passo de 0.5".
 - Motor, rolamento, bloco e engrenagem vêm da biblioteca do FRCDesign.
@@ -152,8 +154,14 @@ aba pela API custa uma chamada.
 - `generate_layout`: layout de intake com 9 sketches em 9 chamadas, linhas pretas. Na
   tela, a troca da largura do quadro e da distância entre o pivô e o rolo funcionou.
 
-Só com testes no computador: a vista de cima do `generate_layout` acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
-nesse plano; `lighten_plate` criando sozinho as nervuras até os
+- `generate_set` com `plane: Right`, `layout`, `resume` e `existingParts`: braço e base do
+  intake no Part Studio do layout, com volumes e posições iguais ao plano. O Part
+  Lighten funcionou nesse plano.
+- Montagem que se move: uma montagem só, um grupo para a parte parada, outro para a que
+  gira e um `create_revolute_mate`. O mate aceita só instância direta, não peça dentro
+  de submontagem.
+
+Só com testes no computador: a vista de cima do `generate_layout` acompanhando a lateral; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
