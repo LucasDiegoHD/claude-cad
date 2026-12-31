@@ -65,4 +65,4 @@ Antes desta etapa, o chat mostra o plano da peça e espera a sua aprovação.
 
 1. Na lista de features, clique duas vezes na feature da peça.
 2. Troque o número e confirme no ✓.
-3. Para usar uma variável do Variable Studio, digite `#` e o nome dela no campo, por exemplo `#espessura`.
+3. Para usar uma variável do Variable Studio, insira o Variable Studio no Part Studio, acima da feature da peça. Depois digite `#` e o nome da variável no campo, por exemplo `#espessura`.

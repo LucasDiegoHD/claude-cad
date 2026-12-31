@@ -13,8 +13,9 @@
 // Sem acentos: ver descrever-peca.fs.
 //
 // VERIFIED: rodou no Onshape, tambem em um documento sem a peca original. Contorno e
-// recortes a menos de 0.01 mm da original; espessura editavel (testada com 5.715 e 3.125 mm).
-// Falta testar: campo ligado a uma variavel do Variable Studio.
+// recortes a menos de 0.01 mm da original; espessura editavel (testada com 5.715 e 3.125 mm)
+// e ligada a uma variavel do Variable Studio com #espessura.
+// Falta testar: mudar os diametros, desligar o escareado e as mensagens de erro.
 
 FeatureScript 2931;
 import(path : "onshape/std/geometry.fs", version : "2931.0");
