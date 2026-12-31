@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copiar uma peça do Onshape</title>
+<style>
+:root{color-scheme:light dark;--fundo:light-dark(#f4f5f7,#15181d);--cartao:light-dark(#fff,#1e2229);--texto:light-dark(#1b1f26,#e8eaee);--suave:light-dark(#5a6270,#a3abb8);--linha:light-dark(#d5d9e0,#363c47);--acao:light-dark(#1d4ed8,#7aa2ff);--no-acao:light-dark(#fff,#10131a);--bom:light-dark(#166534,#6ee7a0);--ruim:light-dark(#b42318,#ff9c92);--aviso:light-dark(#8a4b00,#ffc46b);--metal:light-dark(#dfe3ea,#49515f)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:1.75rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.2rem;margin:0 0 12px}
+h3{font-size:1rem;margin:20px 0 8px}
+p{margin:0 0 12px}
+.suave{color:var(--suave)}
+section{background:var(--cartao);border:1px solid var(--linha);border-radius:10px;padding:22px;margin-top:18px}
+ol{margin:0 0 14px;padding-left:22px}
+li{margin:5px 0}
+button{font:inherit;font-weight:600;border:0;border-radius:7px;padding:10px 16px;background:var(--acao);color:var(--no-acao);cursor:pointer}
+button.leve{background:none;color:var(--acao);border:1px solid var(--linha)}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--acao);outline-offset:2px}
+textarea,input[type=text],select{font:inherit;width:100%;padding:9px 11px;border:1px solid var(--linha);border-radius:7px;background:var(--fundo);color:var(--texto)}
+textarea{height:110px;font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
+label{display:block;font-weight:600}
+.campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px}
+.campos small{display:block;font-weight:400;color:var(--suave);min-height:1.5em}
+.grupo.ativo{outline:2px solid var(--cor);outline-offset:6px;border-radius:4px}
+.bola{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:var(--cor);margin-right:6px}
+label.marca{font-weight:400;display:flex;gap:8px;align-items:center;margin-top:6px}
+#desenho figure{margin:0 0 14px}
+#desenho svg{display:block;width:100%;max-height:440px}
+#desenho .ponta svg{max-height:150px}
+#desenho figcaption{color:var(--suave);font-size:.9rem;text-align:center}
+.peca{fill:var(--metal);stroke:var(--texto);stroke-width:1px;vector-effect:non-scaling-stroke}
+.furo{cursor:pointer}
+.furo circle{fill:var(--cor);stroke:var(--texto);stroke-width:1px;vector-effect:non-scaling-stroke}
+.furo .boca{fill:var(--cor);fill-opacity:.35}
+.tabela{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--linha)}
+.mudou{font-weight:700}
+.msg{margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--linha);white-space:pre-line}
+.msg:empty{display:none}
+.bom{color:var(--bom);border-color:var(--bom)}.ruim{color:var(--ruim);border-color:var(--ruim)}.aviso{color:var(--aviso);border-color:var(--aviso)}
+details{margin-top:14px}summary{cursor:pointer;color:var(--suave)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Copiar uma peça do Onshape</h1>
+<p class="suave">Para placas planas e tubos retos. Nada sai do seu computador.</p>
+
+<section>
+<h2>1. Tire a descrição da peça</h2>
+<ol>
+<li>No Onshape, abra a sua cópia do documento. Se o original tiver uma aba <b>LICENSE</b>, leia antes: ela pode limitar o uso. Clique no <b>+</b> do canto inferior esquerdo e escolha <b>Create Feature Studio</b>.</li>
+<li>Copie o código abaixo, cole no lugar de todo o texto da aba e clique em <b>Commit</b>.</li>
+<li>Abra o Part Studio. No fim da barra de ferramentas, abra o menu de features personalizadas e escolha <b>Descrever peca</b>. Clique na peça e confirme no ✓.</li>
+<li>Abra o painel <b>{✓}</b>, na borda direita. Copie da linha <b>001</b> até <b>FIM</b>.</li>
+</ol>
+<button id="copiar-descrever">Copiar código do Descrever peca</button>
+<p class="msg" id="msg-descrever" role="status"></p>
+<details><summary>O documento só tem Assembly</summary>
+<ol><li>Na aba do Assembly, escolha <b>Create Part Studio in context</b> e use a origem do Assembly.</li>
+<li>No Part Studio novo, abra <b>Transform</b>, escolha <b>Copy in place</b>, clique na peça e confirme no ✓.</li>
+<li>Use <b>Descrever peca</b> nessa cópia.</li></ol></details>
+</section>
+
+<section>
+<h2>2. Cole a descrição</h2>
+<textarea id="entrada" aria-label="Descrição da peça" placeholder="001| PECA v1 mm total=..." spellcheck="false"></textarea>
+<p class="msg" id="msg-entrada" role="status"></p>
+<button class="leve" id="copiar-pedido" hidden>Copiar pedido para o Claude Code</button>
+</section>
+
+<section id="ajustar" hidden>
+<h2>3. Confira e mude o que quiser</h2>
+<div id="desenho"></div>
+<p class="suave">Escreva em mm (<b>3,175</b>) ou em polegadas (<b>1/8 in</b>). Clique em um furo do desenho para achar o campo dele.</p>
+<div class="campos" id="medidas"></div>
+<h3>Identificação</h3>
+<div class="campos">
+<label>Nome da peça<input type="text" id="nome"></label>
+<label>Material<select id="material"></select><small>A descrição não informa o material.</small></label>
+<label>Equipe de origem<input type="text" id="equipe"></label>
+<label>Link do documento original<input type="text" id="link"></label>
+</div>
+<h3>Plano da peça</h3>
+<div class="tabela"><table><thead><tr><th>Item</th><th>Original</th><th>Nova</th></tr></thead><tbody id="plano"></tbody></table></div>
+<div id="avisos" role="status"></div>
+<p class="suave" style="margin-top:12px">A descrição não diz tolerâncias, ajuste de rolamento, se um furo tem rosca, nem quanta carga a peça aguenta. Confira na peça original.</p>
+<button id="copiar-peca">Aprovar o plano e copiar o código</button>
+<p class="msg" id="msg-peca" role="status"></p>
+<details><summary>Ver o código</summary><textarea id="codigo" readonly aria-label="Código da peça"></textarea></details>
+</section>
+
+<section id="levar" hidden>
+<h2>4. Crie a peça no Onshape</h2>
+<ol>
+<li>Crie um documento novo e privado. Nele, crie um <b>Feature Studio</b>.</li>
+<li>Cole o código no lugar de todo o texto da aba e clique em <b>Commit</b>.</li>
+<li>No Part Studio do mesmo documento, abra o menu de features personalizadas e escolha <b id="nome-feature"></b>. Confirme no ✓ sem mudar nada.</li>
+</ol>
+</section>
+
+<section id="conferencia" hidden>
+<h2>5. Confira a peça pronta</h2>
+<p>Use <b>Descrever peca</b> na peça nova, como na etapa 1, e cole o texto aqui.</p>
+<textarea id="entrada-nova" aria-label="Descrição da peça nova" spellcheck="false"></textarea>
+<p class="msg" id="msg-nova" role="status"></p>
+<div class="tabela"><table id="resultado" hidden><thead><tr><th>Item</th><th>Plano</th><th>Peça pronta</th><th>Resultado</th></tr></thead><tbody></tbody></table></div>
+</section>
+</main>
+
+<!-- Cópia de docs/fs-cookbook/descrever-peca.fs; o teste confere se são iguais. -->
+<script type="text/plain" id="descrever">
+// Descrever peca: imprime a geometria de uma peca em texto, para colar no chat.
+//
+// Nao altera a peca. Unidades: milimetros. Uso: docs/peca-publica-passo-a-passo.md
+//
+// Formato, uma linha por item:
+//   NNN| texto     linhas numeradas; a primeira diz o total e a ultima e "FIM total"
+//   F1 PLANO       face plana: p = ponto, n = normal para fora, E = arestas do contorno
+//   FURO           cilindro interno completo: c = centro na boca, dir = sentido do furo
+//   PINO / RAIO    cilindro externo completo / cilindro parcial (canto, rasgo)
+//   E1 L           linha: inicio, fim
+//   E1 A           arco: inicio, meio, fim, centro, raio
+//   E1 C           circulo: centro, raio, normal
+//   E1 X, OUTRA    curva ou superficie que este texto nao descreve com exatidao
+//   +              continuacao da linha anterior
+//
+// O FeatureScript nao deixa uma feature ler nome nem material da peca
+// (getProperty), por isso o nome e um campo e o material precisa ser informado.
+//
+// Sem acentos: com cedilha nos nomes das anotacoes o Onshape recusou a feature com
+// "nonconforming feature function".
+//
+// VERIFIED: numa placa de 198 faces e 531 arestas, as 727 linhas foram copiadas sem
+// corte. Os contornos refeitos do texto deram o volume com 0,001% de diferenca.
+
+FeatureScript 2931;
+import(path : "onshape/std/geometry.fs", version : "2931.0");
+
+annotation { "Feature Type Name" : "Descrever peca" }
+export const descreverPeca = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+        annotation { "Name" : "Peca", "Filter" : EntityType.BODY && BodyType.SOLID, "MaxNumberOfPicks" : 1 }
+        definition.peca is Query;
+        annotation { "Name" : "Nome da peca" }
+        definition.nome is string;
+        annotation { "Name" : "Equipe de origem" }
+        definition.equipe is string;
+        annotation { "Name" : "Link de origem" }
+        definition.link is string;
+    }
+    {
+        if (isQueryEmpty(context, definition.peca))
+        {
+            throw regenError("Selecione uma peca solida.", ["peca"]);
+        }
+        const linhas = descrever(context, definition);
+        const total = size(linhas) + 2;
+        println(numerada(1, "PECA v1 mm total=" ~ total));
+        for (var i = 0; i < size(linhas); i += 1)
+        {
+            println(numerada(i + 2, linhas[i]));
+        }
+        println(numerada(total, "FIM " ~ total));
+    });
+
+function descrever(context is Context, definition is map) returns array
+{
+    const peca = definition.peca;
+    const faces = evaluateQuery(context, qOwnedByBody(peca, EntityType.FACE));
+    const caixa = evBox3d(context, { "topology" : peca, "tight" : true });
+    const volume = evVolume(context, { "entities" : peca, "accuracy" : VolumeAccuracy.HIGH });
+    const area = evArea(context, { "entities" : qOwnedByBody(peca, EntityType.FACE) });
+
+    var linhas = [
+        "NOME " ~ definition.nome,
+        "EQUIPE " ~ definition.equipe,
+        "LINK " ~ definition.link,
+        "CAIXA min=" ~ ponto(caixa.minCorner) ~ " max=" ~ ponto(caixa.maxCorner) ~ " tam=" ~ ponto(caixa.maxCorner - caixa.minCorner),
+        "VOLUME " ~ num(volume / millimeter ^ 3, 2) ~ " mm3 AREA " ~ num(area / millimeter ^ 2, 2) ~ " mm2"
+    ];
+
+    // Um furo pode vir dividido em varias faces; as faces do mesmo cilindro viram um grupo.
+    var cilindros = {};
+    var chaves = [];
+    var demais = [];
+    for (var i = 0; i < size(faces); i += 1)
+    {
+        const superficie = evSurfaceDefinition(context, { "face" : faces[i], "returnBSplinesAsOther" : true });
+        if (superficie is Cylinder)
+        {
+            const novo = lerCilindro(context, faces[i], superficie);
+            if (cilindros[novo.chave] == undefined)
+            {
+                cilindros[novo.chave] = novo;
+                chaves = append(chaves, novo.chave);
+            }
+            else
+            {
+                cilindros[novo.chave].area = cilindros[novo.chave].area + novo.area;
+                cilindros[novo.chave].faces = concatenateArrays([cilindros[novo.chave].faces, novo.faces]);
+            }
+        }
+        else
+        {
+            demais = append(demais, { "face" : faces[i], "superficie" : superficie });
+        }
+    }
+
+    // As bordas circulares de um furo ja estao na linha FURO e ficam fora da lista de arestas.
+    var bordasDeFuro = {};
+    var furos = {};
+    var chavesFuro = [];
+    var outrosCilindros = [];
+    for (var i = 0; i < size(chaves); i += 1)
+    {
+        const cilindro = cilindros[chaves[i]];
+        const cobertura = cilindro.area / (2 * PI * cilindro.raio * cilindro.comprimento);
+        if (cilindro.interno && cobertura > 0.999)
+        {
+            const furo = lerFuro(context, peca, cilindro);
+            if (furos[furo.texto] == undefined)
+            {
+                furos[furo.texto] = [];
+                chavesFuro = append(chavesFuro, furo.texto);
+            }
+            furos[furo.texto] = append(furos[furo.texto], ponto(furo.boca));
+            const bordas = evaluateQuery(context, qAdjacent(qUnion(cilindro.faces), AdjacencyType.EDGE, EntityType.EDGE));
+            for (var j = 0; j < size(bordas); j += 1)
+            {
+                if (circuloFechado(context, bordas[j]))
+                {
+                    bordasDeFuro[bordas[j]] = true;
+                }
+            }
+        }
+        else
+        {
+            outrosCilindros = append(outrosCilindros, mergeMaps(cilindro, { "cobertura" : cobertura }));
+        }
+    }
+
+    for (var i = 0; i < size(chavesFuro); i += 1)
+    {
+        const centros = furos[chavesFuro[i]];
+        linhas = lista(linhas, "FURO n=" ~ size(centros) ~ " " ~ chavesFuro[i] ~ " c=", centros, 4);
+    }
+
+    // Arestas numeradas uma vez; cada face cita os numeros do seu contorno.
+    var numeroDaAresta = {};
+    var arestas = [];
+    var naoDescritas = 0;
+    var textosDeFace = [];
+    for (var i = 0; i < size(outrosCilindros); i += 1)
+    {
+        const cilindro = outrosCilindros[i];
+        const completo = cilindro.cobertura > 0.999;
+        textosDeFace = append(textosDeFace, {
+                    "texto" : (completo ? "PINO" : (cilindro.interno ? "RAIO interno" : "RAIO externo"))
+                        ~ " r=" ~ mm(cilindro.raio) ~ " c=" ~ ponto(cilindro.inicio) ~ " dir=" ~ direcao(cilindro.eixo)
+                        ~ " comp=" ~ mm(cilindro.comprimento) ~ (completo ? "" : " cobertura=" ~ num(cilindro.cobertura * 100, 1) ~ "%"),
+                    "faces" : qUnion(cilindro.faces)
+                });
+    }
+    for (var i = 0; i < size(demais); i += 1)
+    {
+        const texto = textoDaFace(context, demais[i].face, demais[i].superficie);
+        if (texto.exata == false)
+        {
+            naoDescritas += 1;
+        }
+        textosDeFace = append(textosDeFace, { "texto" : texto.texto, "faces" : demais[i].face });
+    }
+    for (var i = 0; i < size(textosDeFace); i += 1)
+    {
+        const contorno = evaluateQuery(context, qAdjacent(textosDeFace[i].faces, AdjacencyType.EDGE, EntityType.EDGE));
+        var numeros = [];
+        var bordas = 0;
+        for (var j = 0; j < size(contorno); j += 1)
+        {
+            if (bordasDeFuro[contorno[j]] == true)
+            {
+                bordas += 1;
+                continue;
+            }
+            if (numeroDaAresta[contorno[j]] == undefined)
+            {
+                arestas = append(arestas, contorno[j]);
+                numeroDaAresta[contorno[j]] = size(arestas);
+            }
+            numeros = append(numeros, "" ~ numeroDaAresta[contorno[j]]);
+        }
+        linhas = lista(linhas, "F" ~ (i + 1) ~ " " ~ textosDeFace[i].texto
+                ~ (bordas > 0 ? " bordas_de_furo=" ~ bordas : "") ~ " E=", numeros, 20);
+    }
+    for (var i = 0; i < size(arestas); i += 1)
+    {
+        const texto = textoDaAresta(context, arestas[i]);
+        if (texto.exata == false)
+        {
+            naoDescritas += 1;
+        }
+        linhas = append(linhas, "E" ~ (i + 1) ~ " " ~ texto.texto);
+    }
+
+    linhas = append(linhas, "RESUMO faces=" ~ size(faces) ~ " arestas_listadas=" ~ size(arestas)
+            ~ " bordas_de_furo=" ~ size(bordasDeFuro) ~ " sem_descricao_exata=" ~ naoDescritas);
+    return append(linhas, "NAO LIDO: material, tolerancias, roscas, acabamento, sketches e variaveis");
+}
+
+function lerCilindro(context is Context, face is Query, superficie is Cylinder) returns map
+{
+    const eixo = sentidoPadrao(superficie.coordSystem.zAxis);
+    const reta = line(superficie.coordSystem.origin, eixo);
+    // Ponto do eixo mais perto da origem: igual para todas as faces do mesmo cilindro.
+    const base = project(reta, vector(0, 0, 0) * meter);
+    const faixa = evBox3d(context, {
+                "topology" : face,
+                "cSys" : coordSystem(base, perpendicularVector(eixo), eixo),
+                "tight" : true
+            });
+    const inicio = base + eixo * faixa.minCorner[2];
+    const comprimento = faixa.maxCorner[2] - faixa.minCorner[2];
+    // Normal para fora do material: se aponta para o eixo, o cilindro e um vazio.
+    const tangente = evFaceTangentPlane(context, { "face" : face, "parameter" : vector(0.5, 0.5) });
+    const interno = dot(tangente.normal, tangente.origin - project(reta, tangente.origin)) < 0 * meter;
+    return {
+            "chave" : join([mm(superficie.radius), ponto(inicio), direcao(eixo), mm(comprimento), "" ~ interno], "|"),
+            "raio" : superficie.radius,
+            "eixo" : eixo,
+            "inicio" : inicio,
+            "comprimento" : comprimento,
+            "interno" : interno,
+            "area" : evArea(context, { "entities" : face }),
+            "faces" : [face]
+        };
+}
+
+function lerFuro(context is Context, peca is Query, cilindro is map) returns map
+{
+    const fechadoNoFim = temFundo(context, peca, cilindro, cilindro.eixo);
+    const fechadoNoInicio = temFundo(context, peca, cilindro, -cilindro.eixo);
+    // Furo cego: a boca e o lado aberto.
+    const inverter = fechadoNoInicio && !fechadoNoFim;
+    const boca = inverter ? cilindro.inicio + cilindro.eixo * cilindro.comprimento : cilindro.inicio;
+    const sentido = inverter ? -cilindro.eixo : cilindro.eixo;
+    return {
+            "boca" : boca,
+            "texto" : "d=" ~ mm(2 * cilindro.raio) ~ " dir=" ~ direcao(sentido) ~ " prof=" ~ mm(cilindro.comprimento)
+                ~ (fechadoNoInicio || fechadoNoFim ? " CEGO" : " PASSANTE") ~ " nivel=" ~ mm(dot(boca, sentido))
+        };
+}
+
+// Material no eixo logo depois da ponta. A folga de um raio cobre o cone da broca.
+function temFundo(context is Context, peca is Query, cilindro is map, sentido is Vector) returns boolean
+{
+    const meio = cilindro.inicio + cilindro.eixo * (cilindro.comprimento / 2);
+    const batidas = evRaycast(context, { "entities" : peca, "ray" : line(meio, sentido), "closest" : true });
+    return size(batidas) > 0 && batidas[0].distance < cilindro.comprimento / 2 + cilindro.raio;
+}
+
+function textoDaFace(context is Context, face is Query, superficie is map) returns map
+{
+    const area = " area=" ~ num(evArea(context, { "entities" : face }) / millimeter ^ 2, 2);
+    if (superficie is Plane)
+    {
+        const tangente = evFaceTangentPlane(context, { "face" : face, "parameter" : vector(0.5, 0.5) });
+        return { "exata" : true, "texto" : "PLANO p=" ~ ponto(tangente.origin) ~ " n=" ~ direcao(tangente.normal) ~ area };
+    }
+    if (superficie is Cone)
+    {
+        return { "exata" : true, "texto" : "CONE vertice=" ~ ponto(superficie.coordSystem.origin) ~ " dir=" ~ direcao(superficie.coordSystem.zAxis)
+                    ~ " meio_angulo=" ~ num(superficie.halfAngle / degree, 3) ~ area };
+    }
+    if (superficie is Sphere)
+    {
+        return { "exata" : true, "texto" : "ESFERA c=" ~ ponto(superficie.coordSystem.origin) ~ " r=" ~ mm(superficie.radius) ~ area };
+    }
+    if (superficie is Torus)
+    {
+        return { "exata" : true, "texto" : "TORO c=" ~ ponto(superficie.coordSystem.origin) ~ " dir=" ~ direcao(superficie.coordSystem.zAxis)
+                    ~ " R=" ~ mm(superficie.radius) ~ " r=" ~ mm(superficie.minorRadius) ~ area };
+    }
+    return { "exata" : false, "texto" : "OUTRA tipo=" ~ superficie.surfaceType ~ area };
+}
+
+function textoDaAresta(context is Context, aresta is Query) returns map
+{
+    const curva = evCurveDefinition(context, { "edge" : aresta, "returnBSplinesAsOther" : true });
+    const retas = evEdgeTangentLines(context, { "edge" : aresta, "parameters" : [0, 0.25, 0.5, 0.75, 1] });
+    const inicio = ponto(retas[0].origin);
+    const meio = ponto(retas[2].origin);
+    const fim = ponto(retas[4].origin);
+    if (curva is Line)
+    {
+        return { "exata" : true, "texto" : "L " ~ inicio ~ " " ~ fim };
+    }
+    if (curva is Circle)
+    {
+        const dados = " c=" ~ ponto(curva.coordSystem.origin) ~ " r=" ~ mm(curva.radius);
+        if (inicio == fim)
+        {
+            return { "exata" : true, "texto" : "C" ~ dados ~ " n=" ~ direcao(sentidoPadrao(curva.coordSystem.zAxis)) };
+        }
+        return { "exata" : true, "texto" : "A " ~ inicio ~ " " ~ meio ~ " " ~ fim ~ dados };
+    }
+    return { "exata" : false, "texto" : "X " ~ join([inicio, ponto(retas[1].origin), meio, ponto(retas[3].origin), fim], " ")
+                ~ " comp=" ~ mm(evLength(context, { "entities" : aresta })) };
+}
+
+function circuloFechado(context is Context, aresta is Query) returns boolean
+{
+    if (!(evCurveDefinition(context, { "edge" : aresta, "returnBSplinesAsOther" : true }) is Circle))
+    {
+        return false;
+    }
+    const pontas = evEdgeTangentLines(context, { "edge" : aresta, "parameters" : [0, 1] });
+    return ponto(pontas[0].origin) == ponto(pontas[1].origin);
+}
+
+// O mesmo eixo pode vir nos dois sentidos; a primeira componente nao nula fica positiva.
+function sentidoPadrao(eixo is Vector) returns Vector
+{
+    for (var i = 0; i < 3; i += 1)
+    {
+        if (abs(eixo[i]) > 1e-6)
+        {
+            return eixo[i] < 0 ? -eixo : eixo;
+        }
+    }
+    return eixo;
+}
+
+function lista(linhas is array, inicio is string, itens is array, porLinha is number) returns array
+{
+    var texto = inicio;
+    for (var i = 0; i < size(itens); i += 1)
+    {
+        if (i > 0 && i % porLinha == 0)
+        {
+            linhas = append(linhas, texto);
+            texto = "+ ";
+        }
+        texto = texto ~ (i % porLinha == 0 ? "" : ",") ~ itens[i];
+    }
+    return append(linhas, texto);
+}
+
+function num(valor is number, casas is number) returns string
+{
+    return "" ~ (roundToPrecision(valor, casas) + 0); // + 0 troca -0 por 0
+}
+
+function mm(valor is ValueWithUnits) returns string
+{
+    return num(valor / millimeter, 3);
+}
+
+function ponto(p is Vector) returns string
+{
+    return "(" ~ mm(p[0]) ~ "," ~ mm(p[1]) ~ "," ~ mm(p[2]) ~ ")";
+}
+
+function direcao(d is Vector) returns string
+{
+    return "(" ~ num(d[0], 5) ~ "," ~ num(d[1], 5) ~ "," ~ num(d[2], 5) ~ ")";
+}
+
+function numerada(numero is number, texto is string) returns string
+{
+    const zeros = numero < 10 ? "00" : (numero < 100 ? "0" : "");
+    return zeros ~ numero ~ "| " ~ texto;
+}
+</script>
+<script id="nucleo">
+// ---------- texto ----------
+class Recusa extends Error {}
+const r4 = x => Math.round(x * 1e4) / 1e4 + 0;
+const mostrar = x => String(Math.round(x * 1000) / 1000).replace(".", ",");
+
+function lerTexto(bruto) {
+  let blocos = [], atual = null;
+  for (const linha of bruto.split(/\r?\n/)) {
+    const m = linha.match(/^\s*(\d{3,})\|\s?(.*?)\s*$/);
+    if (!m) continue;
+    if (m[2].startsWith("PECA v1 mm total=")) blocos.push(atual = { total: +m[2].split("=")[1], linhas: new Map() });
+    if (atual) atual.linhas.set(+m[1], m[2]);
+  }
+  if (!blocos.length) throw new Recusa("Não achei a linha 001| PECA. Copie o texto desde a primeira linha.");
+  const faltam = b => { const f = []; for (let i = 1; i <= b.total; i++) if (!b.linhas.has(i)) f.push(i); return f; };
+  // O Onshape pode imprimir o texto mais de uma vez: vale o último completo.
+  const bom = blocos.filter(b => !faltam(b).length && b.linhas.get(b.total) === "FIM " + b.total).pop();
+  if (!bom) {
+    const f = faltam(blocos[blocos.length - 1]);
+    throw new Recusa(`O texto veio incompleto: faltam ${f.length || 1} linhas` + (f.length ? `, a partir da ${f[0]}` : "") + ". Copie de novo, da linha 001 até a linha FIM.");
+  }
+  const juntas = [];
+  for (let i = 2; i < bom.total; i++) {
+    const l = bom.linhas.get(i);
+    if (l.startsWith("+ ")) juntas[juntas.length - 1] += "," + l.slice(2); else juntas.push(l);
+  }
+  const pontos = s => [...s.matchAll(/\(([^()]*)\)/g)].map(m => m[1].split(",").map(Number));
+  const campo = (l, k) => (l.match(new RegExp("(?:^| )" + k + "=(\\S*)")) || [])[1];
+  const vetor = (l, k) => { const v = campo(l, k); return v && pontos(v)[0]; };
+  const d = { nome: "", equipe: "", link: "", furos: [], faces: [], arestas: {} };
+  for (const l of juntas) {
+    let m;
+    if ((m = l.match(/^(NOME|EQUIPE|LINK)\b ?(.*)$/))) d[m[1].toLowerCase()] = m[2];
+    else if (l.startsWith("CAIXA")) d.tam = vetor(l, "tam");
+    else if ((m = l.match(/^VOLUME (\S+) mm3 AREA (\S+) mm2/))) { d.volume = +m[1]; d.area = +m[2]; }
+    else if (l.startsWith("FURO ")) d.furos.push({ d: +campo(l, "d"), dir: vetor(l, "dir"), prof: +campo(l, "prof"), centros: pontos(campo(l, "c")) });
+    else if ((m = l.match(/^F\d+ (\w+)/))) d.faces.push({ tipo: m[1], p: vetor(l, "p"), n: vetor(l, "n") || vetor(l, "dir"), angulo: +campo(l, "meio_angulo"), E: (campo(l, "E") || "").split(",").filter(Boolean).map(Number) });
+    else if ((m = l.match(/^E(\d+) (\w)/))) d.arestas[m[1]] = { tipo: m[2], pts: pontos(l.replace(/ (c|n)=.*/, "")), c: vetor(l, "c"), r: +campo(l, "r") };
+    else if (l.startsWith("RESUMO")) d.inexatas = +campo(l, "sem_descricao_exata");
+  }
+  if (!(d.volume > 0) || !d.tam) throw new Recusa("O texto não traz volume e tamanho. Gere a descrição de novo no Onshape.");
+  return d;
+}
+
+// Aceita "3,175", "3.175 mm", "1/8 in", "1 1/8 pol". Fração sem unidade é polegada.
+function lerMedida(s) {
+  const m = String(s).trim().toLowerCase().replace(",", ".").match(/^(?:(\d+)\s+)?(\d+\/\d+|\d*\.?\d+)\s*(mm|cm|in|pol|")?$/);
+  if (!m) return NaN;
+  const fracao = m[2].includes("/"), [a, b] = m[2].split("/").map(Number);
+  if (m[1] && !fracao) return NaN;
+  const v = +(m[1] || 0) + (fracao ? a / b : a);
+  const un = m[3] || (fracao ? "in" : "mm");
+  const mm = v * (un === "mm" ? 1 : un === "cm" ? 10 : 25.4);
+  return mm > 0 && isFinite(mm) ? r4(mm) : NaN;
+}
+
+// ---------- geometria ----------
+const esc = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const vet = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const uni = a => { const n = Math.hypot(...a); return a.map(v => v / n); };
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+// Contorno: { v: [[x, y, flecha], ...] } ou { c: [x, y], r }. Flecha = altura do arco até o
+// próximo vértice; 0 = reta; positiva = arco à direita de quem anda.
+function encadear(arestas) {
+  const sobra = arestas.slice(), saida = [];
+  while (sobra.length) {
+    const a = sobra.shift();
+    if (a.tipo === "C") { saida.push({ c: a.c, r: a.r }); continue; }
+    const fila = [[a.ini, a.fim, a]];
+    while (dist(fila[fila.length - 1][1], fila[0][0]) > 0.006) {
+      const p = fila[fila.length - 1][1];
+      const i = sobra.findIndex(b => b.tipo !== "C" && (dist(b.ini, p) < 0.006 || dist(b.fim, p) < 0.006));
+      if (i < 0) throw new Recusa("O contorno de uma face não fecha.");
+      const b = sobra.splice(i, 1)[0];
+      fila.push(dist(b.ini, p) < 0.006 ? [b.ini, b.fim, b] : [b.fim, b.ini, b]);
+    }
+    saida.push({ v: fila.map(([p, q, e]) => [p[0], p[1], e.tipo === "A" ? flecha(p, q, e) : 0]) });
+  }
+  return saida.sort((a, b) => tamanho(b) - tamanho(a));
+}
+function flecha(p, q, e) {
+  const L = dist(p, q), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], dir = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L];
+  const s = Math.sign((e.meio[0] - m[0]) * dir[0] + (e.meio[1] - m[1]) * dir[1]);
+  const h = ((m[0] - e.c[0]) * dir[0] + (m[1] - e.c[1]) * dir[1]) * s;
+  // Arco curto: a flecha sai do raio, porque o centro arredondado em 0,001 mm erraria o raio.
+  return s * (h > e.r / 2 ? e.r - Math.sqrt(e.r * e.r - L * L / 4) : e.r - h);
+}
+function poligonal(k) {
+  if (k.c) return Array.from({ length: 72 }, (_, i) => [k.c[0] + k.r * Math.cos(i * Math.PI / 36), k.c[1] + k.r * Math.sin(i * Math.PI / 36)]);
+  const pts = [];
+  k.v.forEach(([x, y, f], i) => {
+    pts.push([x, y]);
+    if (!f) return;
+    const [X, Y] = k.v[(i + 1) % k.v.length], L = dist([x, y], [X, Y]), s = Math.sign(f), g = Math.abs(f);
+    const r = (L * L / 4 + g * g) / (2 * g), nx = (Y - y) / L * s, ny = -(X - x) / L * s;
+    const cx = (x + X) / 2 - nx * (r - g), cy = (y + Y) / 2 - ny * (r - g), a0 = Math.atan2(y - cy, x - cx), t = 2 * Math.atan2(L / 2, r - g) * s;
+    for (let j = 1; j < 24; j++) pts.push([cx + r * Math.cos(a0 + t * j / 24), cy + r * Math.sin(a0 + t * j / 24)]);
+  });
+  return pts;
+}
+function limites(k) {
+  if (k.c) return [k.c[0] - k.r, k.c[1] - k.r, k.c[0] + k.r, k.c[1] + k.r];
+  const p = poligonal(k), xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+const tamanho = k => { const b = limites(k); return (b[2] - b[0]) * (b[3] - b[1]); };
+function medir(k) { // área e perímetro exatos
+  if (k.c) return { area: Math.PI * k.r * k.r, per: 2 * Math.PI * k.r };
+  let area = 0, per = 0;
+  k.v.forEach(([x, y, f], i) => {
+    const [X, Y] = k.v[(i + 1) % k.v.length], L = dist([x, y], [X, Y]);
+    area += (x * Y - X * y) / 2;
+    if (!f) { per += L; return; }
+    const g = Math.abs(f), r = (L * L / 4 + g * g) / (2 * g), t = 2 * Math.atan2(L / 2, r - g);
+    per += r * t; area += Math.sign(f) * r * r * (t - Math.sin(t)) / 2;
+  });
+  return { area: Math.abs(area), per };
+}
+function distanciaAoContorno(p, k) {
+  if (k.c) return Math.abs(dist(p, k.c) - k.r);
+  const q = poligonal(k); let m = Infinity;
+  q.forEach((a, i) => {
+    const b = q[(i + 1) % q.length], L2 = dist(a, b) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2));
+    m = Math.min(m, dist(p, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]));
+  });
+  return m;
+}
+const fundoDoCone = (d, e) => (e.boca - d) / 2 / Math.tan(e.angulo * Math.PI / 180);
+
+// ---------- descrição -> modelo ----------
+// Modelo: seção no plano XY, extrudada em Z de 0 até comp.
+//   secao[0] = contorno externo; os outros são vazios
+//   grupos: furos de mesmo diâmetro. Axial: pos [x, y]. Lateral: pos [x, y, z, dx, dy, prof]
+//   rasgos: recortes não redondos nas paredes do tubo: { o: [x, y], n: [nx, ny], k: contorno }
+function interpretar(d, fixo = false) {
+  const ruim = d.faces.find(f => !["PLANO", "RAIO", "PINO", "CONE"].includes(f.tipo));
+  if (ruim || d.inexatas > 0) throw new Recusa("A peça tem superfícies curvas ou arredondadas que esta página não refaz.");
+  const planos = d.faces.filter(f => f.tipo === "PLANO"), vistos = [], achados = [];
+  let motivo = "A peça não é uma placa plana nem um tubo reto.";
+  for (const { n } of planos) {
+    if (vistos.some(v => Math.abs(esc(v, n)) > 0.9999)) continue;
+    vistos.push(n);
+    const tampas = planos.filter(f => Math.abs(esc(f.n, n)) > 0.9999);
+    if (tampas.length !== 2 || esc(tampas[0].n, tampas[1].n) > 0) continue;
+    if (planos.some(f => !tampas.includes(f) && Math.abs(esc(f.n, n)) > 0.001)) continue;
+    try { achados.push(montar(d, tampas, fixo)); } catch (e) { if (!(e instanceof Recusa)) throw e; motivo = e.message; }
+  }
+  if (!achados.length) throw new Recusa(motivo);
+  const laterais = m => m.grupos.filter(g => g.lateral).length + m.rasgos.length;
+  return achados.sort((a, b) => laterais(a) - laterais(b) || a.comp - b.comp)[0];
+}
+
+function montar(d, tampas, fixo, virado = false) {
+  let [base, topo] = tampas;
+  if (fixo ? base.n[2] > 0 : virado !== Math.max(...base.n) > 0.5) [base, topo] = [topo, base];
+  if (fixo && topo.n[2] < 0.9999) throw new Recusa("A peça não está na posição em que a feature a cria.");
+  const daBase = base.E.map(i => d.arestas[i]);
+  let z = topo.n;
+  if (Math.max(...z.map(Math.abs)) < 0.999995) { // peça inclinada: normal mais precisa que a do texto
+    const p = daBase.flatMap(a => a.pts);
+    if (p.length > 2) {
+      const longe = (o, f) => p.reduce((m, q) => f(q) > f(m) ? q : m, o);
+      const b = longe(p[0], q => Math.hypot(...sub(q, p[0]))), u = uni(sub(b, p[0]));
+      const c = longe(p[0], q => Math.hypot(...vet(u, sub(q, p[0]))));
+      const n = uni(vet(u, sub(c, p[0]))); z = esc(n, z) < 0 ? n.map(v => -v) : n;
+    }
+  } else z = z.map(Math.round);
+  let x;
+  const k = z.findIndex(v => Math.abs(v) === 1);
+  const reta = a => uni(sub(a.pts[1], a.pts[0]));
+  // Eixos do documento quando a peça está alinhada a eles; senão, a maior reta do contorno.
+  if (k >= 0 && (fixo || !daBase.some(a => a.tipo === "L") || daBase.some(a => a.tipo === "L" && Math.max(...reta(a).map(Math.abs)) > 0.9999))) { x = [0, 0, 0]; x[(k + 1) % 3] = 1; }
+  else {
+    const retas = daBase.filter(a => a.tipo === "L").sort((a, b) => Math.hypot(...sub(...b.pts)) - Math.hypot(...sub(...a.pts)));
+    const v = retas.length ? sub(retas[0].pts[1], retas[0].pts[0]) : vet(z, [z[1], z[2], z[0]]);
+    x = uni(sub(v, z.map(c => c * esc(v, z))));
+  }
+  const y = vet(z, x), o = fixo ? [0, 0, 0] : base.p;
+  let cx = 0, cy = 0;
+  const loc = p => { const q = sub(p, o); return [r4(esc(q, x) - cx), r4(esc(q, y) - cy), r4(esc(q, z))]; };
+  const plana = (a, f) => { const [ini, meio, fim] = a.tipo === "L" ? [a.pts[0], a.pts[0], a.pts[1]] : a.pts; return a.tipo === "C" ? { tipo: "C", c: f(a.c), r: a.r } : { tipo: a.tipo, ini: f(ini), meio: f(meio), fim: f(fim), c: a.c && f(a.c), r: a.r }; };
+  const contornoDaBase = () => encadear(daBase.map(a => plana(a, p => loc(p).slice(0, 2))));
+
+  const comp = r4(esc(sub(topo.p, base.p), z));
+  if (fixo && Math.abs(esc(base.p, z)) > 0.01) throw new Recusa("A peça não está na posição em que a feature a cria.");
+  let secao = contornoDaBase();
+  if (!secao.length) throw new Recusa("Não achei o contorno da peça.");
+  if (!fixo) {
+    const maior = Math.max(...d.furos.map(f => f.d)), unicos = d.furos.filter(f => f.d === maior);
+    const b = limites(secao[0]);
+    const centro = !medirParede(secao) && unicos.length === 1 && unicos[0].centros.length === 1 && Math.abs(esc(unicos[0].dir, z)) > 0.9999
+      ? loc(unicos[0].centros[0]) : [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    cx = r4(centro[0]); cy = r4(centro[1]);
+    secao = contornoDaBase();
+  }
+
+  const cones = d.faces.filter(f => f.tipo === "CONE").map(f => {
+    const bocas = f.E.map(i => d.arestas[i]);
+    if (bocas.length !== 1 || bocas[0].tipo !== "C" || Math.abs(esc(f.n, z)) < 0.9999) throw new Recusa("A peça tem um chanfro ou escareado que esta página não refaz.");
+    return { c: loc(bocas[0].c), boca: r4(2 * bocas[0].r), angulo: f.angulo };
+  });
+  if (cones.length && cones.every(c => Math.abs(c.c[2]) < 0.01) && !fixo && !virado) return montar(d, tampas, fixo, true);
+  if (cones.some(c => Math.abs(c.c[2] - comp) > 0.01)) throw new Recusa("A peça tem escareados nos dois lados.");
+
+  const parede = medirParede(secao), b = limites(secao[0]), grupos = [];
+  const fora = (px, py) => px < b[0] || px > b[2] || py < b[1] || py > b[3];
+  for (const f of d.furos) for (const centro of f.centros) {
+    const p = loc(centro), axial = Math.abs(esc(f.dir, z));
+    let pos, cone = null;
+    if (axial > 0.9999) {
+      cone = cones.find(c => dist(c.c, p) < 0.01) || null;
+      if (Math.abs(f.prof + (cone ? fundoDoCone(f.d, cone) : 0) - comp) > 0.02) throw new Recusa("A peça tem furo cego ou rebaixo.");
+      if (cone) cone.usado = true;
+      pos = p.slice(0, 2);
+    } else if (axial < 0.001) {
+      let v = [r4(esc(f.dir, x)), r4(esc(f.dir, y))], q = p;
+      if (parede) {
+        if (Math.abs(f.prof - parede) > 0.02) throw new Recusa("A peça tem um furo que não atravessa a parede do tubo.");
+        if (!fora(q[0] - v[0] * 0.1, q[1] - v[1] * 0.1)) { q = [r4(q[0] + v[0] * f.prof), r4(q[1] + v[1] * f.prof), q[2]]; v = v.map(c => -c + 0); }
+      }
+      pos = [...q, ...v, f.prof];
+    } else throw new Recusa("A peça tem furo inclinado.");
+    const lateral = pos.length > 2, dd = f.d;
+    let g = grupos.find(g => g.d === dd && g.lateral === lateral && (g.esc ? cone && g.esc.boca === cone.boca && g.esc.angulo === cone.angulo : !cone));
+    if (!g) grupos.push(g = { d: dd, lateral, esc: cone && { boca: cone.boca, angulo: cone.angulo }, pos: [] });
+    g.pos.push(pos);
+  }
+  if (cones.some(c => !c.usado)) throw new Recusa("A peça tem um chanfro ou furo cônico que esta página não refaz.");
+  grupos.sort((a, b) => b.d - a.d || b.pos.length - a.pos.length).forEach((g, i) => g.id = i < 26 ? String.fromCharCode(65 + i) : "Z" + i);
+
+  const rasgos = [];
+  if (parede) for (const f of d.faces) {
+    if (f.tipo !== "PLANO" || tampas.includes(f)) continue;
+    const n = [r4(esc(f.n, x)), r4(esc(f.n, y))], p = loc(f.p);
+    if (!fora(p[0] + n[0] * 0.1, p[1] + n[1] * 0.1)) continue;
+    // Eixos do esboço na parede: X = comprimento do tubo, Y = normal x comprimento.
+    const na = q => { const l = loc(q); return [l[2], r4(n[1] * l[0] - n[0] * l[1])]; };
+    const ks = encadear(f.E.map(i => plana(d.arestas[i], na)));
+    for (const k of ks.slice(1)) rasgos.push({ o: [r4(n[0] * esc2(p, n)), r4(n[1] * esc2(p, n))], n, k });
+  }
+  const dims = [b[2] - b[0], b[3] - b[1]];
+  const lateral = grupos.some(g => g.lateral) || rasgos.length > 0;
+  const tipo = parede && (lateral || comp > Math.min(...dims)) ? "tubo" : lateral || comp > Math.max(...dims) ? "perfil" : "placa";
+  const m = { tipo, comp, secao, grupos, rasgos, parede: tipo === "tubo" ? parede : null };
+  const q = quantidades(m);
+  // Prova de que nada ficou de fora: o modelo tem de dar o mesmo volume e a mesma área do texto.
+  if (Math.abs(q.volume / d.volume - 1) > 0.001 || Math.abs(q.area / d.area - 1) > 0.001)
+    throw new Recusa("A peça tem algum detalhe que esta página não entendeu: o volume refeito não bate com o original.");
+  return m;
+}
+const esc2 = (p, n) => p[0] * n[0] + p[1] * n[1];
+
+// Tubo retangular: contorno externo e interno com lados paralelos aos eixos e parede igual nos quatro lados.
+function medirParede(secao) {
+  if (secao.length !== 2 || secao.some(k => k.c)) return null;
+  for (const { v } of secao) {
+    const retas = v.filter((p, i) => { const q = v[(i + 1) % v.length]; return !p[2] && (Math.abs(p[0] - q[0]) < 0.01 || Math.abs(p[1] - q[1]) < 0.01); });
+    if (retas.length !== 4 || v.filter(p => !p[2]).length !== 4) return null;
+  }
+  const a = limites(secao[0]), b = limites(secao[1]), w = [b[0] - a[0], b[1] - a[1], a[2] - b[2], a[3] - b[3]];
+  return Math.max(...w) - Math.min(...w) < 0.02 ? r4(w[0]) : null;
+}
+
+function quantidades(m) {
+  const s = m.secao.map(medir);
+  let face = s[0].area - s.slice(1).reduce((t, k) => t + k.area, 0), lado = s.reduce((t, k) => t + k.per, 0);
+  let volume = 0, area = 0;
+  for (const g of m.grupos) {
+    const r = g.d / 2, n = g.pos.length;
+    if (g.lateral) for (const p of g.pos) { const w = m.parede || p[5]; volume -= Math.PI * r * r * w; area += 2 * Math.PI * r * w - 2 * Math.PI * r * r; }
+    else {
+      face -= n * Math.PI * r * r; lado += n * 2 * Math.PI * r;
+      if (g.esc) {
+        const R = g.esc.boca / 2, h = fundoDoCone(g.d, g.esc);
+        volume -= n * (Math.PI * h * (r * r + r * R + R * R) / 3 - Math.PI * r * r * h);
+        area += n * (Math.PI * (r + R) * Math.hypot(R - r, h) - 2 * Math.PI * r * h - Math.PI * (R * R - r * r));
+      }
+    }
+  }
+  for (const { k } of m.rasgos) { const q = medir(k); volume -= q.area * m.parede; area += q.per * m.parede - 2 * q.area; }
+  return { volume: volume + face * m.comp, area: area + 2 * face + lado * m.comp };
+}
+
+// ---------- mudanças e avisos ----------
+// mud: { comp, parede, furos: { A: { d, boca, semEsc } } }
+function aplicar(m, mud) {
+  const n = structuredClone(m);
+  if (mud.comp) n.comp = mud.comp;
+  if (mud.parede && m.parede) {
+    const b = limites(m.secao[0]), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, s = m.parede - mud.parede;
+    n.secao[1].v = m.secao[1].v.map(([x, y, f]) => [r4(x + Math.sign(x - cx) * s), r4(y + Math.sign(y - cy) * s), f]);
+    n.parede = mud.parede;
+  }
+  for (const g of n.grupos) {
+    const x = (mud.furos || {})[g.id] || {};
+    if (x.d) g.d = x.d;
+    if (g.esc && x.boca) g.esc.boca = x.boca;
+    if (x.semEsc) g.esc = null;
+  }
+  return n;
+}
+
+// Material entre o centro de cada furo do grupo e o contorno, recorte ou ponta mais perto.
+function sobra(m, g) {
+  if (!g.lateral) return Math.min(...g.pos.map(p => Math.min(...m.secao.map(k => distanciaAoContorno(p, k)))));
+  const b = limites(m.secao[0]);
+  return Math.min(...g.pos.map(p => {
+    const n = [-p[3], -p[4]], v = n[1] * p[0] - n[0] * p[1];
+    let s = Math.min(p[2], m.comp - p[2]);
+    if (m.parede) {
+      const meia = Math.abs(n[0]) > 0.5 ? (b[3] - b[1]) / 2 : (b[2] - b[0]) / 2, c = Math.abs(n[0]) > 0.5 ? -n[0] * (b[1] + b[3]) / 2 : n[1] * (b[0] + b[2]) / 2;
+      s = Math.min(s, meia - m.parede - Math.abs(v - c));
+    }
+    for (const r of m.rasgos) if (esc2(r.n, n) > 0.99) s = Math.min(s, distanciaAoContorno([p[2], v], r.k));
+    return s;
+  }));
+}
+
+function avisos(m) {
+  const a = [], erro = t => a.push({ erro: true, texto: t }), aviso = t => a.push({ erro: false, texto: t });
+  const b = limites(m.secao[0]);
+  if (m.parede && m.parede >= Math.min(b[2] - b[0], b[3] - b[1]) / 2 - 0.5) erro("A parede é grossa demais para este tubo.");
+  for (const g of m.grupos) {
+    const livre = sobra(m, g) - Math.max(g.d, g.esc ? g.esc.boca : 0) / 2;
+    if (livre <= 0.05) erro(g.lateral ? `Furos ${g.id}: não cabem na parede do tubo.` : `Furos ${g.id}: invadem um recorte ou a borda da peça.`);
+    else if (livre < 1.5) aviso(`Furos ${g.id}: sobram só ${mostrar(livre)} mm de material até o recorte ou a borda.`);
+    if (g.esc) {
+      const h = fundoDoCone(g.d, g.esc);
+      if (h <= 0) erro(`Furos ${g.id}: a boca do escareado precisa ser maior que o furo.`);
+      else if (h >= m.comp) erro(`Furos ${g.id}: o escareado tem ${mostrar(h)} mm de fundo, mais que a espessura.`);
+      else if (m.comp - h < 0.5) aviso(`Furos ${g.id}: o escareado deixa só ${mostrar(m.comp - h)} mm de parede reta. A borda fina pode deformar no aperto.`);
+    }
+  }
+  const todos = m.grupos.flatMap(g => g.pos.map(p => ({ g, p })));
+  const juntos = new Set();
+  todos.forEach((q, i) => todos.slice(i + 1).forEach(w => {
+    if (q.g.lateral !== w.g.lateral) return;
+    if (q.g.lateral && (Math.abs(q.p[3] - w.p[3]) > 0.01 || Math.abs(q.p[4] - w.p[4]) > 0.01)) return;
+    const raio = g => Math.max(g.d, g.esc ? g.esc.boca : 0) / 2;
+    const D = q.g.lateral ? Math.hypot(q.p[0] - w.p[0], q.p[1] - w.p[1], q.p[2] - w.p[2]) : dist(q.p, w.p);
+    if (D < raio(q.g) + raio(w.g) + 0.05) juntos.add([q.g.id, w.g.id].sort().join(" e "));
+  }));
+  for (const j of juntos) erro(`Furos ${j}: um furo encosta no outro.`);
+  if (m.rasgos.some(r => { const l = limites(r.k); return l[2] > m.comp - 0.05 || l[0] < 0.05; })) erro("Um recorte lateral fica fora do comprimento do tubo.");
+  if (m.parede && m.rasgos.some(r => { const l = limites(r.k), M = (Math.abs(r.n[0]) > 0.5 ? b[3] - b[1] : b[2] - b[0]) / 2 - m.parede, c = Math.abs(r.n[0]) > 0.5 ? -r.n[0] * (b[1] + b[3]) / 2 : r.n[1] * (b[0] + b[2]) / 2; return l[1] - c < -M || l[3] - c > M; })) erro("Com esta parede, um recorte lateral encosta na parede vizinha.");
+  return a;
+}
+
+// Uso provável do furo, pelas medidas comuns na FRC.
+const USOS = [[4.039, "broca para rosca 10-32"], [4.978, "passagem justa para parafuso #10"], [5.105, "passagem para parafuso #10"], [6.528, "passagem justa para parafuso 1/4\""], [6.756, "passagem para parafuso 1/4\""], [22.225, "rolamento de 7/8\""], [28.575, "rolamento de 1 1/8\""]];
+const uso = d => (USOS.find(u => Math.abs(u[0] - d) < 0.03) || [])[1] || "";
+
+// ---------- modelo -> FeatureScript ----------
+const ascii = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7e]/g, "").trim();
+const texto = s => '"' + ascii(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+
+function gerarFS(m, info) {
+  const nome = ascii(info.nome) || "Peca copiada";
+  const func = "peca" + nome.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").map(p => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+  const n = x => String(r4(x)), pol = x => String(Math.round(x / 25.4 * 1e6) / 1e6);
+  const linhas = (itens, por, ind) => { const s = []; for (let i = 0; i < itens.length; i += por) s.push(itens.slice(i, i + por).join(", ")); return s.join(",\n" + ind); };
+  const contorno = (k, ind) => "[" + linhas(k.v.map(p => `[${p.map(n).join(", ")}]`), 4, ind + " ") + "]";
+  const faixa = (id, min, v, max) => `export const ${id} = { (millimeter) : [${n(min)}, ${n(v)}, ${n(max)}], (inch) : ${pol(v)} } as LengthBoundSpec;`;
+  const tubo = m.tipo === "tubo", placa = m.tipo === "placa", b = limites(m.secao[0]);
+  const consts = [], campos = [], checar = [], cortes = [];
+  const campo = (rotulo, id, lim) => campos.push(`        annotation { "Name" : ${texto(rotulo)} }\n        isLength(definition.${id}, ${lim});`);
+  consts.push(faixa("COMPRIMENTO", Math.min(0.5, m.comp), m.comp, Math.max(placa ? 100 : 3000, m.comp)));
+  campo(placa ? "Espessura" : "Comprimento", "comprimento", "COMPRIMENTO");
+  if (tubo) {
+    consts.push(faixa("PAREDE", Math.min(0.5, m.parede), m.parede, Math.min(b[2] - b[0], b[3] - b[1]) / 2 - 0.5));
+    campo("Parede", "parede", "PAREDE");
+  }
+  const dados = [];
+  const polis = m.secao.filter(k => k.v), circulos = m.secao.filter(k => k.c);
+  dados.push(`// Cada item e [x, y, flecha]: um vertice e a altura do arco ate o proximo vertice.\n// Flecha 0 = linha reta. O primeiro contorno e o de fora; os outros sao vazios.\nconst CONTORNOS = [\n    ${polis.map(k => contorno(k, "    ")).join(",\n    ")}\n];`);
+  if (circulos.length) dados.push(`// Contornos redondos: [x, y, raio].\nconst CIRCULOS = [${circulos.map(k => `[${[...k.c, k.r].map(n).join(", ")}]`).join(", ")}];`);
+  if (tubo) dados.push(`const PAREDE_DO_CONTORNO = ${n(m.parede)};`);
+  const esboco = [];
+  for (const g of m.grupos) {
+    const G = g.id, max = Math.max(2 * sobra(m, g) - 0.1, g.d);
+    consts.push(faixa("FUROS_" + G + "_D", 0.5, g.d, max));
+    campo(`Furos ${G}: ${g.pos.length}x (diametro)`, "furos" + G, "FUROS_" + G + "_D");
+    if (g.lateral) {
+      dados.push(`// Furos ${G}, na lateral: [x, y, z, sentido x, sentido y, profundidade].\nconst FUROS_${G} = [\n    ${linhas(g.pos.map(p => `[${p.map(n).join(", ")}]`), 3, "    ")}\n];`);
+      cortes.push(`        for (var i, furo in FUROS_${G})
+        {
+            if (furo[2] * millimeter + definition.furos${G} / 2 > comprimento)
+                throw regenError("Os furos ${G} ficam fora do comprimento.", ["comprimento", "furos${G}"]);
+            const boca = vector(furo[0], furo[1], furo[2]) * millimeter;
+            const sentido = vector(furo[3], furo[4], 0);
+            fCylinder(context, id + "furos${G}" + i, {
+                        "topCenter" : boca - sentido * FOLGA,
+                        "bottomCenter" : boca + sentido * (${tubo ? "definition.parede" : "furo[5] * millimeter"} + FOLGA),
+                        "radius" : definition.furos${G} / 2
+                    });
+        }
+        opBoolean(context, id + "cortar${G}", {
+                    "tools" : qCreatedBy(id + "furos${G}", EntityType.BODY),
+                    "targets" : peca,
+                    "operationType" : BooleanOperationType.SUBTRACTION
+                });`);
+      continue;
+    }
+    dados.push(`// Furos ${G}: [x, y].\nconst FUROS_${G} = [\n    ${linhas(g.pos.map(p => `[${p.map(n).join(", ")}]`), 4, "    ")}\n];`);
+    esboco.push(`        for (var i, centro in FUROS_${G})
+            skCircle(sketch, "furos${G}_" ~ i, { "center" : vector(centro[0], centro[1]) * millimeter, "radius" : definition.furos${G} / 2 });`);
+    if (g.esc) {
+      consts.push(faixa("BOCA_" + G, 0.5, g.esc.boca, Math.max(max, g.esc.boca)));
+      campos.push(`        annotation { "Name" : "Escareado ${G}", "Default" : true }
+        definition.escareado${G} is boolean;
+
+        if (definition.escareado${G})
+        {
+            annotation { "Name" : "Boca do escareado ${G} (diametro)" }
+            isLength(definition.boca${G}, BOCA_${G});
+        }`);
+      checar.push(`        var fundo${G} = 0 * millimeter;
+        if (definition.escareado${G})
+        {
+            fundo${G} = (definition.boca${G} - definition.furos${G}) / 2 / tan(${g.esc.angulo} * degree);
+            if (fundo${G} <= 0 * millimeter)
+                throw regenError("A boca do escareado ${G} precisa ser maior que o furo.", ["boca${G}", "furos${G}"]);
+            if (fundo${G} >= comprimento)
+                throw regenError("O escareado ${G} e mais fundo que a peca. Aumente a espessura, reduza a boca ou desligue o escareado.", ["comprimento", "boca${G}"]);
+        }`);
+      cortes.push(`        if (definition.escareado${G})
+        {
+            for (var i, centro in FUROS_${G})
+            {
+                fCone(context, id + "cones${G}" + i, {
+                            "topCenter" : vector(centro[0] * millimeter, centro[1] * millimeter, comprimento),
+                            "bottomCenter" : vector(centro[0] * millimeter, centro[1] * millimeter, comprimento - fundo${G}),
+                            "topRadius" : definition.boca${G} / 2,
+                            "bottomRadius" : definition.furos${G} / 2
+                        });
+            }
+            opBoolean(context, id + "escarear${G}", {
+                        "tools" : qCreatedBy(id + "cones${G}", EntityType.BODY),
+                        "targets" : peca,
+                        "operationType" : BooleanOperationType.SUBTRACTION
+                    });
+        }`);
+    }
+  }
+  if (m.rasgos.length) {
+    dados.push(`// Recortes nas paredes: [ponto da parede, normal da parede, contorno].\nconst RECORTES = [\n    ${m.rasgos.map(r => `[[${r.o.map(n).join(", ")}], [${r.n.map(n).join(", ")}], ${contorno(r.k, "     ")}]`).join(",\n    ")}\n];`);
+    const fim = Math.max(...m.rasgos.map(r => limites(r.k)[2]));
+    checar.push(`        if (comprimento <= ${n(fim)} * millimeter)\n            throw regenError("Um recorte lateral fica fora do comprimento.", ["comprimento"]);`);
+    cortes.push(`        for (var i, recorte in RECORTES)
+        {
+            const normal = vector(recorte[1][0], recorte[1][1], 0);
+            const parede = newSketchOnPlane(context, id + "recortes" + i + "esboco", {
+                        "sketchPlane" : plane(vector(recorte[0][0], recorte[0][1], 0) * millimeter, normal, vector(0, 0, 1))
+                    });
+            desenharContorno(parede, "recorte", recorte[2]);
+            skSolve(parede);
+            opExtrude(context, id + "recortes" + i + "corte", {
+                        "entities" : qSketchRegion(id + "recortes" + i + "esboco"),
+                        "direction" : -normal,
+                        "endBound" : BoundingType.BLIND,
+                        "endDepth" : definition.parede + FOLGA
+                    });
+        }
+        opBoolean(context, id + "recortar", {
+                    "tools" : qBodyType(qCreatedBy(id + "recortes", EntityType.BODY), BodyType.SOLID),
+                    "targets" : peca,
+                    "operationType" : BooleanOperationType.SUBTRACTION
+                });
+        opDeleteBodies(context, id + "limparRecortes", { "entities" : qCreatedBy(id + "recortes", EntityType.BODY) });`);
+  }
+  if (m.grupos.some(g => g.lateral) || m.rasgos.length) dados.push("// Quanto o corte passa da parede, para nao deixar pelicula.\nconst FOLGA = 0.5 * millimeter;");
+  campos.push(`        annotation { "Name" : "Equipe de origem", "Default" : ${texto(info.equipe)} }\n        definition.equipe is string;`,
+    `        annotation { "Name" : "Link de origem", "Default" : ${texto(info.link)} }\n        definition.link is string;`);
+
+  return `// ${nome}
+//
+// Origem: equipe ${ascii(info.equipe)}
+// ${ascii(info.link)}
+// Gerada pela pagina copiar-peca.html. Modelada do zero a partir das medidas da peca
+// original; nao usa nem importa a original. Medidas em milimetros.
+
+FeatureScript 2931;
+import(path : "onshape/std/geometry.fs", version : "2931.0");
+
+// [minimo, inicial, maximo]. O maximo de cada furo evita invadir recorte ou borda.
+${consts.join("\n")}
+
+${dados.join("\n\n")}
+
+annotation { "Feature Type Name" : ${texto(nome)} }
+export const ${func} = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+${campos.join("\n\n")}
+    }
+    {
+        const comprimento = definition.comprimento;
+${checar.length ? checar.join("\n") + "\n" : ""}
+        const sketch = newSketchOnPlane(context, id + "contorno", {
+                    "sketchPlane" : plane(vector(0, 0, 0) * millimeter, vector(0, 0, 1), vector(1, 0, 0))
+                });
+        for (var i, contorno in CONTORNOS)
+            desenharContorno(sketch, "contorno" ~ i, ${tubo ? "i == 1 ? mudarParede(contorno, definition.parede / millimeter) : contorno" : "contorno"});
+${circulos.length ? `        for (var i, circulo in CIRCULOS)\n            skCircle(sketch, "circulo" ~ i, { "center" : vector(circulo[0], circulo[1]) * millimeter, "radius" : circulo[2] * millimeter });\n` : ""}${esboco.length ? esboco.join("\n") + "\n" : ""}        skSolve(sketch);
+
+        opExtrude(context, id + "peca", {
+                    "entities" : qSketchRegion(id + "contorno", true),
+                    "direction" : vector(0, 0, 1),
+                    "endBound" : BoundingType.BLIND,
+                    "endDepth" : comprimento
+                });
+        const peca = qCreatedBy(id + "peca", EntityType.BODY);
+
+${cortes.length ? cortes.join("\n\n") + "\n\n" : ""}        opDeleteBodies(context, id + "limpar", { "entities" : qCreatedBy(id + "contorno", EntityType.BODY) });
+
+        setProperty(context, { "entities" : peca, "propertyType" : PropertyType.NAME, "value" : ${texto(nome)} });${info.material ? `
+        setProperty(context, { "entities" : peca, "propertyType" : PropertyType.MATERIAL,
+                    "value" : material(${texto(info.material.fs)}, ${info.material.dens} * gram / centimeter ^ 3) });` : ""}
+    });
+
+function desenharContorno(sketch is Sketch, nome is string, vertices is array)
+{
+    const total = size(vertices);
+    for (var i = 0; i < total; i += 1)
+    {
+        const inicio = vector(vertices[i][0], vertices[i][1]);
+        const proximo = vertices[(i + 1) % total];
+        const fim = vector(proximo[0], proximo[1]);
+        const flecha = vertices[i][2];
+        if (flecha == 0)
+        {
+            skLineSegment(sketch, nome ~ "_" ~ i, { "start" : inicio * millimeter, "end" : fim * millimeter });
+        }
+        else
+        {
+            const corda = fim - inicio;
+            const meio = (inicio + fim) / 2 + normalize(vector(corda[1], -corda[0])) * flecha;
+            skArc(sketch, nome ~ "_" ~ i, { "start" : inicio * millimeter, "mid" : meio * millimeter, "end" : fim * millimeter });
+        }
+    }
+}
+${tubo ? `
+// Move o contorno de dentro. O de fora nao muda. O centro do tubo esta em (0, 0).
+function mudarParede(vertices is array, parede is number) returns array
+{
+    const desloca = PAREDE_DO_CONTORNO - parede;
+    var novos = [];
+    for (var v in vertices)
+        novos = append(novos, [v[0] + (v[0] > 0 ? desloca : -desloca), v[1] + (v[1] > 0 ? desloca : -desloca), v[2]]);
+    return novos;
+}
+` : ""}`;
+}
+
+// ---------- conferência ----------
+function conferir(bruto, plano) {
+  const d = lerTexto(bruto), itens = [], q = quantidades(plano);
+  const item = (nome, esperado, lido, ok) => itens.push({ nome, esperado, lido, ok });
+  const mm = x => mostrar(x) + " mm";
+  let m = null;
+  try { m = interpretar(d, true); } catch (e) { if (!(e instanceof Recusa)) throw e; item("Leitura da peça", "peça do plano", e.message, false); }
+  if (m) {
+    item(plano.tipo === "placa" ? "Espessura" : "Comprimento", mm(plano.comp), mm(m.comp), Math.abs(plano.comp - m.comp) <= 0.01);
+    const a = limites(plano.secao[0]), b = limites(m.secao[0]), t = l => `${mostrar(l[2] - l[0])} x ${mostrar(l[3] - l[1])} mm`;
+    item("Tamanho do contorno", t(a), t(b), Math.abs(a[2] - a[0] - b[2] + b[0]) <= 0.01 && Math.abs(a[3] - a[1] - b[3] + b[1]) <= 0.01);
+    if (plano.parede) { const w = medirParede(m.secao); item("Parede", mm(plano.parede), w ? mm(w) : "não medida", !!w && Math.abs(w - plano.parede) <= 0.01); }
+    const pontos = x => [...x.secao, ...x.rasgos.map(r => r.k)].flatMap(k => k.v ? k.v.map(p => [p[0], p[1]]) : [k.c]);
+    const pa = pontos(plano), pb = pontos(m), pior = pa.length === pb.length ? Math.max(...pa.map(p => Math.min(...pb.map(s => dist(p, s))))) : Infinity;
+    item("Contorno e recortes", `${pa.length} pontos`, `${pb.length} pontos` + (pior === Infinity ? "" : pior <= 0.01 ? ", no lugar certo" : `, desvio de ${mm(pior)}`), pior <= 0.01);
+    const novos = m.grupos.flatMap(g => g.pos.map(p => ({ g, p })));
+    for (const g of plano.grupos) {
+      const pares = g.pos.map(p => novos.find(s => s.g.lateral === g.lateral && Math.hypot(...p.slice(0, g.lateral ? 3 : 2).map((c, i) => c - s.p[i])) <= 0.01));
+      const achados = pares.filter(Boolean), ds = [...new Set(achados.map(s => s.g.d))];
+      const escOk = achados.every(s => g.esc ? s.g.esc && Math.abs(s.g.esc.boca - g.esc.boca) <= 0.011 : !s.g.esc);
+      item(`Furos ${g.id}`, `${g.pos.length} de ${mm(g.d)}` + (g.esc ? `, boca de ${mm(g.esc.boca)}` : ""),
+        `${achados.length} de ${ds.map(mostrar).join(" e ") || "0"} mm` + (escOk ? "" : ", escareado diferente"),
+        achados.length === g.pos.length && ds.every(x => Math.abs(x - g.d) <= 0.01) && escOk);
+    }
+    const total = plano.grupos.reduce((s, g) => s + g.pos.length, 0);
+    if (novos.length !== total) item("Total de furos", String(total), String(novos.length), false);
+  }
+  item("Volume", mostrar(q.volume / 1000) + " cm³", mostrar(d.volume / 1000) + " cm³", Math.abs(d.volume / q.volume - 1) <= 0.001);
+  return itens;
+}
+
+// ---------- desenho ----------
+const CORES = ["#2563eb", "#d97706", "#059669", "#db2777", "#7c3aed", "#0891b2", "#b91c1c", "#4d7c0f"];
+const cor = (m, g) => CORES[m.grupos.findIndex(x => x.id === g.id) % CORES.length];
+function desenhar(m) {
+  const n = x => Math.round(x * 100) / 100;
+  const caminho = k => "M" + poligonal(k).map(p => n(p[0]) + " " + n(p[1])).join("L") + "Z";
+  const quadro = (l, dentro, titulo) => {
+    const w = l[2] - l[0], h = l[3] - l[1], g = Math.max(w, h) * 0.03;
+    return `<figure><svg viewBox="${n(l[0] - g)} ${n(-l[3] - g)} ${n(w + 2 * g)} ${n(h + 2 * g)}" role="img" aria-label="${titulo}"><g transform="scale(1,-1)">${dentro}</g></svg><figcaption>${titulo}</figcaption></figure>`;
+  };
+  const furo = (g, x, y) => `<g class="furo" data-g="${g.id}" style="--cor:${cor(m, g)}">` + (g.esc ? `<circle class="boca" cx="${n(x)}" cy="${n(y)}" r="${n(g.esc.boca / 2)}"/>` : "") + `<circle cx="${n(x)}" cy="${n(y)}" r="${n(g.d / 2)}"/></g>`;
+  const secao = `<path class="peca" fill-rule="evenodd" d="${m.secao.map(caminho).join("")}"/>` + m.grupos.filter(g => !g.lateral).map(g => g.pos.map(p => furo(g, p[0], p[1])).join("")).join("");
+  const b = limites(m.secao[0]), saida = [];
+  const lados = new Map(), lado = nn => { const k = nn.map(v => Math.round(v * 100) + 0).join(); if (!lados.has(k)) lados.set(k, { n: nn, furos: [], ks: [] }); return lados.get(k); };
+  for (const g of m.grupos) if (g.lateral) for (const p of g.pos) lado([-p[3], -p[4]]).furos.push([g, p[2], -p[4] * p[0] + p[3] * p[1]]);
+  for (const r of m.rasgos) lado(r.n).ks.push(r.k);
+  let i = 0;
+  for (const { n: nn, furos, ks } of lados.values()) {
+    const vs = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(p => nn[1] * p[0] - nn[0] * p[1]), l = [0, Math.min(...vs), m.comp, Math.max(...vs)];
+    saida.push(quadro(l, `<path class="peca" fill-rule="evenodd" d="M${l[0]} ${n(l[1])}H${n(l[2])}V${n(l[3])}H${l[0]}Z${ks.map(caminho).join("")}"/>` + furos.map(f => furo(...f)).join(""), `Lado ${++i}, com a ponta de origem à esquerda`));
+  }
+  return quadro(b, secao, m.tipo === "placa" ? "Vista de cima" : "Ponta da peça").replace("<figure>", m.tipo === "placa" ? "<figure>" : '<figure class="ponta">') + saida.join("");
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const MATERIAIS = [["Não sei", null], ["Alumínio 6061", { fs: "Aluminum - 6061", dens: 2.7 }], ["Alumínio 5052", { fs: "Aluminum - 5052", dens: 2.68 }], ["Alumínio 7075", { fs: "Aluminum - 7075", dens: 2.81 }], ["Policarbonato", { fs: "Polycarbonate", dens: 1.2 }], ["Aço 1020", { fs: "Steel - 1020", dens: 7.87 }]];
+MATERIAIS.forEach(([nome], i) => $("material").add(new Option(nome, i)));
+let original = null, novo = null, colado = "";
+
+function msg(id, texto, classe = "") { $(id).textContent = texto; $(id).className = "msg " + classe; }
+async function copiar(texto, id, aviso) {
+  document.getElementById("manual")?.remove();
+  try { await navigator.clipboard.writeText(texto); msg(id, aviso, "bom"); }
+  catch { // cópia bloqueada: deixa o texto selecionado para copiar à mão
+    const t = document.createElement("textarea"); t.id = "manual"; t.readOnly = true; t.value = texto;
+    msg(id, "O navegador não deixou copiar. O texto abaixo já está selecionado: aperte Ctrl+C.", "aviso");
+    $(id).after(t); t.select();
+  }
+}
+$("copiar-descrever").onclick = () => copiar($("descrever").textContent.trim() + "\n", "msg-descrever", "Código copiado. Cole no Feature Studio.");
+
+$("entrada").oninput = () => {
+  colado = $("entrada").value; original = novo = null;
+  for (const id of ["ajustar", "levar", "conferencia", "copiar-pedido"]) $(id).hidden = true;
+  $("entrada-nova").value = ""; $("entrada-nova").oninput();
+  if (!colado.trim()) return msg("msg-entrada", "");
+  let d;
+  try { d = lerTexto(colado); } catch (e) { if (!(e instanceof Recusa)) throw e; return msg("msg-entrada", e.message, "ruim"); }
+  try { original = interpretar(d); } catch (e) {
+    if (!(e instanceof Recusa)) throw e;
+    msg("msg-entrada", e.message + "\nO texto está completo. Você pode levar esta peça ao Claude Code.", "ruim"); $("copiar-pedido").hidden = false; return;
+  }
+  const n = original.grupos.reduce((s, g) => s + g.pos.length, 0), vazios = original.secao.length - (original.tipo === "tubo" ? 2 : 1) + original.rasgos.length;
+  msg("msg-entrada", `Texto completo. É ${{ placa: "uma placa", tubo: "um tubo", perfil: "um perfil" }[original.tipo]}, com ${n} ${n === 1 ? "furo" : "furos"} e ${vazios} ${vazios === 1 ? "recorte" : "recortes"}. O volume refeito bate com o original.`, "bom");
+  for (const k of ["nome", "equipe", "link"]) $(k).value = d[k];
+  montarCampos(); $("ajustar").hidden = false; atualizar();
+};
+$("copiar-pedido").onclick = () => copiar("Quero recriar esta peça no Onshape sem usar a API. A página copiar-peca.html não conseguiu refazê-la. Siga docs/peca-publica-passo-a-passo.md: resuma a peça, mostre o plano e espere a minha aprovação antes de gerar o FeatureScript.\n\n" + colado, "msg-entrada", "Pedido copiado. Cole no Claude Code.");
+
+function campoMedida(id, rotulo, valor, grupo) {
+  const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("small");
+  if (grupo) { l.className = "grupo"; l.dataset.g = grupo.id; l.style.setProperty("--cor", cor(original, grupo)); const b = document.createElement("span"); b.className = "bola"; l.append(b); }
+  l.append(rotulo); i.type = "text"; i.id = id; i.value = mostrar(valor); i.dataset.valor = valor; i.oninput = atualizar; l.append(i, s); return l;
+}
+function montarCampos() {
+  const c = $("medidas"); c.replaceChildren(campoMedida("m-comp", original.tipo === "placa" ? "Espessura" : "Comprimento", original.comp));
+  if (original.parede) c.append(campoMedida("m-parede", "Parede", original.parede));
+  for (const g of original.grupos) {
+    c.append(campoMedida("m-d-" + g.id, `Furos ${g.id} (${g.pos.length}x), diâmetro`, g.d, g));
+    if (!g.esc) continue;
+    const l = campoMedida("m-boca-" + g.id, `Boca do escareado ${g.id}`, g.esc.boca, g), m = document.createElement("label"), k = document.createElement("input");
+    k.type = "checkbox"; k.checked = true; k.id = "m-esc-" + g.id; k.onchange = atualizar; m.className = "marca"; m.append(k, "Escarear estes furos");
+    const v = document.createElement("div"); v.append(l, m); c.append(v);
+  }
+}
+function lerCampo(id) {
+  const i = $(id), s = i.nextElementSibling;
+  // Sem mudança: usa a medida exata, não a arredondada que aparece na tela.
+  const v = i.value === mostrar(+i.dataset.valor) ? +i.dataset.valor : lerMedida(i.value);
+  i.setAttribute("aria-invalid", isNaN(v));
+  s.textContent = isNaN(v) ? "Medida inválida" : `${mostrar(v)} mm = ${mostrar(v / 25.4)} in` + (id.startsWith("m-d-") && uso(v) ? ". Medida de " + uso(v) : "");
+  return v;
+}
+function linha(corpo, celulas, classe) { const r = corpo.insertRow(); celulas.forEach(t => r.insertCell().textContent = t); if (classe) r.className = classe; return r; }
+function atualizar() {
+  if (!original) return;
+  const mud = { comp: lerCampo("m-comp"), furos: {} };
+  if (original.parede) mud.parede = lerCampo("m-parede");
+  for (const g of original.grupos) mud.furos[g.id] = { d: lerCampo("m-d-" + g.id), ...(g.esc && { boca: lerCampo("m-boca-" + g.id), semEsc: !$("m-esc-" + g.id).checked }) };
+  const invalida = [mud.comp, mud.parede, ...Object.values(mud.furos).flatMap(f => [f.d, f.boca])].some(v => Number.isNaN(v));
+  $("levar").hidden = $("conferencia").hidden = true; msg("msg-peca", ""); $("avisos").replaceChildren(); $("copiar-peca").disabled = true; novo = null; $("codigo").value = "";
+  const avisar = (t, c) => { const p = document.createElement("p"); p.className = "msg " + c; p.textContent = t; $("avisos").append(p); };
+  if (invalida) return avisar("Corrija a medida inválida para continuar.", "ruim");
+  novo = aplicar(original, mud);
+  $("desenho").innerHTML = desenhar(novo);
+  const mat = MATERIAIS[$("material").value][1], q0 = quantidades(original), q1 = quantidades(novo), mm = v => mostrar(v) + " mm";
+  const furo = g => `${g.pos.length}x ${mm(g.d)}` + (g.esc ? `, boca de ${mm(g.esc.boca)}` : ""), peso = q => mat ? Math.round(q.volume / 1000 * mat.dens) + " g" : "escolha o material";
+  const t = $("plano"); t.replaceChildren();
+  const b = limites(original.secao[0]), item = (n, a, z) => linha(t, [n, a, a === z ? "igual" : z], a === z ? "" : "mudou");
+  const tam = `${mostrar(b[2] - b[0])} x ${mostrar(b[3] - b[1])} mm`;
+  item(original.tipo === "placa" ? "Contorno" : "Seção", tam, tam);
+  item(original.tipo === "placa" ? "Espessura" : "Comprimento", mm(original.comp), mm(novo.comp));
+  if (original.parede) item("Parede", mm(original.parede), mm(novo.parede));
+  original.grupos.forEach((g, i) => item("Furos " + g.id, furo(g), furo(novo.grupos[i])));
+  item("Volume", mostrar(q0.volume / 1000) + " cm³", mostrar(q1.volume / 1000) + " cm³");
+  item("Peso", peso(q0), peso(q1));
+  const av = avisos(novo); av.forEach(a => avisar(a.texto, a.erro ? "ruim" : "aviso"));
+  if (original.tipo !== "placa" && novo.comp !== original.comp && (novo.grupos.length || novo.rasgos.length)) avisar("Os furos ficam na mesma distância da ponta de origem.", "aviso");
+  const falta = [["nome", "nome da peça"], ["equipe", "equipe de origem"], ["link", "link original"]].filter(([k]) => !ascii($(k).value)).map(x => x[1]);
+  if (falta.length) avisar("Falta preencher: " + falta.join(", ") + ".", "ruim");
+  if (falta.length || av.some(a => a.erro)) return;
+  $("codigo").value = gerarFS(novo, { nome: $("nome").value, equipe: $("equipe").value, link: $("link").value, material: mat });
+  $("nome-feature").textContent = ascii($("nome").value);
+  $("copiar-peca").disabled = false;
+}
+for (const id of ["nome", "equipe", "link", "material"]) $(id).oninput = atualizar;
+$("desenho").onclick = e => {
+  const g = e.target.closest(".furo"); if (!g) return;
+  document.querySelectorAll(".grupo").forEach(l => l.classList.toggle("ativo", l.dataset.g === g.dataset.g));
+  $("m-d-" + g.dataset.g).select();
+};
+$("copiar-peca").onclick = async () => {
+  await copiar($("codigo").value, "msg-peca", "Código copiado. Siga a etapa 4.");
+  $("levar").hidden = $("conferencia").hidden = false; $("entrada-nova").oninput(); if (!$("manual")) $("levar").scrollIntoView({ behavior: "smooth" });
+};
+$("entrada-nova").oninput = () => {
+  const t = $("entrada-nova").value, r = $("resultado"); r.hidden = true; msg("msg-nova", "");
+  if (!t.trim() || !novo) return;
+  if (t.trim() === colado.trim()) return msg("msg-nova", "Este é o texto da peça original. Descreva a peça nova.", "ruim");
+  let itens;
+  try { itens = conferir(t, novo); } catch (e) { if (!(e instanceof Recusa)) throw e; return msg("msg-nova", e.message, "ruim"); }
+  const corpo = r.tBodies[0]; corpo.replaceChildren();
+  for (const i of itens) linha(corpo, [i.nome, i.esperado, i.lido, i.ok ? "Certo" : "Diferente"]).lastChild.className = i.ok ? "bom" : "ruim";
+  r.hidden = false;
+  const erros = itens.filter(i => !i.ok).map(i => i.nome);
+  erros.length ? msg("msg-nova", "A peça está diferente do plano em: " + erros.join(", ") + ". Dê dois cliques na feature, corrija a medida e descreva de novo.", "ruim") : msg("msg-nova", "A peça pronta está igual ao plano.", "bom");
+};
+</script>
+</body>
+</html>

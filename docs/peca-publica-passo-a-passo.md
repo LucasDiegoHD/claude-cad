@@ -4,6 +4,12 @@ Você copia a peça, tira uma descrição em texto, pede a mudança no chat e co
 
 Os botões do Onshape aparecem em inglês, em **negrito**. Se algum nome estiver diferente na sua tela, mande uma captura no chat.
 
+## Jeito mais fácil: a página
+
+Para placas planas e tubos retos, abra o arquivo `pagina/copiar-peca.html` com dois cliques. Ela funciona no navegador, sem instalar nada, e não envia dados. Primeiro copie o documento (etapa 1 abaixo). Depois, a página guia o resto: confere o texto, desenha a peça, deixa mudar as medidas, entrega o código e compara a peça pronta com o plano.
+
+Se a página não conseguir refazer a peça, ela prepara um pedido para o Claude Code. As etapas abaixo servem para esse caso.
+
 ## 1. Copiar o documento
 
 1. Abra o link do CAD público e entre na sua conta.
