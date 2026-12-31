@@ -46,6 +46,11 @@ This applies on the assembly side too: `transform_instance` translations, `set_i
 
 When sketching on a picked face (`faceId` from `list_entities`), the sketch-local axes are defined by that face's own coordinate system. Geometry you sketch is interpreted in the face's plane, not world space.
 
+On a sloped face, checked live on 2026-12-31:
+- Sketch (0, 0) is the world origin projected on the face, not the centre of the face. Seed each point on the correct side of it: a signed distance to `ext:origin` keeps the side of the seed, and a wrong seed mirrors the hole with no error.
+- `regionPoints` must lie on the plane to better than 0.001 mm, or the extrude fails with `EXTRUDE_NO_SELECTED_REGION`. Calculate them from the origin and normal that `evPlane` returns, not from rounded coordinates.
+- With concentric circles, an extrude without `regionPoints` takes only the ring. A cut then leaves a loose plug and changes the part id. Give one point in the ring and one in the inner circle.
+
 ## The render-first protocol
 
 After every feature that creates or modifies visible geometry:
