@@ -8,11 +8,15 @@ https://onshape-public.github.io/docs/auth/limits/
 from __future__ import annotations
 
 import json
+from collections import Counter
+from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 USAGE_FILE = Path.home() / ".jarvis-onshape-mcp" / "usage.json"
+TOOLS_FILE = Path.home() / ".jarvis-onshape-mcp" / "tools.json"
+current_tool: ContextVar[str] = ContextVar("current_tool", default="other")
 BALANCE_FILE = Path.home() / ".jarvis-onshape-mcp" / "balance.json"
 
 
@@ -78,6 +82,10 @@ def record_call() -> None:
         days[today] = days.get(today, 0) + 1
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
         USAGE_FILE.write_text(json.dumps(days), encoding="utf-8")
+        tools = _read(TOOLS_FILE)
+        row = tools.setdefault(today, {})
+        row[current_tool.get()] = row.get(current_tool.get(), 0) + 1
+        TOOLS_FILE.write_text(json.dumps(tools), encoding="utf-8")
     except OSError:
         pass  # counting must never break a call
 
@@ -85,10 +93,15 @@ def record_call() -> None:
 def usage_summary() -> Dict[str, Any]:
     days = _read()
     year_ago = (date.today() - timedelta(days=365)).isoformat()
+    tools: Counter = Counter()
+    for day, row in _read(TOOLS_FILE).items():
+        if day > year_ago:
+            tools.update(row)
     return {
         "calls_today": days.get(date.today().isoformat(), 0),
         "calls_last_365_days": sum(n for day, n in days.items() if day > year_ago),
         "counting_since": min(days, default=None),
+        "calls_by_tool": dict(tools.most_common(10)),
         "balance": balance() or "unknown: ask the person for the numbers in My Account > Developer, and use set_api_balance",
         "annual_limits": {
             "Free, Standard, EDU Student": "2500 per user",

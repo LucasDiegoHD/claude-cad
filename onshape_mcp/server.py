@@ -50,7 +50,7 @@ from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
 from .api.memory import NotRemembered, memory_note, remembering
-from .api.usage import balance, set_balance, usage_summary
+from .api.usage import balance, current_tool, set_balance, usage_summary
 from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
     find_sketch as _find_sketch,
@@ -4131,6 +4131,7 @@ def _spent_line(sent: int) -> str:
 async def dispatch(name: str, arguments: Any) -> list[TextContent | ImageContent]:
     """Run a tool and say what it cost."""
     before = client.sent
+    current_tool.set(name)
     if name in _REMEMBERING_TOOLS:
         fresh = bool(arguments.get("fresh"))
         with remembering("fresh" if fresh else "read") as recall:

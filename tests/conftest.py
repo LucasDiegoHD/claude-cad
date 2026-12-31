@@ -10,6 +10,7 @@ def usage_file(tmp_path, monkeypatch):
     """Tests must not count as real API calls."""
     monkeypatch.setattr("onshape_mcp.api.usage.USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr("onshape_mcp.api.usage.BALANCE_FILE", tmp_path / "balance.json")
+    monkeypatch.setattr("onshape_mcp.api.usage.TOOLS_FILE", tmp_path / "tools.json")
     monkeypatch.setattr("onshape_mcp.api.memory.MEMORY_DIR", tmp_path / "memory")
     monkeypatch.setattr("onshape_mcp.api.plate_read.HISTORY_FILE", tmp_path / "relief.json")
     monkeypatch.setattr("onshape_mcp.builders.components.COMPONENTS_FILE", tmp_path / "components.json")
