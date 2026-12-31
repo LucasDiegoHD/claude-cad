@@ -135,3 +135,12 @@ async def test_check_reads_library_parts_by_version_and_reuses_meshes():
 async def test_a_part_without_shape_is_not_clear():
     out = await check_collisions(MeshStore(FakeClient(missing=["LIB"]), "D", "W"), DEFINITION)
     assert out["clear"] is False and out["not_checked"] == ["Stage / b <1>"]
+
+
+@pytest.mark.asyncio
+async def test_only_the_chosen_instances_are_read():
+    c = FakeClient()
+    out = await check_collisions(MeshStore(c, "D", "W"), DEFINITION, only=["a"])
+    assert out["clear"] and out["parts"] == 1 and len(c.calls) == 1
+    with pytest.raises(ValueError, match="off"):
+        await check_collisions(MeshStore(c, "D", "W"), DEFINITION, only=["a", "off"])

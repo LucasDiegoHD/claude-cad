@@ -292,11 +292,16 @@ def _mm(p: Sequence[float]) -> List[float]:
 
 
 async def check_collisions(
-    store: MeshStore, definition: Dict[str, Any], tolerance_mm: float = 0.1
+    store: MeshStore, definition: Dict[str, Any], tolerance_mm: float = 0.1, only: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Overlapping pairs and the size of the assembly at its current position."""
+    """Overlapping pairs and the size of the assembly at its current position. `only`: ids of the instances to read."""
     tol = tolerance_mm / 1e3
     parts = leaf_parts(definition)
+    if only:
+        unknown = set(only) - {p["path"][0] for p in parts}
+        if unknown:
+            raise ValueError(f"no visible part in the instances {sorted(unknown)}")
+        parts = [p for p in parts if p["path"][0] in only]
     await store.load(parts)
     solids, unread = [], []
     for p in parts:

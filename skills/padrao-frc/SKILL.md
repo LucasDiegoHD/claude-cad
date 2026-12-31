@@ -416,6 +416,10 @@ partida.
 - MK4i ocupa o canto inteiro, até 6.81" do chão. Longarina, torre ou eixo não
   passa a menos de 7.48" das duas bordas nessa altura: apoie a torre num poste
   sobre a faixa de 1" da placa do módulo e noutro sobre uma travessa.
+- Essa faixa não é livre inteira: o anel do MK4i entra 0.3" nela perto do canto.
+  Poste de 1" de fundo começa a 4" ou mais da borda lateral. Depois de montar,
+  rode `check_assembly_interference` com `instanceIds` dos módulos e do que está
+  em volta. [medido na imagem do Onshape, 2026-12-31]
 - "Block Swerve - SDS MK4i" da biblioteca: origem no canto do quadro, no topo da
   placa principal. Sem giro é o módulo traseiro direito; gire 90° em Z para o
   dianteiro direito, 180° e 270° para os seguintes. Topo da placa a 100.1 mm do

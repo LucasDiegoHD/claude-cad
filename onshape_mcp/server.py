@@ -2282,7 +2282,8 @@ async def list_tools() -> list[Tool]:
             description=(
                 "Find solids that overlap in an assembly, at any depth, from the real shape of the "
                 "parts: a part inside a tube without touching it is clear. Also returns the size of "
-                "the assembly. For a mechanism that moves, use check_motion."
+                "the assembly. For a mechanism that moves, use check_motion. Costs 1 call, and 1 for each "
+                "different Part Studio, version or configuration: pass `instanceIds` to read only what changed and what is near it."
             ),
             inputSchema={
                 "type": "object",
@@ -2290,6 +2291,8 @@ async def list_tools() -> list[Tool]:
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
+                    "instanceIds": {"type": "array", "items": {"type": "string"}, "minItems": 2,
+                                    "description": "Compare only these instances with each other. Default: all"},
                 },
                 "required": ["documentId", "workspaceId", "elementId"],
             },
@@ -5151,7 +5154,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
             elif name == "check_assembly_interference":
                 payload.update(await check_collisions(
-                    MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where)))
+                    MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where),
+                    only=arguments.get("instanceIds")))
             elif name == "get_assembly_report":
                 payload.update(await assembly_report(client, where))
             elif name == "find_library_parts":
