@@ -22,7 +22,14 @@ Cada regra traz a fonte entre colchetes:
 
 As chamadas à API têm cota anual. [equipe, 2026-12-30]
 
-- **Econômico, o padrão:** a peça ou o conjunto inteiro sai em um FeatureScript,
+- **Chapa, gusset e suporte plano:** use `generate_plate`, sem calcular bolsos à
+  mão. Sem documento, ele devolve desenho, peso e avisos e não gasta chamada:
+  use isso no plano. Depois da aprovação, a mesma chamada com o documento cria
+  dois sketches e dois extrudes nativos, com cotas ligadas aos furos (6 chamadas).
+- **Peça que a equipe vai mexer depois, e todo conjunto, como elevador:**
+  features nativas, não FeatureScript. Código fechado não mostra os sketches.
+  [equipe, 2026-12-30]
+- **Econômico, para o resto:** a peça ou o conjunto inteiro sai em um FeatureScript,
   com `write_featurescript_feature`. O usuário edita pelos campos. Não crie
   sketch, plano nem variável no Onshape: limites e vizinhos vão no desenho do
   plano, e as regras de `Master Sketch` abaixo não se aplicam.

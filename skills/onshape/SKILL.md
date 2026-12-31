@@ -292,6 +292,8 @@ Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
 ([limits](https://onshape-public.github.io/docs/auth/limits/)). Only 2xx and
 3xx answers count. `get_api_usage` shows what this plugin spent.
 
+**Plates come from `generate_plate`.** Without a document it returns the drawing and weight for the plan, free. With one, it creates native sketches and extrudes in 6 calls. Parts the team will edit by hand, and assemblies, use native features too.
+
 **One part, one FeatureScript.** This is the default way to make or change a part:
 
 1. Offline: write the plan, get it approved, and check the numbers. No calls.

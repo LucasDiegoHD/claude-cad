@@ -1,0 +1,546 @@
+"""Design a plate from holes, outline and ribs, as native sketches with live dimensions.
+
+Runs offline. The pockets are what is left of the plate after the border, the ribs and
+the material around each hole, with rounded corners. They are exact lines and arcs: the
+free region is shrunk by the corner radius, its boundary is traced over the shifted lines
+and circles, and each corner found becomes a fillet.
+
+Every pocket curve remembers what made it (a hole, a rib or an edge), so the sketch ties
+it to that thing: move a hole or change a dimension in Onshape and the pocket follows.
+Lengths are in mm.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageDraw, ImageFont
+
+from ._units import parse_length
+from .plate import _loop, _pair, _sized, position
+
+Vec = Tuple[float, float]
+Pocket = List[Tuple[tuple, Optional[tuple]]]  # curves with the thing that made each; None is a corner
+IN = 25.4
+MATERIALS = {  # name in the Onshape library, g/cm3
+    "6061": ("Aluminum - 6061", 2.7),
+    "7075": ("Aluminum - 7075", 2.81),
+    "policarbonato": ("Polycarbonate", 1.2),
+}
+
+
+DEFAULTS = {"thickness": None, "wall": "0.25 in", "ribWidth": "0.15 in", "border": "0.1875 in", "cornerRadius": "0.15 in"}
+
+
+def _mm(value: Any) -> float:
+    return parse_length(value).meters * 1000
+
+
+# ---------- curves: ("l", a, b) or ("c", center, radius, start angle, signed sweep) ----------
+
+
+def _point(c: tuple, t: float) -> Vec:
+    if c[0] == "l":
+        return (c[1][0] + (c[2][0] - c[1][0]) * t, c[1][1] + (c[2][1] - c[1][1]) * t)
+    a = c[3] + c[4] * t
+    return (c[1][0] + c[2] * math.cos(a), c[1][1] + c[2] * math.sin(a))
+
+
+def _tangent(c: tuple, t: float) -> Vec:
+    if c[0] == "l":
+        d = math.dist(c[1], c[2])
+        return ((c[2][0] - c[1][0]) / d, (c[2][1] - c[1][1]) / d)
+    a, s = c[3] + c[4] * t, math.copysign(1, c[4])
+    return (-math.sin(a) * s, math.cos(a) * s)
+
+
+def _part(c: tuple, t0: float, t1: float) -> tuple:
+    if c[0] == "l":
+        return ("l", _point(c, t0), _point(c, t1))
+    return ("c", c[1], c[2], c[3] + c[4] * t0, c[4] * (t1 - t0))
+
+
+def _params(c: tuple, p: Vec) -> List[float]:
+    """Parameter of a point known to be on the line or circle of `c`, if inside its range."""
+    if c[0] == "l":
+        dx, dy = c[2][0] - c[1][0], c[2][1] - c[1][1]
+        t = ((p[0] - c[1][0]) * dx + (p[1] - c[1][1]) * dy) / (dx * dx + dy * dy)
+    else:
+        a = math.atan2(p[1] - c[1][1], p[0] - c[1][0]) - c[3]
+        t = (a % math.tau) / c[4] if c[4] > 0 else (-a % math.tau) / -c[4]
+    return [t] if -1e-9 <= t <= 1 + 1e-9 else []
+
+
+def _crossings(a: tuple, b: tuple) -> List[Vec]:
+    if a[0] == "l" and b[0] == "l":
+        d, e = _tangent(a, 0), _tangent(b, 0)
+        det = d[0] * e[1] - d[1] * e[0]
+        if abs(det) < 1e-9:
+            return []
+        w = (b[1][0] - a[1][0], b[1][1] - a[1][1])
+        s = (w[0] * e[1] - w[1] * e[0]) / det
+        return [(a[1][0] + d[0] * s, a[1][1] + d[1] * s)]
+    if a[0] == "l":
+        a, b = b, a
+    (cx, cy), r = a[1], a[2]
+    if b[0] == "l":
+        d = _tangent(b, 0)
+        s = (cx - b[1][0]) * d[0] + (cy - b[1][1]) * d[1]
+        base, axis = (b[1][0] + d[0] * s, b[1][1] + d[1] * s), d
+        h2 = r * r - (base[0] - cx) ** 2 - (base[1] - cy) ** 2
+    else:
+        gap = math.dist(a[1], b[1])
+        if gap < 1e-9:
+            return []
+        u = ((b[1][0] - cx) / gap, (b[1][1] - cy) / gap)
+        s = (gap * gap + r * r - b[2] ** 2) / (2 * gap)
+        base, axis = (cx + u[0] * s, cy + u[1] * s), (-u[1], u[0])
+        h2 = r * r - s * s
+    if h2 < -1e-9:  # a tangent point can land just below zero
+        return []
+    h = math.sqrt(max(h2, 0.0))
+    return [(base[0] + axis[0] * k, base[1] + axis[1] * k) for k in (h, -h)]
+
+
+def curves(contour: List[List[float]]) -> List[tuple]:
+    """Lines and arcs of a contour."""
+    out = []
+    for (x, y, f), q in zip(contour, contour[1:] + contour[:1]):
+        a, b = (x, y), (q[0], q[1])
+        if not f:
+            out.append(("l", a, b))
+            continue
+        chord = math.dist(a, b)
+        r, side = (chord * chord / 4 + f * f) / (2 * abs(f)), math.copysign(1, f)
+        n = ((b[1] - a[1]) / chord, (a[0] - b[0]) / chord)
+        k = f - side * r
+        c = ((a[0] + b[0]) / 2 + n[0] * k, (a[1] + b[1]) / 2 + n[1] * k)
+        out.append(("c", c, r, math.atan2(a[1] - c[1], a[0] - c[0]), side * 4 * math.atan(2 * abs(f) / chord)))
+    return out
+
+
+def area(cs: List[tuple]) -> float:
+    """Signed: positive when counterclockwise."""
+    total = 0.0
+    for c in cs:
+        a, b = _point(c, 0), _point(c, 1)
+        total += (a[0] * b[1] - a[1] * b[0]) / 2
+        if c[0] == "c":
+            total += c[2] ** 2 * (c[4] - math.sin(c[4])) / 2
+    return total
+
+
+def _polyline(cs: List[tuple]) -> List[Vec]:
+    return [_point(c, i / n) for c in cs for n in [1 if c[0] == "l" else 2 + int(abs(c[4]) * 12)] for i in range(n)]
+
+
+def _distance(c: tuple, p: Vec) -> float:
+    if c[0] == "l":
+        dx, dy = c[2][0] - c[1][0], c[2][1] - c[1][1]
+        t = ((p[0] - c[1][0]) * dx + (p[1] - c[1][1]) * dy) / (dx * dx + dy * dy)
+        return math.dist(p, _point(c, min(1, max(0, t))))
+    if _params(c, p):
+        return abs(math.dist(p, c[1]) - c[2])
+    return min(math.dist(p, _point(c, 0)), math.dist(p, _point(c, 1)))
+
+
+def _inside(poly: List[Vec], p: Vec) -> bool:
+    hit = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > p[1]) != (y2 > p[1]) and p[0] < (x2 - x1) * (p[1] - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
+def _shift(c: tuple, d: float) -> Optional[tuple]:
+    """Move a curve to the left of its travel."""
+    if c[0] == "l":
+        tx, ty = _tangent(c, 0)
+        return ("l", (c[1][0] - ty * d, c[1][1] + tx * d), (c[2][0] - ty * d, c[2][1] + tx * d))
+    r = c[2] - d * math.copysign(1, c[4])
+    return ("c", c[1], r, c[3], c[4]) if r > 1e-9 else None
+
+
+# ---------- pockets ----------
+
+
+def find_pockets(
+    edge: List[tuple], bosses: List[Tuple[Vec, float]], ribs: List[Tuple[Vec, Vec]],
+    rib_width: float, border: float, radius: float,
+) -> List[Pocket]:
+    """Curves of each pocket, counterclockwise. `edge` is the outline, counterclockwise too."""
+    poly = _polyline(edge)
+    keep = [(c, border + radius) for c in edge]
+    keep += [(("l", a, b), rib_width / 2 + radius) for a, b in ribs]
+
+    def clearance(p: Vec) -> float:
+        return min([_distance(c, p) - d for c, d in keep] + [math.dist(p, c) - r - radius for c, r in bosses])
+
+    # Every curve travels with the free side on its left.
+    found: Pocket = [(_shift(c, border + radius), ("edge", i)) for i, c in enumerate(edge)]
+    circles = [(c, r + radius, ("hole", i)) for i, (c, r) in enumerate(bosses)]
+    for i, (a, b) in enumerate(ribs):
+        found += [(_shift(("l", a, b), rib_width / 2 + radius), ("rib", i, "LEFT")),
+                  (_shift(("l", b, a), rib_width / 2 + radius), ("rib", i, "RIGHT"))]
+        circles += [(a, rib_width / 2 + radius, ("tip", i, "start")), (b, rib_width / 2 + radius, ("tip", i, "end"))]
+    for i, after in enumerate(edge):
+        a, b = _tangent(edge[i - 1], 1), _tangent(after, 0)
+        if a[0] * b[1] - a[1] * b[0] < -1e-6:  # inner corner of the outline
+            circles.append((_point(after, 0), border + radius, ("corner", i)))
+    found += [(("c", c, r, 0.0, -math.tau), tag) for c, r, tag in circles]
+    unique: Dict[tuple, Tuple[tuple, tuple]] = {}
+    for c, tag in found:
+        if c:
+            flat = [v for part in c[1:] for v in (part if isinstance(part, tuple) else (part,))]
+            unique.setdefault(tuple(round(v, 6) for v in flat), (c, tag))
+    cs = list(unique.values())
+
+    pieces: Pocket = []
+    for i, (c, tag) in enumerate(cs):
+        cuts = {0.0, 1.0}
+        for j, (other, _) in enumerate(cs):
+            if i != j:
+                cuts |= {min(1.0, max(0.0, t)) for p in _crossings(c, other) if _params(other, p) for t in _params(c, p)}
+        ts = sorted(cuts)
+        for t0, t1 in zip(ts, ts[1:]):
+            part, middle = _part(c, t0, t1), _point(c, (t0 + t1) / 2)
+            if math.dist(_point(part, 0), _point(part, 0.5)) > 1e-6 and clearance(middle) > -1e-6 and _inside(poly, middle):
+                pieces.append((part, tag))
+
+    pockets = []
+    while pieces:
+        loop = [pieces.pop()]
+        while math.dist(_point(loop[-1][0], 1), _point(loop[0][0], 0)) > 1e-4:
+            end = _point(loop[-1][0], 1)
+            i = min(range(len(pieces)), key=lambda k: math.dist(_point(pieces[k][0], 0), end), default=None)
+            if i is None or math.dist(_point(pieces[i][0], 0), end) > 1e-4:
+                raise ValueError(f"could not close a pocket near ({end[0]:.1f}, {end[1]:.1f}): move a rib a little")
+            loop.append(pieces.pop(i))
+        if area([c for c, _ in loop]) < 0:
+            x, y = _point(loop[0][0], 0)
+            raise ValueError(f"something near ({x:.1f}, {y:.1f}) would float inside a pocket: tie it with a rib")
+        pockets.append(_rounded(_merged(loop), radius))
+    return sorted(pockets, key=lambda p: tuple(round(v, 3) for v in _point(p[0][0], 0)))
+
+
+def _turn(a: Vec, b: Vec) -> float:
+    return math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+
+
+def _merged(loop: Pocket) -> Pocket:
+    """Join neighbours cut from the same curve, such as an arc split where its circle starts."""
+    out: Pocket = []
+    for c, tag in loop:
+        if out and out[-1][1] == tag:
+            before = out.pop()[0]
+            c = ("l", before[1], c[2]) if c[0] == "l" else (*before[:4], before[4] + c[4])
+        out.append((c, tag))
+    return _merged(out[-1:] + out[:-1]) if len(out) > 1 and out[0][1] == out[-1][1] else out
+
+
+def _rounded(loop: Pocket, radius: float) -> Pocket:
+    out: Pocket = []
+    for (before, _), (c, tag) in zip(loop[-1:] + loop[:-1], loop):
+        a = _tangent(before, 1)
+        turn = _turn(a, _tangent(c, 0))
+        if turn > 1e-4:
+            out.append((("c", _point(c, 0), radius, math.atan2(-a[0], a[1]), turn), None))
+        out.append((_shift(c, -radius), tag))
+    return out
+
+
+def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
+    """Outline around circles: (circle index, its arc, the tangent line to the next circle)."""
+    def touch(i: int, j: int) -> Optional[Tuple[Vec, Vec, Vec]]:
+        (a, r), (b, s) = circles[i], circles[j]
+        d = math.dist(a, b)
+        if d <= abs(r - s) + 1e-9:
+            return None
+        u, k = ((b[0] - a[0]) / d, (b[1] - a[1]) / d), (r - s) / d
+        h = math.sqrt(1 - k * k)
+        n = (u[0] * k + u[1] * h, u[1] * k - u[0] * h)
+        if any((c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1] + q > r + 1e-7 for c, q in circles):
+            return None
+        return (a[0] + n[0] * r, a[1] + n[1] * r), (b[0] + n[0] * s, b[1] + n[1] * s), n
+
+    edges = {}
+    for i in range(len(circles)):
+        options = [(math.dist(circles[i][0], circles[j][0]), j, t) for j in range(len(circles)) if j != i
+                   for t in [touch(i, j)] if t]
+        if options:
+            edges[i] = max(options)[1:]  # the farthest one skips circles in the middle of a side
+    if len(edges) < 2:
+        raise ValueError("the outline needs holes in 2 or more places, or an explicit `outline`")
+    start = i = min(edges, key=lambda k: circles[k][0][1] - circles[k][1])
+    before, out = next(t[2] for j, t in edges.values() if j == start), []
+    while True:
+        j, (p, q, n) = edges[i]
+        out.append((i, ("c", circles[i][0], circles[i][1], math.atan2(before[1], before[0]), _turn(before, n) % math.tau),
+                    ("l", p, q)))
+        i, before = j, n
+        if i == start:
+            return out
+        if i not in edges or len(out) > len(circles):
+            raise ValueError("could not wrap the holes: pass an explicit `outline`")
+
+
+# ---------- plate ----------
+
+
+def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report` and `png`."""
+    lengths = {key: _mm(spec.get(key, default)) for key, default in DEFAULTS.items() if default or key in spec}
+    if "thickness" not in lengths or min(lengths.values()) <= 0:
+        raise ValueError("thickness is required, and every length must be positive")
+    names = spec.get("variables") or {}
+    if set(names) - set(DEFAULTS):
+        raise ValueError(f"variables takes only {list(DEFAULTS)}")
+    size = {key: f"#{names[key].lstrip('#')}" if key in names else _text(v) for key, v in lengths.items()}
+    material = MATERIALS.get(str(spec.get("material", "6061")).lower())
+    if material is None:
+        raise ValueError(f"material must be one of {sorted(MATERIALS)}")
+
+    warnings: List[str] = []
+    holes: Dict[str, Dict[str, Any]] = {}
+    groups: List[str] = []
+    for g in spec["holes"]:
+        gid = str(g["id"])
+        if not re.fullmatch(r"[A-Za-z]+", gid) or gid in groups:
+            raise ValueError(f"hole group id {gid!r} must be different letters, such as A or B")
+        groups.append(gid)
+        d, mouth = _mm(g["diameter"]), 0.0
+        wall, wall_text = (_mm(g["wall"]), _text(_mm(g["wall"]))) if g.get("wall") else (lengths["wall"], size["wall"])
+        if g.get("countersink"):
+            mouth = _mm(g["countersink"]["diameter"])
+            depth = (mouth - d) / 2 / math.tan(math.radians(float(g["countersink"].get("angle", 82)) / 2))
+            if not 0 < depth < lengths["thickness"]:
+                raise ValueError(f"countersink of {gid} is {depth:.2f} mm deep; the plate has {lengths['thickness']:.2f} mm")
+            warnings.append(f"Escareado {gid} ({mouth:.2f} mm, {depth:.2f} mm de fundo): só reservado no desenho, falta cortar.")
+        boss, boss_text = d / 2 + wall, f"({_text(d)})/2+{wall_text}"
+        if mouth / 2 + 1 > boss:
+            boss, boss_text = mouth / 2 + 1, _text(mouth / 2 + 1)
+        for i, (x, y) in enumerate(g["at"]):
+            holes[f"{gid}{i + 1}"] = {"at": (_mm(x), _mm(y)), "d": d, "reach": max(d, mouth) / 2, "wall": wall,
+                                      "boss": boss, "boss_text": boss_text, "first": f"{gid}1"}
+    ids = list(holes)
+    bosses = [(h["at"], h["boss"]) for h in holes.values()]
+
+    wrapped = None
+    if spec.get("outline"):
+        edge = curves([[_mm(v[0]), _mm(v[1]), _mm(v[2]) if len(v) > 2 else 0.0] for v in spec["outline"]])
+        if area(edge) < 0:
+            raise ValueError("`outline` must be counterclockwise")
+    else:
+        wrapped = hull(bosses)
+        edge = [c for _, arc, line in wrapped for c in (arc, line)]
+    poly = _polyline(edge)
+    for i, name in enumerate(ids):
+        h = holes[name]
+        gap = min(_distance(c, h["at"]) for c in edge) - h["reach"]
+        if not _inside(poly, h["at"]) or gap <= 0:
+            raise ValueError(f"hole {name} is outside the outline or crosses it")
+        if gap < h["wall"] - 0.01:
+            warnings.append(f"Furo {name}: {gap:.2f} mm até a borda, menos que {h['wall']:.2f} mm.")
+        for other in ids[:i]:
+            if math.dist(h["at"], holes[other]["at"]) <= h["reach"] + holes[other]["reach"]:
+                raise ValueError(f"holes {name} and {other} touch each other")
+
+    ribs: List[Tuple[Any, Any]] = []  # pairs of hole ids or points
+    for path in spec.get("ribs") or []:
+        stops = [ref if isinstance(ref, str) else (_mm(ref[0]), _mm(ref[1])) for ref in path]
+        if any(isinstance(ref, str) and ref not in holes for ref in stops):
+            raise ValueError(f"rib {path} names a hole that does not exist; holes are {ids}")
+        ribs += list(zip(stops, stops[1:]))
+
+    def at(ref: Any) -> Vec:
+        return holes[ref]["at"] if isinstance(ref, str) else ref
+
+    if any(math.dist(at(a), at(b)) < 1e-3 for a, b in ribs):
+        raise ValueError("a rib needs 2 different points")
+    radius = lengths["cornerRadius"]
+    pockets = find_pockets(edge, bosses, [(at(a), at(b)) for a, b in ribs], lengths["ribWidth"], lengths["border"],
+                           radius) if ribs else []
+    big = [p for p in pockets if area([c for c, _ in p]) >= 2 * math.pi * radius**2]
+    if len(big) < len(pockets):
+        warnings.append(f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios.")
+    pockets = big
+    if not pockets:
+        warnings.append("Sem alívio de peso: a regra da equipe pede alívio em toda chapa de alumínio.")
+    elif min(lengths["ribWidth"], radius) < 0.15 * IN - 0.01:
+        warnings.append('Nervura ou raio de canto abaixo de 0,15", o mínimo do padrão.')
+
+    full = area(edge) - sum(math.pi * h["d"] ** 2 / 4 for h in holes.values())
+    volume = (full - sum(area([c for c, _ in p]) for p in pockets)) * lengths["thickness"]
+    xs, ys = zip(*poly)
+    radii = {i: holes[ids[wrapped[i // 2][0]]]["boss_text"] if wrapped else _text(c[2])
+             for i, c in enumerate(edge) if c[0] == "c"}
+    return {
+        "base": _base_sketch(holes, edge, wrapped),
+        "pockets": _pocket_sketch(pockets, holes, ribs, edge, radii, size) if pockets else None,
+        "depth": size["thickness"],
+        "png": _draw(poly, pockets, holes),
+        "report": {
+            "volume_mm3": round(volume, 1), "mass_g": round(volume * material[1] / 1000, 1),
+            "mass_without_pockets_g": round(full * lengths["thickness"] * material[1] / 1000, 1),
+            "material": material[0], "pockets": len(pockets), "holes": len(holes),
+            "size_mm": [round(max(xs) - min(xs), 2), round(max(ys) - min(ys), 2), round(lengths["thickness"], 3)],
+            "warnings": warnings, "not_checked": "strength, loads, what touches the plate",
+        },
+    }
+
+
+# ---------- sketches ----------
+
+
+def _text(mm: float) -> str:
+    return f"{mm:.4f}".rstrip("0").rstrip(".") + " mm"
+
+
+def _entity(eid: str, c: tuple, **extra: Any) -> Dict[str, Any]:
+    if c[0] == "l":
+        return {"id": eid, "type": "line", "start": list(c[1]), "end": list(c[2]), **extra}
+    angles = sorted((c[3], c[3] + c[4]))
+    return {"id": eid, "type": "arc", "center": list(c[1]), "radius": c[2], "short_arc": False,
+            "start_angle": math.degrees(angles[0]), "end_angle": math.degrees(angles[1]), **extra}
+
+
+def _ends(eid: str, c: tuple) -> Tuple[str, str]:
+    """Refs where the travel starts and ends. A sketch arc is always counterclockwise."""
+    ends = (f"{eid}.start", f"{eid}.end")
+    return ends if c[0] == "l" or c[4] > 0 else ends[::-1]
+
+
+def _joined(ids: List[str], cs: List[tuple]) -> List[Dict[str, Any]]:
+    ends = [_ends(i, c) for i, c in zip(ids, cs)]
+    return [_pair("COINCIDENT", a[1], b[0]) for a, b in zip(ends, ends[1:] + ends[:1])]
+
+
+def _place(point: str, p: Vec, ref: str, base: Vec):
+    """Tie a point to `ref` with two dimensions. A zero offset becomes a vertical or horizontal guide."""
+    d = (p[0] - base[0], p[1] - base[1])
+    zero = [abs(v) < 1e-3 for v in d]
+    if all(zero):
+        return [], [_pair("COINCIDENT", point, ref)]
+    entities, constraints = [], []
+    if any(zero):
+        guide = "guia_" + point.replace(".", "_")
+        entities.append({"id": guide, "type": "line", "start": list(base), "end": list(p), "construction": True})
+        constraints += [_pair("COINCIDENT", f"{guide}.start", ref), _pair("COINCIDENT", f"{guide}.end", point),
+                        {"type": "VERTICAL" if zero[0] else "HORIZONTAL", "entity": guide}]
+    constraints += [position(point, axis, [ref, _text(v)]) for axis, v, z in zip("xy", d, zero) if not z]
+    return entities, constraints
+
+
+def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: Optional[list]):
+    """Holes placed from the origin (the first of each group) or from that first hole, and the outline."""
+    entities = [{"id": i, "type": "circle", "center": list(h["at"]), "radius": h["d"] / 2} for i, h in holes.items()]
+    constraints = _sized("DIAMETER", [(i, _text(h["d"])) for i, h in holes.items()])
+    ids = list(holes)
+    places = [(f"{i}.center", h["at"], *(("ext:origin", (0.0, 0.0)) if h["first"] == i else
+                                         (f"{h['first']}.center", holes[h["first"]]["at"]))) for i, h in holes.items()]
+    names = [f"borda{i}" for i in range(len(edge))]
+    entities += [_entity(n, c) for n, c in zip(names, edge)]
+    if wrapped:
+        arcs, lines = names[::2], names[1::2]
+        around = [ids[i] for i, _, _ in wrapped]
+        constraints += [_pair("CONCENTRIC", a, h) for a, h in zip(arcs, around)]
+        constraints += _sized("RADIUS", [(a, holes[h]["boss_text"]) for a, h in zip(arcs, around)]) + _loop(lines, arcs)
+    else:
+        constraints += _joined(names, edge)
+        constraints += [{"type": "RADIUS", "entity": n, "value": _text(c[2])} for n, c in zip(names, edge) if c[0] == "c"]
+        places += [(_ends(n, c)[0], _point(c, 0), "ext:origin", (0.0, 0.0)) for n, c in zip(names, edge)]
+    for place in places:
+        e, c = _place(*place)
+        entities += e
+        constraints += c
+    return entities, constraints
+
+
+def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs: list, edge: List[tuple],
+                   radii: Dict[int, str], size: Dict[str, str]):
+    """`base/` in a ref stands for the first sketch, whose id is known only after it is created."""
+    entities, constraints, corners = [], [], []
+    ids = list(holes)
+    for i, rib in enumerate(ribs):
+        ends = [holes[r]["at"] if isinstance(r, str) else r for r in rib]
+        entities.append({"id": f"nervura{i}", "type": "line", "start": list(ends[0]), "end": list(ends[1]),
+                         "construction": True})
+        for end, ref, p in zip(("start", "end"), rib, ends):
+            if isinstance(ref, str):
+                constraints.append(_pair("COINCIDENT", f"nervura{i}.{end}", f"ext:base/{ref}.center"))
+            else:
+                e, c = _place(f"nervura{i}.{end}", p, "ext:origin", (0.0, 0.0))
+                entities += e
+                constraints += c
+    for n, pocket in enumerate(pockets):
+        cs, tags = [c for c, _ in pocket], [t for _, t in pocket]
+        names = [f"bolso{n}_{i}" for i in range(len(cs))]
+        entities += [_entity(name, c) for name, c in zip(names, cs)]
+        constraints += _joined(names, cs)
+        smooth = [0] * len(cs)  # joints without a corner: the tangency replaces a dimension of one arc
+        for i, tag in enumerate(tags):
+            if tag is None:
+                corners.append(names[i])
+            if tag is None or tags[i - 1] is None:
+                constraints.append(_pair("TANGENT", names[i - 1], names[i]))
+            elif cs[i][0] == "c" or cs[i - 1][0] == "c":
+                constraints.append(_pair("TANGENT", names[i - 1], names[i]))
+                smooth[i if cs[i][0] == "c" else i - 1] += 1
+            else:
+                raise ValueError("two ribs in the same line must meet at a hole: use one longer rib")
+        for name, c, tag, joints in zip(names, cs, tags, smooth):
+            if tag is None:
+                continue
+            kind, i = tag[0], tag[1]
+            if c[0] == "l":
+                ref, gap, side = (f"nervura{i}", f"{size['ribWidth']}/2", tag[2]) if kind == "rib" else (
+                    f"ext:base/borda{i}", size["border"], "LEFT")
+                constraints += [_pair("PARALLEL", name, ref),
+                                _pair("DISTANCE", f"{name}.start", ref, value=gap, side=side)]
+                continue
+            center, value = {
+                "hole": lambda: (f"ext:base/{ids[i]}.center", holes[ids[i]]["boss_text"]),
+                "tip": lambda: (f"nervura{i}.{tag[2]}", f"{size['ribWidth']}/2"),
+                "corner": lambda: (f"ext:base/{_ends(f'borda{i}', edge[i])[0]}", size["border"]),
+                "edge": lambda: (f"ext:base/borda{i}.center", f"{radii[i]}{'-' if c[4] > 0 else '+'}{size['border']}"),
+            }[kind]()
+            if joints == 2 and abs(abs(c[4]) - math.pi) < 1e-3:
+                # Between parallel lines the radius is already known, but the arc can slide: hold it by its diameter.
+                a, b = _point(c, 0), _point(c, 1)
+                chord = f"{name}_diametro"
+                entities.append({"id": chord, "type": "line", "start": list(a), "end": list(b), "construction": True})
+                constraints += [_pair("COINCIDENT", f"{chord}.{end}", ref) for end, ref in zip(("start", "end"), _ends(name, c))]
+                constraints.append(_pair("COINCIDENT", center, chord))
+                continue
+            if joints < 2:
+                constraints.append(_pair("COINCIDENT", f"{name}.center", center))
+            if joints != 1:
+                constraints.append({"type": "RADIUS", "entity": name, "value": value})
+    return entities, constraints + _sized("RADIUS", [(c, size["cornerRadius"]) for c in corners])
+
+
+def _draw(poly: List[Vec], pockets: List[Pocket], holes: Dict[str, Dict[str, Any]]) -> bytes:
+    xs, ys = zip(*poly)
+    pad, scale = 40, 1320 / max(max(xs) - min(xs), max(ys) - min(ys))
+    size = [int((max(v) - min(v)) * scale) + 2 * pad for v in (xs, ys)]
+    image = Image.new("RGB", size, "white")
+    pen, font = ImageDraw.Draw(image), ImageFont.load_default(18)
+
+    def px(p: Vec) -> Vec:
+        return pad + (p[0] - min(xs)) * scale, size[1] - pad - (p[1] - min(ys)) * scale
+
+    pen.polygon([px(p) for p in poly], fill="#c9d3e0", outline="#1f2937", width=2)
+    for pocket in pockets:
+        pen.polygon([px(p) for p in _polyline([c for c, _ in pocket])], fill="white", outline="#1f2937", width=2)
+    for name, h in holes.items():
+        x, y = px(h["at"])
+        for r, color, fill in ((h["reach"], "#d97706", None), (h["d"] / 2, "#1f2937", "white")):
+            r *= scale
+            pen.ellipse([x - r, y - r, x + r, y + r], outline=color, fill=fill, width=2)
+        pen.text((x, y), name, fill="#b91c1c", font=font, anchor="mm")
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()

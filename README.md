@@ -147,6 +147,7 @@ Roughly 60 tools across these groups:
 | Group | Highlights |
 |-------|-----------|
 | Document | `create_document`, `find_part_studios`, `get_elements` |
+| Plate | `generate_plate` (holes and ribs in, native sketches out; the drawing costs no calls) |
 | Sketch | `create_sketch` (multi-entity), plus rectangle / circle / line / arc / rounded rect primitives |
 | Feature | `create_extrude`, `create_revolve`, `create_thicken`, `create_fillet`, `create_chamfer`, `create_boolean`, `create_linear_pattern`, `create_circular_pattern` |
 | Assembly | `add_assembly_instance`, `create_fastened_mate`, `create_slider_mate`, `create_revolute_mate`, `create_cylindrical_mate`, `align_instance_to_face`, `check_assembly_interference` |

@@ -29,6 +29,7 @@ from .api.part_properties import set_part_colors as _set_part_colors, set_part_p
 from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
+from .builders.plate_layout import generate_plate
 from .builders.tube import expand_tube
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
@@ -114,6 +115,7 @@ call.
 - delete_document / delete_feature / delete_feature_by_name — cleanup
 
 ### Sketching
+- generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -2686,6 +2688,64 @@ async def list_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {}},
         ),
         Tool(
+            name="generate_plate",
+            description=(
+                "Design a flat plate, gusset or bracket with lightening pockets. You choose the "
+                "holes and the ribs; it does the geometry. WITHOUT documentId it sends NOTHING to "
+                "Onshape: it returns a drawing, weight and warnings, for the plan the user approves. "
+                "Iterate there, it is free. WITH documentId, workspaceId and elementId (only after "
+                "approval) it creates 4 native, editable features on the Top plane in 6 calls: a "
+                "sketch with holes and outline, its extrude, a sketch with the pockets, its cut. The "
+                "pockets are dimensioned from the holes, ribs and edges, so they follow when the user "
+                "moves a hole or changes a dimension. Suppress the cut to remove the pockets.\n\n"
+                "Bare numbers are mm; \"0.25 in\" also works. Hole ids are the group id plus a number "
+                "from 1: group A has A1, A2... `ribs` are paths through hole ids or [x,y] points, such "
+                "as [\"A1\",\"B1\",\"A2\"]; run a rib to the outline to split a pocket there. No "
+                "ribs, no pockets. It does not check strength, does not cut countersinks (it only "
+                "reserves the room) and does not set the material."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "thickness": {"type": ["number", "string"]},
+                    "holes": {
+                        "type": "array", "minItems": 1,
+                        "description": "Groups of equal holes. The first hole of a group is placed from the origin, the others from it.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "description": "Letters only, such as A"},
+                                "diameter": {"type": ["number", "string"]},
+                                "at": {"type": "array", "minItems": 1, "description": "[[x, y], ...]", "items": {"type": "array"}},
+                                "wall": {"type": ["number", "string"], "description": "Material around these holes, if not the plate's `wall`"},
+                                "countersink": {"type": "object", "description": "{diameter, angle: 82}"},
+                            },
+                            "required": ["id", "diameter", "at"],
+                        },
+                    },
+                    "outline": {
+                        "type": "array", "items": {"type": "array"},
+                        "description": "Vertices [x, y, sagitta?], counterclockwise. Sagitta is the height of the arc to the next vertex, positive outwards. Omit it to wrap the holes.",
+                    },
+                    "ribs": {"type": "array", "items": {"type": "array"}},
+                    "wall": {"type": ["number", "string"], "description": "Material around each hole. Default 0.25 in"},
+                    "ribWidth": {"type": ["number", "string"], "description": "Default 0.15 in"},
+                    "border": {"type": ["number", "string"], "description": "Material between pocket and edge. Default 0.1875 in"},
+                    "cornerRadius": {"type": ["number", "string"], "description": "Pocket corners. Default 0.15 in"},
+                    "material": {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"},
+                    "variables": {
+                        "type": "object",
+                        "description": "Variables that already exist in the Part Studio, by length: {thickness, wall, ribWidth, border, cornerRadius}. Their values must equal the lengths above.",
+                    },
+                    "name": {"type": "string", "description": "Name of the plate, used in the features"},
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                },
+                "required": ["name", "thickness", "holes"],
+            },
+        ),
+        Tool(
             name="write_featurescript_feature",
             description=(
                 "Paradigm escape hatch. Author an arbitrary FeatureScript custom "
@@ -3074,6 +3134,50 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
     except Exception as e:  # the model is already changed or checked: keep the rest of the answer
         payload["image_error"] = str(e)
         return []
+
+
+async def _create_plate(payload: dict, where: tuple[str, str, str], name: str, plate: dict) -> list[ImageContent]:
+    """Create the features of `generate_plate`. Stops at the first one that is not OK."""
+    payload["features"] = done = {}
+
+    async def add(key: str, feature: dict) -> bool:
+        try:
+            result = await apply_feature_and_check(client, *where, feature)
+        except Exception as e:  # the features before this one exist: report them
+            payload.update(ok=False, failed=key, error_message=str(e))
+            return False
+        if result.feature_id and not result.rolled_back:
+            done[key] = result.feature_id
+        if result.status != "OK":
+            payload.update(ok=False, failed=key, error_message=f"{result.status}: {result.error_message}")
+        return result.status == "OK"
+
+    def sketch(title: str, entities: list, constraints: list) -> dict:
+        builder = SketchBuilder(name=title, plane=SketchPlane.TOP, plane_id=plane)
+        for entity in entities:
+            builder.add_entity_spec(entity)
+        for constraint in constraints:
+            builder.add_constraint_spec(constraint)
+        return builder.build()
+
+    plane = await partstudio_manager.get_plane_id(*where, "Top")
+    if not await add("base_sketch", sketch(f"{name}: contorno e furos", *plate["base"])):
+        return []
+    if not await add("plate", ExtrudeBuilder(name=name, sketch_feature_id=done["base_sketch"], depth=plate["depth"]).build()):
+        return []
+    if plate["pockets"]:
+        entities, constraints = plate["pockets"]
+        base = f"ext:{done['base_sketch']}/"
+        constraints = [{**c, "entities": [r.replace("ext:base/", base) for r in c["entities"]]} if "entities" in c else c
+                       for c in constraints]
+        if not await add("pocket_sketch", sketch(f"{name}: desenho do alívio", entities, constraints)):
+            return []
+        if not await add("pockets", ExtrudeBuilder(
+            name=f"{name}: alívio de peso", sketch_feature_id=done["pocket_sketch"], operation_type=ExtrudeType.REMOVE,
+            end_type=ExtrudeEndType.THROUGH_ALL, target_feature_ids=[done["plate"]],
+        ).build()):
+            return []
+    return await _measures_and_image(payload, where)
 
 
 async def _sketch_is_on_face(
@@ -5969,6 +6073,23 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             return [TextContent(type="text", text=_exception_json(e, tool_name=name, status_code=e.response.status_code))]
         except Exception as e:
             logger.exception("write_featurescript_feature failed")
+            return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
+
+    elif name == "generate_plate":
+        calls_before = client.sent
+        try:
+            plate = generate_plate(arguments)
+            payload = {"tool": name, "ok": True, "plan": plate["report"]}
+            where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
+            if any(where) and not all(where):
+                raise ValueError("pass documentId, workspaceId and elementId together, or none for the plan only")
+            images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(plate["png"]).decode("ascii"))]
+            if all(where):
+                images = await _create_plate(payload, where, arguments["name"], plate) or images
+            payload["calls_spent"] = client.sent - calls_before
+            return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
+        except Exception as e:
+            logger.exception("generate_plate failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
     else:
