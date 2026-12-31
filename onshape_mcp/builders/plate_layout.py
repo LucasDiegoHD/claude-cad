@@ -333,6 +333,28 @@ def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
             raise ValueError("could not wrap the holes: pass an explicit `outline`")
 
 
+def _lopsided(circles: List[Tuple[Vec, float]], corners: List[Vec], ribs: List[Tuple[Vec, Vec]]) -> bool:
+    """Whether the holes and outline mirror about a middle line of the plate, and the ribs do not."""
+    def key(p: Vec) -> Tuple[int, int]:
+        return round(p[0] * 20), round(p[1] * 20)  # 0.05 mm
+
+    for axis in (0, 1):
+        v = [p[axis] for p, _ in circles]
+        middle = min(v) + max(v)
+
+        def flip(p: Vec) -> Vec:
+            return (middle - p[0], p[1]) if axis == 0 else (p[0], middle - p[1])
+
+        def same(items: list) -> bool:
+            return all(any(math.dist(flip(p), q) < 0.05 and d == e for q, e in items) for p, d in items)
+
+        lines = {frozenset(map(key, r)) for r in ribs}
+        if same(circles) and same([(p, 0) for p in corners]) and any(
+                frozenset(map(key, map(flip, r))) not in lines for r in ribs):
+            return True
+    return False
+
+
 # ---------- plate ----------
 
 
@@ -420,6 +442,9 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
     radius = lengths["cornerRadius"]
     pockets = find_pockets(edge, bosses, [(at(a), at(b)) for a, b in ribs], lengths["ribWidth"], lengths["border"],
                            radius) if ribs else []
+    corners = [_point(c, 0) for c in edge] if spec.get("outline") else []
+    if ribs and _lopsided([(h["at"], h["d"]) for h in holes.values()], corners, [(at(a), at(b)) for a, b in ribs]):
+        warnings.append("Os furos são simétricos e as nervuras não: espelhe as nervuras ou diga o motivo no plano.")
     big = [p for p in pockets if area([c for c, _ in p]) >= 2 * math.pi * radius**2]
     if len(big) < len(pockets):
         warnings.append(f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios.")

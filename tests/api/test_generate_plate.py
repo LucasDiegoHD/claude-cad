@@ -145,3 +145,12 @@ async def test_stops_at_the_first_red_feature(onshape):  # noqa: F811
     onshape.status = "ERROR"
     payload, _ = await call(**WHERE)
     assert not payload["ok"] and payload["failed"] == "base_sketch" and "pockets" not in payload["features"]
+
+
+@pytest.mark.parametrize("ribs, warned", [
+    ([["A1", "B1", "A3"], ["B1", "B2"], ["A2", "B2", "A4"]], False),
+    ([["A1", "B1", "A3"], ["B1", "B2"], ["A2", "B2", "A4"], ["A1", "B2"]], True)])
+def test_warns_when_only_the_ribs_are_not_symmetric(ribs, warned):
+    holes = [{"id": "A", "diameter": 5, "at": [[0, 0], [120, 0], [0, 80], [120, 80]]}, {"id": "B", "diameter": 5, "at": [[40, 40], [80, 40]]}]
+    warnings = generate_plate({"name": "P", "thickness": 6.35, "holes": holes, "ribs": ribs})["report"]["warnings"]
+    assert any("simétricos" in w for w in warnings) == warned
