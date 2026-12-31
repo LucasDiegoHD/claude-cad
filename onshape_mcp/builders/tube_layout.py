@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Tuple
 from PIL import Image, ImageDraw, ImageFont
 
 from .plate import _loop_corners, _pair, _sized
-from .plate_layout import IN, MATERIALS, Vec, _mm, _place, _text
+from .plate_layout import IN, MATERIALS, ORIGIN, Vec, _mm, _place, _text
 from .tube import expand_tube
 
 FACES = {"top": "Top", "side": "Front"}  # face with the holes: plane of its sketch
@@ -76,6 +76,26 @@ def _hole_sketch(rows: List[Tuple[float, List[Tuple[Vec, bool]], bool]]):
     return entities, _sized("DIAMETER", circles) + constraints
 
 
+def _check_face(title: str, holes: List[Tuple[Vec, float]], length: float, across: float, wall: float, through: float):
+    """Warnings, and the volume the holes of a face take off its 2 walls. `through` is the size along the holes."""
+    warnings, removed, near_end, near_corner = [], 0.0, 0, 0
+    for i, ((x, y), r) in enumerate(holes):
+        if min(x, length - x, y, across - y) <= r:
+            raise ValueError(f"hole at ({x:.2f}, {y:.2f}) of the {title} face is outside the tube or crosses its edge")
+        for (u, v), q in holes[:i]:
+            if math.dist((x, y), (u, v)) <= r + q:
+                raise ValueError(f"holes at ({u:.2f}, {v:.2f}) and ({x:.2f}, {y:.2f}) of the {title} face cross: use `skip`")
+        near_end += min(x, length - x) - r < END - 0.01
+        eaten = _segment(r, y - wall) + _segment(r, across - wall - y) if min(y, across - y) - r < wall else 0.0
+        near_corner += eaten > 0
+        removed += (math.pi * r * r - eaten) * 2 * wall + eaten * through
+    if near_end:
+        warnings.append(f"Face {title}: {near_end} furo(s) a menos de {END:.2f} mm da ponta do tubo.")
+    if near_corner:
+        warnings.append(f"Face {title}: {near_corner} furo(s) cortam a parede vizinha, perto da quina.")
+    return warnings, removed
+
+
 def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `steps` (features to create, in order), `report` and `png`."""
     name = spec["name"]
@@ -110,21 +130,9 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     holes = {face: [(p, d / 2) for d, nodes, _ in rows[face] for p, keep in nodes if keep] for face in FACES}
     removed = 0.0
     for face, title, across, through in (("top", "de cima", width, height), ("side", "do lado", height, width)):
-        near_end = near_corner = 0
-        for i, ((x, y), r) in enumerate(holes[face]):
-            if min(x, length - x, y, across - y) <= r:
-                raise ValueError(f"hole at ({x:.2f}, {y:.2f}) of the {face} face is outside the tube or crosses its edge")
-            for (u, v), q in holes[face][:i]:
-                if math.dist((x, y), (u, v)) <= r + q:
-                    raise ValueError(f"holes at ({u:.2f}, {v:.2f}) and ({x:.2f}, {y:.2f}) of the {face} face cross: use `skip`")
-            near_end += min(x, length - x) - r < END - 0.01
-            eaten = _segment(r, y - wall) + _segment(r, across - wall - y) if min(y, across - y) - r < wall else 0.0
-            near_corner += eaten > 0
-            removed += (math.pi * r * r - eaten) * 2 * wall + eaten * through
-        if near_end:
-            warnings.append(f"Face {title}: {near_end} furo(s) a menos de {END:.2f} mm da ponta do tubo.")
-        if near_corner:
-            warnings.append(f"Face {title}: {near_corner} furo(s) cortam a parede vizinha, perto da quina.")
+        found, taken = _check_face(title, holes[face], length, across, wall, through)
+        warnings += found
+        removed += taken
     if any(holes.values()) and wall <= CRUSH + 0.01:
         warnings.append('Parede de 1/16" ou menos: parafuso que atravessa o tubo pede crush block.')
     if any(abs(a[0] - b[0]) < r + q for a, r in holes["top"] for b, q in holes["side"]):
@@ -139,7 +147,7 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     for face, title in (("top", "furos de cima"), ("side", "furos do lado")):
         if rows[face]:
             steps += [{"key": f"{face}_sketch", "name": f"{name}: {title}", "plane": FACES[face], "sketch": _hole_sketch(rows[face])},
-                      {"key": f"{face}_holes", "name": f"{name}: corte dos {title}", "extrude": f"{face}_sketch", "cut": "tube"}]
+                      {"key": f"{face}_holes", "name": f"{name}: corte dos {title}", "extrude": f"{face}_sketch", "cut": ["tube"]}]
     return {
         "steps": steps,
         "png": _draw(width, height, wall, length, holes),
@@ -165,48 +173,62 @@ def _hexagon(eid: str, center: Vec, flats: float, first: str):
     return entities, constraints
 
 
+def _spacer_size(n: int, item: Dict[str, Any], bore: Any = "0.196 in"):
+    """Outside diameter, hole, whether it is a hexagon, length, area and warnings of spacer `n`."""
+    hexagonal = bool(item.get("hex"))
+    if hexagonal and (item.get("bore") or not item.get("od") or item.get("clearance") is None):
+        raise ValueError(f"spacer {n}: a hex one needs `od` and `clearance`, and takes no `bore`")
+    od, length = _mm(item.get("od", "0.375 in")), _mm(item["length"])
+    hole = _mm(item["hex"]) + _mm(item["clearance"]) if hexagonal else _mm(item.get("bore", bore))
+    wall = od / 2 - hole / (math.sqrt(3) if hexagonal else 2)  # at the corners of the hexagon
+    if min(length, hole) <= 0 or wall <= 0:
+        raise ValueError(f"spacer {n}: the hole must fit in the outside diameter, and sizes must be positive")
+    warnings = []
+    if wall < SPACER_WALL - 0.01:
+        warnings.append(f'Espaçador {n}: parede de {wall:.2f} mm, menos que 1/16".')
+    if hexagonal and _mm(item["clearance"]) < SLIDE - 0.001:
+        warnings.append(f'Espaçador {n}: folga menor que 0,005", o eixo pode não entrar.')
+    area = math.pi * od * od / 4 - (hole * hole * math.sqrt(3) / 2 if hexagonal else math.pi * hole * hole / 4)
+    return od, hole, hexagonal, length, area, warnings
+
+
+def _spacer_sketch(centers: List[Tuple[Vec, str, Vec]], od: float, hole: float, hexagonal: bool):
+    """Equal spacers. `centers` holds (center, ref it is placed from, position of that ref)."""
+    entities, constraints, circles, first = [], [], [], ""
+    for i, (center, ref, base) in enumerate(centers):
+        circles.append((f"fora{i}", _text(od)))
+        entities.append({"id": f"fora{i}", "type": "circle", "center": list(center), "radius": od / 2})
+        if hexagonal:
+            e, c = _hexagon(f"hex{i}", center, hole, first)
+            first = first or "hex0"
+            c.append(_pair("CONCENTRIC", f"hex{i}_guia", f"fora{i}"))
+        else:
+            circles.append((f"furo{i}", _text(hole)))
+            e = [{"id": f"furo{i}", "type": "circle", "center": list(center), "radius": hole / 2}]
+            c = [_pair("CONCENTRIC", f"furo{i}", f"fora{i}")]
+        ge, gc = _place(f"fora{i}.center", center, ref, base)
+        entities += e + ge
+        constraints += c + gc
+    return entities, _sized("DIAMETER", circles) + constraints
+
+
 def _spacers(name: str, items: List[Dict[str, Any]], material: Any) -> Dict[str, Any]:
     if material is not None and str(material).lower() not in MATERIALS:
         raise ValueError(f"material must be one of {sorted(MATERIALS)}")
     steps, parts, warnings, total, y, drawn = [], [], [], 0.0, 0.0, []
     for n, item in enumerate(items, 1):
-        hexagonal = bool(item.get("hex"))
-        if hexagonal and (item.get("bore") or not item.get("od") or item.get("clearance") is None):
-            raise ValueError(f"spacer {n}: a hex one needs `od` and `clearance`, and takes no `bore`")
-        od, length = _mm(item.get("od", "0.375 in")), _mm(item["length"])
-        hole = _mm(item["hex"]) + _mm(item["clearance"]) if hexagonal else _mm(item.get("bore", "0.196 in"))
+        od, hole, hexagonal, length, area, found = _spacer_size(n, item)
         count = int(item.get("quantity", 1))
-        wall = od / 2 - hole / (math.sqrt(3) if hexagonal else 2)  # at the corners of the hexagon
-        if min(length, hole) <= 0 or count < 1 or wall <= 0:
-            raise ValueError(f"spacer {n}: the hole must fit in the outside diameter, and sizes must be positive")
-        if wall < SPACER_WALL - 0.01:
-            warnings.append(f'Espaçador {n}: parede de {wall:.2f} mm, menos que 1/16".')
-        if hexagonal and _mm(item["clearance"]) < SLIDE - 0.001:
-            warnings.append(f'Espaçador {n}: folga menor que 0,005", o eixo pode não entrar.')
+        if count < 1:
+            raise ValueError(f"spacer {n}: quantity must be 1 or more")
+        warnings += found
         y += od / 2 if n > 1 else 0.0
-        entities, constraints, circles, first = [], [], [], ""
-        for i in range(count):
-            center = (i * (od + 5), y)
-            circles.append((f"fora{i}", _text(od)))
-            entities.append({"id": f"fora{i}", "type": "circle", "center": list(center), "radius": od / 2})
-            if hexagonal:
-                e, c = _hexagon(f"hex{i}", center, hole, first)
-                first = first or "hex0"
-                c.append(_pair("CONCENTRIC", f"hex{i}_guia", f"fora{i}"))
-            else:
-                circles.append((f"furo{i}", _text(hole)))
-                e = [{"id": f"furo{i}", "type": "circle", "center": list(center), "radius": hole / 2}]
-                c = [_pair("CONCENTRIC", f"furo{i}", f"fora{i}")]
-            ge, gc = _place(f"fora{i}.center", center, "ext:origin", (0.0, 0.0))
-            entities += e + ge
-            constraints += c + gc
-        area = math.pi * od * od / 4 - (hole * hole * math.sqrt(3) / 2 if hexagonal else math.pi * hole * hole / 4)
+        sketch = _spacer_sketch([((i * (od + 5), y), *ORIGIN) for i in range(count)], od, hole, hexagonal)
         total += area * length * count
         parts.append({"quantity": count, "od_mm": round(od, 3), "hex_mm" if hexagonal else "bore_mm": round(hole, 3),
                       "length_mm": round(length, 3), "volume_mm3_each": round(area * length, 1)})
         title = f"{name} {n}" if len(items) > 1 else name
-        steps += [{"key": f"sketch_{n}", "name": f"{title}: perfil", "plane": "Top",
-                   "sketch": (entities, _sized("DIAMETER", circles) + constraints)},
+        steps += [{"key": f"sketch_{n}", "name": f"{title}: perfil", "plane": "Top", "sketch": sketch},
                   {"key": f"spacer_{n}", "name": title, "extrude": f"sketch_{n}", "depth": _text(length)}]
         drawn.append((od, hole, hexagonal, length, count))
         y += od / 2 + 5

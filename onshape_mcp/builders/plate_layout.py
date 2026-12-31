@@ -25,6 +25,7 @@ from .plate import _loop, _pair, _sized, position
 Vec = Tuple[float, float]
 Pocket = List[Tuple[tuple, Optional[tuple]]]  # curves with the thing that made each; None is a corner
 IN = 25.4
+ORIGIN = ("ext:origin", (0.0, 0.0))
 MATERIALS = {  # name in the Onshape library, g/cm3
     "6061": ("Aluminum - 6061", 2.7),
     "7075": ("Aluminum - 7075", 2.81),
@@ -335,8 +336,11 @@ def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
 # ---------- plate ----------
 
 
-def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
-    """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report` and `png`."""
+def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]:
+    """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report`, `png` and `shape`.
+
+    `in_set` ties the holes to the ones of the step `master_sketch`, and the rest to the first of them.
+    """
     lengths = {key: _mm(spec.get(key, default)) for key, default in DEFAULTS.items() if default or key in spec}
     lengths.setdefault("ribWidth", _mm(THIN_RIB if lengths.get("thickness", 0) < THIN else THICK_RIB))
     lengths.setdefault("border", lengths["ribWidth"])
@@ -431,14 +435,16 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
         if radius < 3 / 32 * IN - 0.01:
             warnings.append('Raio de canto abaixo de 3/32", o mínimo do padrão.')
 
+    anchor = (f"ext:master_sketch/{ids[0]}.center", holes[ids[0]]["at"]) if in_set else ORIGIN
     full = area(edge) - sum(math.pi * h["d"] ** 2 / 4 for h in holes.values())
     volume = (full - sum(area([c for c, _ in p]) for p in pockets)) * lengths["thickness"]
     xs, ys = zip(*poly)
     radii = {i: holes[ids[wrapped[i // 2][0]]]["skin_text"] if wrapped else _text(c[2])
              for i, c in enumerate(edge) if c[0] == "c"}
     return {
-        "base": _base_sketch(holes, edge, wrapped),
-        "pockets": _pocket_sketch(pockets, holes, ribs, edge, radii, size) if pockets else None,
+        "base": _base_sketch(holes, edge, wrapped, anchor),
+        "shape": (poly, [_polyline([c for c, _ in p]) for p in pockets]),
+        "pockets": _pocket_sketch(pockets, holes, ribs, edge, radii, size, anchor) if pockets else None,
         "depth": size["thickness"],
         "png": _draw(poly, pockets, holes),
         "report": {
@@ -493,13 +499,34 @@ def _place(point: str, p: Vec, ref: str, base: Vec):
     return entities, constraints
 
 
-def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: Optional[list]):
-    """Holes placed from the origin (the first of each group) or from that first hole, and the outline."""
+def plate_steps(name: str, plate: Dict[str, Any], key: str = "", starts: Tuple[float, ...] = (0.0,)) -> List[Dict[str, Any]]:
+    """Features of a plate, with one copy at each height of `starts`. `key` keeps plates of a set apart."""
+    copies = [f"{key}plate" + (f"_{i}" if i > 1 else "") for i in range(1, len(starts) + 1)]
+    steps: List[Dict[str, Any]] = [{"key": f"{key}base_sketch", "name": f"{name}: contorno e furos", "plane": "Top", "sketch": plate["base"]}]
+    steps += [{"key": copy, "name": name + (f" ({i})" if i > 1 else ""), "extrude": f"{key}base_sketch", "depth": plate["depth"], "start": start}
+              for i, (copy, start) in enumerate(zip(copies, starts), 1)]
+    if plate["pockets"]:
+        entities, constraints = plate["pockets"]
+        constraints = [{**c, "entities": [e.replace("ext:base_sketch/", f"ext:{key}base_sketch/") for e in c["entities"]]}
+                       if "entities" in c else c for c in constraints]
+        steps += [{"key": f"{key}pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": (entities, constraints)},
+                  {"key": f"{key}pockets", "name": f"{name}: alívio de peso", "extrude": f"{key}pocket_sketch", "cut": copies}]
+    return steps
+
+
+def _hole_places(holes: Dict[str, Dict[str, Any]]) -> List[tuple]:
+    """The first hole of each group from the origin, the others from that one."""
+    return [(f"{i}.center", h["at"], *(ORIGIN if h["first"] == i else (f"{h['first']}.center", holes[h["first"]]["at"])))
+            for i, h in holes.items()]
+
+
+def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: Optional[list], anchor: Tuple[str, Vec]):
+    """Holes and outline."""
     entities = [{"id": i, "type": "circle", "center": list(h["at"]), "radius": h["d"] / 2} for i, h in holes.items()]
     constraints = _sized("DIAMETER", [(i, _text(h["d"])) for i, h in holes.items()])
     ids = list(holes)
-    places = [(f"{i}.center", h["at"], *(("ext:origin", (0.0, 0.0)) if h["first"] == i else
-                                         (f"{h['first']}.center", holes[h["first"]]["at"]))) for i, h in holes.items()]
+    places = _hole_places(holes) if anchor == ORIGIN else [
+        (f"{i}.center", h["at"], f"ext:master_sketch/{i}.center", h["at"]) for i, h in holes.items()]
     names = [f"borda{i}" for i in range(len(edge))]
     entities += [_entity(n, c) for n, c in zip(names, edge)]
     if wrapped:
@@ -510,7 +537,7 @@ def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: O
     else:
         constraints += _joined(names, edge)
         constraints += [{"type": "RADIUS", "entity": n, "value": _text(c[2])} for n, c in zip(names, edge) if c[0] == "c"]
-        places += [(_ends(n, c)[0], _point(c, 0), "ext:origin", (0.0, 0.0)) for n, c in zip(names, edge)]
+        places += [(_ends(n, c)[0], _point(c, 0), *anchor) for n, c in zip(names, edge)]
     for place in places:
         e, c = _place(*place)
         entities += e
@@ -519,7 +546,7 @@ def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: O
 
 
 def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs: list, edge: List[tuple],
-                   radii: Dict[int, str], size: Dict[str, str]):
+                   radii: Dict[int, str], size: Dict[str, str], anchor: Tuple[str, Vec]):
     """`ext:base_sketch/` in a ref stands for the first sketch, whose id is known only after it is created."""
     entities, constraints, corners = [], [], []
     ids = list(holes)
@@ -531,7 +558,7 @@ def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs
             if isinstance(ref, str):
                 constraints.append(_pair("COINCIDENT", f"nervura{i}.{end}", f"ext:base_sketch/{ref}.center"))
             else:
-                e, c = _place(f"nervura{i}.{end}", p, "ext:origin", (0.0, 0.0))
+                e, c = _place(f"nervura{i}.{end}", p, *anchor)
                 entities += e
                 constraints += c
     for n, pocket in enumerate(pockets):

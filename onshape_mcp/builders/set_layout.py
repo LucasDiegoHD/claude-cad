@@ -1,0 +1,367 @@
+"""Design a set of plates, tubes and spacers from one master sketch. Runs offline.
+
+The master sketch lies on the Top plane and holds the groups of holes and the outline of each
+tube. Every part is drawn on the same plane, tied to it, and extruded at its height, so moving
+a hole there moves the parts that use it. Heights are numbers of each extrude: they do not
+follow each other. Lengths are in mm.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+from .plate import _loop_corners, _pair, _sized
+from .plate_layout import (
+    MATERIALS, ORIGIN, SCREW, Vec, _hole_places, _mm, _place, _polyline, _text, generate_plate, plate_steps,
+)
+from .tube_layout import CRUSH, _check_face, _spacer_size, _spacer_sketch
+
+Poly = List[Vec]
+Shape = Tuple[List[Poly], List[Poly]]  # filled, then emptied
+Part = Dict[str, Any]  # name, kind, groups, slabs: [(bottom, top, Shape)]
+PLATE_KEYS = ("outline", "ribs", "wall", "ribWidth", "border", "cornerRadius", "material")
+COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a"}
+TOUCH = 0.01
+
+
+def _circle(p: Vec, r: float) -> Poly:
+    return _polyline([("c", p, r, 0.0, math.tau)])
+
+
+def _box(x: float, y: float, w: float, h: float) -> Poly:
+    return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+
+
+def _starts(item: Dict[str, Any]) -> List[float]:
+    z = item.get("z", 0)
+    out = [_mm(v) for v in (z if isinstance(z, list) else [z])]
+    if not out:
+        raise ValueError("`z` needs at least one height")
+    return out
+
+
+def _material(item: Dict[str, Any], default: Optional[str]) -> Tuple[Optional[str], float]:
+    name = item.get("material", default)
+    if name is None:
+        return None, 0.0
+    if str(name).lower() not in MATERIALS:
+        raise ValueError(f"material must be one of {sorted(MATERIALS)}")
+    return MATERIALS[str(name).lower()]
+
+
+def _rectangle(eid: str, box: Poly, corner: Tuple[str, Vec], opposite: Optional[Tuple[str, Vec]] = None):
+    """Rectangle placed by its first corner, and by the opposite one or by its size."""
+    sides = [f"{eid}_{i}" for i in range(4)]
+    entities = [{"id": s, "type": "line", "start": list(a), "end": list(b)} for s, a, b in zip(sides, box, box[1:] + box[:1])]
+    constraints = _loop_corners(sides) + [{"type": t, "entity": s} for s, t in zip(sides, ("HORIZONTAL", "VERTICAL") * 2)]
+    places = [_place(f"{sides[0]}.start", box[0], *corner),
+              _place(f"{sides[2]}.start", box[2], *(opposite or (f"{sides[0]}.start", box[0])))]
+    return entities + [e for p in places for e in p[0]], constraints + [c for p in places for c in p[1]]
+
+
+def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Return `steps` (features to create, in order), `bodies`, `report` and `png`."""
+    name = spec["name"]
+    holes: Dict[str, Dict[str, Any]] = {}
+    groups: Dict[str, Dict[str, Any]] = {}
+    for g in spec["holes"]:
+        gid = str(g["id"])
+        if not re.fullmatch(r"[A-Za-z]+", gid) or gid in groups or not g["at"]:
+            raise ValueError(f"hole group id {gid!r} must be different letters, such as A or B, with at least one hole")
+        d = _mm(g["diameter"])
+        if d <= 0:
+            raise ValueError("hole diameter must be positive")
+        groups[gid] = {"id": gid, "diameter": d, "at": [[_mm(x), _mm(y)] for x, y in g["at"]]}
+        for i, (x, y) in enumerate(groups[gid]["at"], 1):
+            holes[f"{gid}{i}"] = {"at": (x, y), "d": d, "first": f"{gid}1", "group": gid}
+
+    def used(item: Dict[str, Any], what: str) -> List[Dict[str, Any]]:
+        ids = item.get("holes") or []
+        if any(i not in groups for i in ids) or len(set(ids)) != len(ids):
+            raise ValueError(f"{what}: `holes` takes different group ids of the set: {list(groups)}")
+        return [groups[i] for i in ids]
+
+    parts: List[Part] = []
+    rows: List[Dict[str, Any]] = []
+    steps: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    master = [{"id": i, "type": "circle", "center": list(h["at"]), "radius": h["d"] / 2} for i, h in holes.items()]
+    ties = _sized("DIAMETER", [(i, _text(h["d"])) for i, h in holes.items()])
+    for place in _hole_places(holes):
+        e, c = _place(*place)
+        master += e
+        ties += c
+
+    def add(kind: str, title: str, own: List[Dict[str, Any]], copies: List[List[Tuple[float, float, Shape]]],
+            volume: float, material: Tuple[Optional[str], float], size: List[float]) -> None:
+        for i, slabs in enumerate(copies, 1):
+            parts.append({"name": title + (f" ({i})" if len(copies) > 1 else ""), "kind": kind,
+                          "groups": {g["id"] for g in own}, "slabs": slabs})
+        rows.append({"name": title, "quantity": len(copies), "size_mm": [round(v, 3) for v in size], "volume_mm3_each": round(volume, 1),
+                     "material": material[0], "mass_g_each": round(volume * material[1] / 1000, 1) if material[0] else None,
+                     "total": volume * len(copies), "mass": volume * len(copies) * material[1] / 1000})
+
+    for n, item in enumerate(spec.get("plates") or [], 1):
+        title, own, starts = item["name"], used(item, item["name"]), _starts(item)
+        if not own:
+            raise ValueError(f"{title}: a plate needs `holes`, to be tied to the master sketch")
+        plate = generate_plate({**{k: item[k] for k in PLATE_KEYS if k in item}, "name": title,
+                                "thickness": item["thickness"], "holes": own}, in_set=True)
+        steps += plate_steps(title, plate, f"p{n}_", tuple(starts))
+        warnings += [f"{title}: {w}" for w in plate["report"]["warnings"]]
+        t = _mm(item["thickness"])
+        outline, pockets = plate["shape"]
+        shape = ([outline], pockets + [_circle((x, y), g["diameter"] / 2) for g in own for x, y in g["at"]])
+        add("plate", title, own, [[(z, z + t, shape)] for z in starts], plate["report"]["volume_mm3"], _material(item, "6061"),
+            plate["report"]["size_mm"])
+
+    for n, item in enumerate(spec.get("tubes") or [], 1):
+        title, own, starts, along = item["name"], used(item, item["name"]), _starts(item), item.get("along", "x")
+        length, width, height, wall = (_mm(item[k]) for k in ("length", "width", "height", "wall"))
+        if min(length, width, height, wall) <= 0 or 2 * wall >= min(width, height):
+            raise ValueError(f"{title}: sizes must be positive, and 2 walls must fit in the section")
+        if along not in ("x", "y", "z") or along == "z" and own:
+            raise ValueError(f"{title}: `along` is x, y or z, and a tube along z takes no `holes`: its walls are not in the master sketch")
+        (x, y), key = (_mm(v) for v in item["at"]), f"t{n}_"
+        w, h = {"x": (length, width), "y": (width, length), "z": (width, height)}[along]
+        outer = _box(x, y, w, h)
+        first = next(iter(own), None)
+        anchor = (f"{first['id']}1.center", tuple(first["at"][0])) if first else ORIGIN
+        e, c = _rectangle(f"{key}tubo", outer, anchor)
+        master += e
+        ties += c
+        # The outline of the part copies the 4 corners of the master sketch.
+        sides = [f"lado{i}" for i in range(4)]
+        entities = [{"id": s, "type": "line", "start": list(a), "end": list(b)} for s, a, b in zip(sides, outer, outer[1:] + outer[:1])]
+        constraints = _loop_corners(sides) + [
+            _pair("COINCIDENT", f"{s}.start", f"ext:master_sketch/{key}tubo_{i}.start") for i, s in enumerate(sides)]
+        sketch, profile = f"{key}sketch", {"name": f"{title}: contorno", "plane": "Top"}
+        copies = [f"{key}tube" + (f"_{i}" if i > 1 else "") for i in range(1, len(starts) + 1)]
+        names = [title + (f" ({i})" if i > 1 else "") for i in range(1, len(starts) + 1)]
+        solid = (width * height - (width - 2 * wall) * (height - 2 * wall)) * length
+        if along == "z":
+            inner = _box(x + wall, y + wall, w - 2 * wall, h - 2 * wall)
+            e, c = _rectangle("dentro", inner, ("lado0.start", outer[0]), ("lado2.start", outer[2]))
+            steps.append({"key": sketch, **profile, "sketch": (entities + e, constraints + c)})
+            steps += [{"key": k, "name": t, "extrude": sketch, "depth": _text(length), "start": z} for k, t, z in zip(copies, names, starts)]
+            slabs = [[(z, z + length, ([outer], [inner]))] for z in starts]
+        else:
+            local = [((px - x, py - y) if along == "x" else (py - y, px - x), g["diameter"] / 2) for g in own for px, py in g["at"]]
+            found, removed = _check_face(title, local, length, width, wall, height)
+            warnings += found
+            solid -= removed
+            if own and wall <= CRUSH + 0.01:
+                warnings.append(f'{title}: parede de 1/16" ou menos, parafuso que atravessa pede crush block.')
+            names_of = [f"{g['id']}{i}" for g in own for i in range(1, len(g["at"]) + 1)]
+            entities += [{"id": i, "type": "circle", "center": list(holes[i]["at"]), "radius": holes[i]["d"] / 2} for i in names_of]
+            constraints += _sized("DIAMETER", [(i, _text(holes[i]["d"])) for i in names_of])
+            constraints += [_pair("COINCIDENT", f"{i}.center", f"ext:master_sketch/{i}.center") for i in names_of]
+            steps.append({"key": sketch, **profile, "sketch": (entities, constraints)})
+            steps += [{"key": k, "name": t, "extrude": sketch, "depth": _text(height), "start": z} for k, t, z in zip(copies, names, starts)]
+            inner = _box(x, y + wall, w, h - 2 * wall) if along == "x" else _box(x + wall, y, w - 2 * wall, h)
+            steps.append({"key": f"{key}inside_sketch", "name": f"{title}: vão interno", "plane": "Top", "sketch": _rectangle(
+                "dentro", inner, (f"ext:{sketch}/lado0.start", outer[0]), (f"ext:{sketch}/lado2.start", outer[2]))})
+            steps += [{"key": f"{k}_inside", "name": f"{t}: corte do vão", "extrude": f"{key}inside_sketch", "cut": [k],
+                       "depth": _text(height - 2 * wall), "start": z + wall} for k, t, z in zip(copies, names, starts)]
+            drilled = [_circle(tuple(p), g["diameter"] / 2) for g in own for p in g["at"]]
+            slabs = [[(z, z + wall, ([outer], drilled)), (z + wall, z + height - wall, ([outer], [inner] + drilled)),
+                      (z + height - wall, z + height, ([outer], drilled))] for z in starts]
+        add("tube", title, own, slabs, solid, _material(item, "6061"), [length, width, height])
+
+    for n, item in enumerate(spec.get("spacers") or [], 1):
+        title = item.get("name") or f"Espaçador {n}"
+        own, starts, key = used(item, title), _starts(item), f"e{n}_"
+        if not own:
+            raise ValueError(f"{title}: a spacer needs `holes`: there is one in each hole of those groups")
+        if "bore" not in item and not item.get("hex") and len({g["diameter"] for g in own}) > 1:
+            raise ValueError(f"{title}: these groups have different diameters, pass `bore`")
+        od, hole, hexagonal, length, area, found = _spacer_size(n, item, own[0]["diameter"])
+        warnings += found
+        centers = {f"{g['id']}{i}": tuple(p) for g in own for i, p in enumerate(g["at"], 1)}
+        steps.append({"key": f"{key}sketch", "name": f"{title}: perfil", "plane": "Top", "sketch": _spacer_sketch(
+            [(p, f"ext:master_sketch/{i}.center", p) for i, p in centers.items()], od, hole, hexagonal)})
+        steps += [{"key": f"{key}spacer" + (f"_{i}" if i > 1 else ""), "name": title + (f" ({i})" if i > 1 else ""),
+                   "extrude": f"{key}sketch", "depth": _text(length), "start": z} for i, z in enumerate(starts, 1)]
+        # shortcut: the hexagon counts as its inscribed circle in the overlap check, change it if shafts enter the set
+        add("spacer", title, own, [[(z, z + length, ([_circle(p, od / 2)], [_circle(p, hole / 2)]))] for z in starts for p in centers.values()],
+            area * length, _material(item, None), [od, od, length])
+
+    if len(parts) < 2:
+        raise ValueError("a set needs 2 or more parts: use generate_plate or generate_tube for one")
+    if len({r["name"] for r in rows}) < len(rows):
+        raise ValueError("parts need different names")
+    crossed, found = _check(parts, holes)
+    if crossed:
+        raise ValueError("parts in the same place: " + "; ".join(crossed))
+    warnings += found
+    bolts, found = _bolts(parts, groups)
+    warnings += found
+    if any(r["mass_g_each"] is None for r in rows):
+        warnings.append("A massa total não inclui os espaçadores sem material.")
+    volume, mass = (sum(r.pop(k) for r in rows) for k in ("total", "mass"))
+    steps.insert(0, {"key": "master_sketch", "name": f"{name}: Master Sketch", "plane": "Top", "sketch": (master, ties)})
+    points = [p for part in parts for _, _, (filled, _) in part["slabs"] for poly in filled for p in poly]
+    heights = [z for part in parts for bottom, top, _ in part["slabs"] for z in (bottom, top)]
+    size = [max(v) - min(v) for v in (*zip(*points), heights)]
+    return {
+        "steps": steps, "bodies": len(parts), "png": _draw(parts, holes),
+        "report": {
+            "parts": rows, "bodies": len(parts), "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
+            "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,
+            # features, measures and image of the Part Studio, then the assembly
+            "calls": len(steps) + 2 + 5,
+            "not_checked": "strength, loads, room for tools and screw heads; heights do not follow a change of thickness",
+        },
+    }
+
+
+# ---------- checks ----------
+
+
+def _masks(parts: List[Part]):
+    """Picture of each slab, at 0.1 mm a pixel or 2000 pixels for the whole set."""
+    points = [p for part in parts for _, _, (filled, _) in part["slabs"] for poly in filled for p in poly]
+    xs, ys = zip(*points)
+    step = max(0.1, max(max(xs) - min(xs), max(ys) - min(ys)) / 2000)
+    size = tuple(int((max(v) - min(v)) / step) + 5 for v in (xs, ys))
+
+    def px(p: Vec) -> Vec:
+        return (p[0] - min(xs)) / step + 2, (p[1] - min(ys)) / step + 2
+
+    cache: Dict[int, Image.Image] = {}
+
+    def mask(shape: Shape) -> Image.Image:
+        if id(shape) not in cache:
+            image = Image.new("L", size)
+            pen = ImageDraw.Draw(image)
+            for polys, fill in zip(shape, (255, 0)):
+                for poly in polys:
+                    pen.polygon([px(p) for p in poly], fill=fill)
+            cache[id(shape)] = image
+        return cache[id(shape)]
+
+    return mask, px
+
+
+def _common(a: Image.Image, b: Image.Image) -> bool:
+    """Whether 2 pictures share more than a line: an area at least 5 pixels thick."""
+    boxes = a.getbbox(), b.getbbox()
+    if None in boxes:
+        return False
+    box = tuple(f(p, q) for f, p, q in zip((max, max, min, min), *boxes))
+    if box[0] >= box[2] or box[1] >= box[3]:
+        return False
+    both = ImageChops.darker(a.crop(box), b.crop(box))
+    found = both.getbbox()
+    return bool(found) and both.crop(found).filter(ImageFilter.MinFilter(5)).getbbox() is not None
+
+
+def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    """Pairs of parts in the same place, and warnings about loose parts and covered holes."""
+    mask, px = _masks(parts)
+    crossed, warnings, joined = [], [], list(range(len(parts)))
+    for i, a in enumerate(parts):
+        for j, b in enumerate(parts[:i]):
+            meet = touch = False
+            for z0, z1, shape in a["slabs"]:
+                for w0, w1, other in b["slabs"]:
+                    gap = max(z0, w0) - min(z1, w1)
+                    if gap > TOUCH or meet or not _common(mask(shape), mask(other)):
+                        continue
+                    meet, touch = gap < -TOUCH, True
+            if meet:
+                crossed.append(f"{b['name']} and {a['name']}")
+            if touch and joined[i] != joined[j]:
+                old = joined[i]
+                joined = [joined[j] if k == old else k for k in joined]
+    loose = [p["name"] for p, k in zip(parts, joined) if k != joined[0]]
+    if loose:
+        warnings.append(f"Sem contato com {parts[0]['name']}, nem por outra peça: {', '.join(loose)}. Confira as alturas.")
+    for name, h in holes.items():
+        with_hole = [s for p in parts if h["group"] in p["groups"] for s in p["slabs"]]
+        if not with_hole:
+            continue
+        low, high = min(s[0] for s in with_hole), max(s[1] for s in with_hole)
+        spots = [h["at"]] + [(h["at"][0] + 0.4 * h["d"] * math.cos(k * math.pi / 4), h["at"][1] + 0.4 * h["d"] * math.sin(k * math.pi / 4))
+                             for k in range(8)]
+        for p in parts:
+            if h["group"] not in p["groups"] and any(
+                    z0 < high - TOUCH and z1 > low + TOUCH and _covers(mask(shape), [px(s) for s in spots]) for z0, z1, shape in p["slabs"]):
+                warnings.append(f"Furo {name} tapado por {p['name']}.")
+    return crossed, warnings
+
+
+def _covers(image: Image.Image, spots: List[Vec]) -> bool:
+    return any(0 <= x < image.width and 0 <= y < image.height and image.getpixel((int(x), int(y))) for x, y in spots)
+
+
+def _bolts(parts: List[Part], groups: Dict[str, Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """What a screw through each group holds, and the gaps it would close."""
+    out, warnings = [], []
+    for gid, g in groups.items():
+        spans = sorted({(p["slabs"][0][0], p["slabs"][-1][1]) for p in parts if gid in p["groups"]})
+        if not spans:
+            warnings.append(f"Grupo de furos {gid} não é usado por nenhuma peça.")
+            continue
+        if g["diameter"] > SCREW:
+            continue
+        top, gaps = spans[0][1], []
+        for low, high in spans[1:]:
+            if low > top + TOUCH:
+                gaps.append(low - top)
+            top = max(top, high)
+        out.append({"holes": gid, "quantity": len(g["at"]), "diameter_mm": round(g["diameter"], 3), "grip_mm": round(top - spans[0][0], 3)})
+        if gaps:
+            warnings.append(f"Furos {gid}: vão de {max(gaps):.2f} mm sem peça. Parafuso que atravessa ali dobra as chapas.")
+    return out, warnings
+
+
+# ---------- drawing ----------
+
+
+def _draw(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> bytes:
+    """The set from above, from the front and from the side, on the same scale."""
+    slabs = [(p, *s) for p in parts for s in p["slabs"]]
+    xs, ys = zip(*(p for _, _, _, (filled, _) in slabs for poly in filled for p in poly))
+    zs = [z for _, low, high, _ in slabs for z in (low, high)]
+    spans = [(min(v), max(v) - min(v)) for v in (xs, ys, zs)]
+    (x0, w), (y0, d), (z0, h) = spans
+    pad = 44
+    scale = min(1000 / (w + d), 1200 / (d + h))
+    size = int((w + d) * scale) + 3 * pad, int((d + h) * scale) + 3 * pad
+    image = Image.new("RGB", size, "white")
+    pen, font = ImageDraw.Draw(image), ImageFont.load_default(16)
+    low = pad + d * scale  # bottom of the view from above
+    floor = low + pad + h * scale
+
+    def top(p: Vec) -> Vec:
+        return pad + (p[0] - x0) * scale, low - (p[1] - y0) * scale
+
+    for part, _, _, (filled, empty) in sorted(slabs, key=lambda s: s[2]):
+        for poly in filled:
+            pen.polygon([top(p) for p in poly], fill=COLORS[part["kind"]], outline="#1f2937")
+        for poly in empty:
+            pen.polygon([top(p) for p in poly], fill="white", outline="#1f2937")
+    for _, _, _, (filled, _) in slabs:  # what is below shows through
+        for poly in filled:
+            pen.polygon([top(p) for p in poly], outline="#64748b")
+    for name, hole in holes.items():
+        pen.text(top(hole["at"]), name, fill="#b91c1c", font=font, anchor="mm")
+    for axis, left, start in ((0, pad, x0), (1, 2 * pad + w * scale, y0)):
+        for part in parts:
+            for bottom, high, (filled, _) in part["slabs"]:
+                v = [p[axis] for poly in filled for p in poly]
+                pen.rectangle([left + (min(v) - start) * scale, floor - (high - z0) * scale,
+                               left + (max(v) - start) * scale, floor - (bottom - z0) * scale],
+                              fill=COLORS[part["kind"]], outline="#1f2937")
+    for x, y, text in ((pad, pad, f"de cima: {w:.1f} x {d:.1f} mm"), (pad, low + pad, f"de frente: altura {h:.1f} mm"),
+                       (2 * pad + w * scale, low + pad, "do lado")):
+        pen.text((x, y - 22), text, fill="#b91c1c", font=font)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()

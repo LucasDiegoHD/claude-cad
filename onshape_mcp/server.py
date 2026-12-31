@@ -29,7 +29,8 @@ from .api.part_properties import set_part_colors as _set_part_colors, set_part_p
 from .api.documents import DocumentManager, parse_document_url
 from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
-from .builders.plate_layout import generate_plate
+from .builders.plate_layout import generate_plate, plate_steps
+from .builders.set_layout import generate_set
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .api.assembly_batch import add_instances as _add_instances
@@ -118,6 +119,7 @@ call.
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
+- generate_set — plates, tubes and spacers that fit together, from one master sketch. The plan is free.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -228,6 +230,10 @@ _MATE_OPTIONS = {
     "flip": {"type": "boolean", "description": "Inverts the Z axis of the first connector. Use it when the part comes out upside down."},
 }
 _LENGTH = {"type": ["number", "string"]}
+_GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set}
+_GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
+_HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
+_MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
 
 
 def _element_schema(element: str, properties: dict, required: list[str]) -> dict:
@@ -2811,6 +2817,75 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="generate_set",
+            description=(
+                "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. It sends NOTHING to "
+                "Onshape: it returns a drawing, weights, screw grips and warnings, for the plan the user approves. Moving a hole "
+                "of the master sketch moves every part that uses it; heights (`z`) are numbers of each extrude and do not follow "
+                "a change of thickness. It refuses parts in the same place and warns about loose parts, covered holes and screws "
+                "across a gap.\n\n"
+                "Bare numbers are mm; \"0.25 in\" also works. Holes come in groups shared by the parts: put holes that different "
+                "parts use in different groups. All parts are parallel to the Top plane, or tubes standing on it: no plate at 90 "
+                "degrees, no holes in the side of a tube, no motors or bearings, and screws are only listed. There is one spacer in "
+                "each hole of its groups. Ask the user which tube the team uses."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the set"},
+                    "holes": {
+                        "type": "array", "minItems": 1,
+                        "description": "Groups of equal holes. The first hole of a group is placed from the origin, the others from it.",
+                        "items": {"type": "object", "required": ["id", "diameter", "at"], "properties": {
+                            "id": {"type": "string", "description": "Letters only, such as A. Its holes are A1, A2..."},
+                            "diameter": _LENGTH,
+                            "at": {"type": "array", "minItems": 1, "description": "[[x, y], ...]", "items": {"type": "array"}},
+                        }},
+                    },
+                    "plates": {
+                        "type": "array",
+                        "description": "As in generate_plate, which explains outline, ribs, wall, ribWidth, border and cornerRadius. Equal plates are one item with more than one `z`.",
+                        "items": {"type": "object", "required": ["name", "thickness", "holes"], "properties": {
+                            "name": {"type": "string"},
+                            "thickness": _LENGTH,
+                            "holes": _GROUPS, "z": _HEIGHTS,
+                            "outline": {"type": "array", "items": {"type": "array"}},
+                            "ribs": {"type": "array", "items": {"type": "array"}},
+                            **{k: _LENGTH for k in ("wall", "ribWidth", "border", "cornerRadius")},
+                            "material": _MATERIAL,
+                        }},
+                    },
+                    "tubes": {
+                        "type": "array",
+                        "items": {"type": "object", "required": ["name", "at", "length", "width", "height", "wall"], "properties": {
+                            "name": {"type": "string"},
+                            "along": {"type": "string", "enum": ["x", "y", "z"], "description": "Default x. One along z takes no holes"},
+                            "at": {"type": "array", "description": "[x, y] of the corner with the smallest x and y"},
+                            "length": _LENGTH,
+                            "width": {**_LENGTH, "description": "Seen from above, across the tube. Along x if the tube is along z"},
+                            "height": {**_LENGTH, "description": "Along z. Along y if the tube is along z"},
+                            "wall": _LENGTH,
+                            "holes": _GROUPS, "z": _HEIGHTS, "material": _MATERIAL,
+                        }},
+                    },
+                    "spacers": {
+                        "type": "array",
+                        "items": {"type": "object", "required": ["holes", "length"], "properties": {
+                            "name": {"type": "string"},
+                            "holes": _GROUPS, "z": _HEIGHTS,
+                            "length": _LENGTH,
+                            "od": {**_LENGTH, "description": "Default 0.375 in; required with `hex`"},
+                            "bore": {**_LENGTH, "description": "Default: the diameter of its holes"},
+                            "hex": {**_LENGTH, "description": "Shaft across the flats, for a hexagonal hole"},
+                            "clearance": {**_LENGTH, "description": "Added to `hex`"},
+                            "material": {**_MATERIAL, "description": "For the weight only. No default"},
+                        }},
+                    },
+                },
+                "required": ["name", "holes"],
+            },
+        ),
+        Tool(
             name="write_featurescript_feature",
             description=(
                 "Paradigm escape hatch. Author an arbitrary FeatureScript custom "
@@ -3205,8 +3280,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
-    ({key, name, extrude: key of its sketch} with `depth` for a new body or `cut`: key of the
-    body to cut through). `ext:<key>/` in a sketch ref points at the sketch of that step.
+    ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
+    bodies to cut, all through or by `depth`; `start` is mm above the sketch). `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = {}
     for step in steps:
@@ -3221,11 +3296,12 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
                     refs = [re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", ref) for ref in constraint["entities"]]
                     constraint = {**constraint, "entities": refs}
                 builder.add_constraint_spec(constraint)
-        elif "cut" in step:
-            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], operation_type=ExtrudeType.REMOVE,
-                                     end_type=ExtrudeEndType.THROUGH_ALL, target_feature_ids=[done[step["cut"]]])
         else:
-            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step["depth"])
+            cut = {"operation_type": ExtrudeType.REMOVE, "target_feature_ids": [done[k] for k in step["cut"]]} if "cut" in step else {}
+            if cut and "depth" not in step:
+                cut["end_type"] = ExtrudeEndType.THROUGH_ALL
+            builder = ExtrudeBuilder(name=step["name"], sketch_feature_id=done[step["extrude"]], depth=step.get("depth", 1.0),
+                                     start_offset=step.get("start") or None, **cut)
         try:
             result = await apply_feature_and_check(client, *where, builder.build())
         except Exception as e:  # the features before this one exist: report them
@@ -3237,15 +3313,6 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             payload.update(ok=False, failed=step["key"], error_message=f"{result.status}: {result.error_message}")
             return []
     return await _measures_and_image(payload, where)
-
-
-def _plate_steps(name: str, plate: dict) -> list[dict]:
-    steps = [{"key": "base_sketch", "name": f"{name}: contorno e furos", "plane": "Top", "sketch": plate["base"]},
-             {"key": "plate", "name": name, "extrude": "base_sketch", "depth": plate["depth"]}]
-    if plate["pockets"]:
-        steps += [{"key": "pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": plate["pockets"]},
-                  {"key": "pockets", "name": f"{name}: alívio de peso", "extrude": "pocket_sketch", "cut": "plate"}]
-    return steps
 
 
 async def _sketch_is_on_face(
@@ -6143,17 +6210,17 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             logger.exception("write_featurescript_feature failed")
             return [TextContent(type="text", text=_exception_json(e, tool_name=name))]
 
-    elif name in ("generate_plate", "generate_tube"):
+    elif name in _GENERATORS:
         calls_before = client.sent
         try:
-            part = generate_plate(arguments) if name == "generate_plate" else generate_tube(arguments)
+            part = _GENERATORS[name](arguments)
             payload = {"tool": name, "ok": True, "plan": part["report"]}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
             if any(where) and not all(where):
                 raise ValueError("pass documentId, workspaceId and elementId together, or none for the plan only")
             images = [ImageContent(type="image", mimeType="image/png", data=base64.b64encode(part["png"]).decode("ascii"))]
             if all(where):
-                steps = _plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
+                steps = plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
                 images = await _create_features(payload, where, steps) or images
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
