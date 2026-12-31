@@ -82,12 +82,15 @@ aba pela API custa uma chamada.
 
 - `generate_plate`: placa com alívio, bolsos acompanhando o furo movido.
 - `generate_tube`: tubo 2" x 1" com 78 furos, espaçador sextavado e tubo 2" x 1"
-  x 8" com o Tube Converter: os furos
-  aumentam sozinhos com o comprimento (volume ainda não conferido).
+  x 8" com o Tube Converter: os furos aumentam sozinhos com o comprimento
+  (volume ainda não conferido).
+- `generate_chassis_plate`: quadro de 27" com um tubo atravessado; volume e furos
+  iguais ao plano, e o contorno acompanhou a troca do quadro.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
-Só com testes no computador: `generate_chassis_plate`, espaçador de furo redondo avulso, tubo em pé ou ao
+Só com testes no computador: chapa de chassi com tubo ao longo de Y ou mais de
+um tubo, espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.
 
