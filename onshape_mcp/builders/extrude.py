@@ -149,6 +149,8 @@ class ExtrudeBuilder:
                  "value": "BLIND", "parameterId": "startOffsetBound"},
                 {"btType": "BTMParameterQuantity-147", "isInteger": False, "value": start.meters,
                  "units": "", "expression": start.expression, "parameterId": "startOffsetDistance"},
+                # extrude.fs has no default for it: without it the feature fails with no message
+                {"btType": "BTMParameterBoolean-144", "value": False, "parameterId": "startOffsetOppositeDirection"},
             ]
         if self.target_feature_ids:
             if self.operation_type == ExtrudeType.NEW:

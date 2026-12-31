@@ -340,6 +340,7 @@ class TestOneSketchManyParts:
         assert p["startOffset"]["value"] is True and p["startOffsetBound"]["value"] == "BLIND"
         assert p["startOffsetDistance"]["expression"] == "-0.5 in"
         assert p["startOffsetDistance"]["value"] == pytest.approx(-0.0127)
+        assert p["startOffsetOppositeDirection"]["value"] is False
 
     def test_start_offset_zero_is_sent(self):
         assert "startOffset" in self._params(start_offset=0)
