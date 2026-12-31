@@ -99,6 +99,24 @@ async def test_limits_that_do_not_come_back_are_reported():
 
 
 @pytest.mark.asyncio
+async def test_only_images_skips_the_solids_and_saves_reads():
+    c = FakeOnshape([_mate("m1", "Stage 1")])
+    reads, get, seen = [], c.get, []
+
+    async def counted(path, params=None):
+        reads.append(path.rsplit("/", 1)[1])
+        return await get(path, params)
+
+    async def picture(row):
+        seen.append(c.z["m1"])
+
+    c.get = counted
+    out = await run_positions(c, W, [{"Stage 1": 100}, {"Stage 1": 50}], check=True, overlaps=False, picture=picture)
+    assert seen == [pytest.approx(0.1), pytest.approx(0.05)] and c.z["m1"] == 0
+    assert reads == ["features"] + ["matevalues"] * 4 and "clear" not in out and out["restored"]
+
+
+@pytest.mark.asyncio
 async def test_unknown_or_fixed_mates_are_named():
     c = FakeOnshape([_mate("m1", "Base", kind="FASTENED")])
     with pytest.raises(ValueError, match="0 matches.*Base"):

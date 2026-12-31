@@ -1117,6 +1117,7 @@ async def list_tools() -> list[Tool]:
                              "description": 'Mate name or ID -> value, e.g. {"Stage 1": "385 mm"} or {"Arm": "90 deg"}. Bare = mm for a slider, degrees for a revolute.'},
             }, ["position"]),
         ),
+                "view": {"type": "string", "description": "Image after the move: iso, right, front... 1 more call."},
         Tool(
             name="check_motion",
             description=(
@@ -1131,6 +1132,8 @@ async def list_tools() -> list[Tool]:
                 "toleranceMm": {"type": "number", "description": "Overlap to ignore. Default 0.1."},
             }, ["positions"]),
         ),
+                "view": {"type": "string", "description": "Image at each position: iso, right, front... 1 more call for each."},
+                "overlaps": {"type": "boolean", "description": "false: only move, and take the images. 4 calls (6 with limits), and 2 for each position. Default true, which also reads the solid of every part."},
         Tool(
             name="get_assembly_report",
             description="Mass, center of mass, part list with quantities, parts without mass and mates not OK, at any depth.",
@@ -5088,11 +5091,23 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             if name == "get_mate_values":
                 payload["mates"] = values_for_reading(await MateDriver(client, where).read())
             elif name in ("move_mates", "check_motion"):
-                check = name == "check_motion"
+                check, images = name == "check_motion", []
+
+                async def picture(row: dict) -> None:
+                    try:
+                        for v in await shaded_view_manager.render_assembly_views(*where, views=[arguments["view"]]):
+                            row["image_id"] = v.image_id
+                            images.append(ImageContent(type="image", mimeType="image/png",
+                                                       data=base64.b64encode(get_image(v.image_id)).decode("ascii")))
+                    except Exception as e:  # noqa: BLE001  the move itself is still good
+                        row["image_error"] = str(e)
+
                 payload.update(await run_positions(
                     client, where, arguments["positions"] if check else [arguments["position"]],
-                    check=check, tolerance_mm=arguments.get("toleranceMm", 0.1)))
-                payload["ok"] = "not_restored" not in payload
+                    check=check, tolerance_mm=arguments.get("toleranceMm", 0.1),
+                    overlaps=arguments.get("overlaps", True), picture=picture if arguments.get("view") else None))
+                payload["ok"] = "not_restored" not in payload and not any("error" in r for r in payload["results"])
+                return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
             elif name == "check_assembly_interference":
                 payload.update(await check_collisions(
                     MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where)))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from typing import Any, Dict, List, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 import anyio
 
@@ -73,9 +73,10 @@ class MateDriver:
     async def write(self, rows: List[Dict[str, Any]]) -> None:
         await self.client.post(self.path, data={"mateValues": rows})
 
-    async def move(self, targets: Dict[str, Dict[str, float]]) -> List[Dict[str, Any]]:
-        """`targets`: feature id -> {translationZ: meters, rotationZ: radians}."""
-        rows = {r["featureId"]: r for r in await self.read()}
+    async def move(self, targets: Dict[str, Dict[str, float]],
+                   now: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+        """`targets`: feature id -> {translationZ: meters, rotationZ: radians}. `now`: values just read, to save a call."""
+        rows = {r["featureId"]: r for r in (now or await self.read())}
         missing = [t for t in targets if t not in rows]
         if missing:
             raise ValueError(f"no movable value for the mates {missing}")
@@ -129,11 +130,13 @@ def _check_limits(mate: Dict[str, Any], target: Dict[str, float]) -> None:
 
 async def run_positions(
     client: OnshapeClient, where: Where, positions: List[Dict[str, Union[int, float, str]]],
-    *, check: bool, tolerance_mm: float = 0.1,
+    *, check: bool, tolerance_mm: float = 0.1, overlaps: bool = True,
+    picture: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
 ) -> Dict[str, Any]:
     """Put the mates at each position.
 
     With `check`, measure overlaps and size at each one and then go back.
+    `overlaps` False skips that measure, and `picture` is called at each position.
     Without it, stay at the last position. Limits are turned off while the
     mates move, because Onshape ignores writes to a mate with limits.
     """
@@ -151,7 +154,8 @@ async def run_positions(
 
     driver, assemblies = MateDriver(client, where), AssemblyManager(client)
     store = MeshStore(client, where[0], where[1])
-    start = {r["featureId"]: r for r in await driver.read()}
+    now: Optional[List[Dict[str, Any]]] = await driver.read()
+    start = {r["featureId"]: r for r in now or []}
     moved = {f for targets in plan for f in targets}
     # The limits of a mate that only follows also hold the whole chain.
     linked = _coupled(features, moved)
@@ -175,12 +179,16 @@ async def run_positions(
                 raise RuntimeError(f"could not turn off the limits of {mate.get('name')!r}: {done.error_message}")
         for position, targets in zip(positions, plan):
             try:
-                for now in await driver.move(targets):
-                    if now["featureId"] in limited:
-                        _check_limits(limited[now["featureId"]], {
-                            k: v for k, v in now.items() if k in ("translationZ", "rotationZ")})
+                before, now = now, None  # a move that fails leaves values nobody read
+                now = await driver.move(targets, before)
                 row: Dict[str, Any] = {"position": position}
-                if check:
+                if picture:
+                    await picture(row)
+                for r in now:
+                    if r["featureId"] in limited:
+                        _check_limits(limited[r["featureId"]], {
+                            k: v for k, v in r.items() if k in ("translationZ", "rotationZ")})
+                if check and overlaps:
                     row.update(await check_collisions(
                         store, await assemblies.get_assembly_definition(*where), tolerance_mm))
             except (ValueError, RuntimeError) as e:
@@ -194,7 +202,7 @@ async def run_positions(
         with anyio.CancelScope(shield=True):
             if check or not finished:
                 try:
-                    await driver.move(home)
+                    await driver.move(home, now)
                 except Exception as e:  # noqa: BLE001
                     not_restored.append(f"position: {e}")
             for mate in limited.values():
@@ -207,7 +215,7 @@ async def run_positions(
             if not_restored and not finished:
                 raise RuntimeError(f"The assembly was NOT put back: {not_restored}")
     out: Dict[str, Any] = {"results": results, "restored": check and not not_restored}
-    if check:
+    if check and overlaps:
         out["clear"] = all(r.get("clear") for r in results)
     if not_restored:
         out["not_restored"] = not_restored
