@@ -169,6 +169,10 @@ async def run_positions(
             client, *where, {"feature": {**mate, "parameters": params}},
             operation="update", feature_id=mate["featureId"])
 
+    back_home = 2 + len(limited)
+    client.require(len(limited) + len(positions) * (2 + bool(picture) + bool(check and overlaps)) + back_home,
+                   "Este teste de movimento")
+    client.held = back_home  # reading shapes must not spend the calls that put the mechanism back
     results: List[Dict[str, Any]] = []
     not_restored: List[str] = []
     finished = False
@@ -198,6 +202,7 @@ async def run_positions(
             results.append(row)
         finished = True
     finally:
+        client.held = 0
         # Shielded: a cancelled call must still put mates and limits back.
         with anyio.CancelScope(shield=True):
             if check or not finished:

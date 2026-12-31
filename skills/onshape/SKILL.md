@@ -308,6 +308,8 @@ Onshape caps API-key calls per year: 2,500 on Free, Standard and EDU plans
 
 After it, do not call `describe_part_studio`, `set_part_properties` or `get_features`: the answer already has the data. Place the parts in one Part Studio, in their final positions, and let the user insert it in the assembly in the browser, where it costs nothing.
 
+**Keep the real balance.** When the person tells you the numbers of My Account > Developer, call `set_api_balance` with them. When they approve a plan, call it with `plan` and `planCalls`: every tool then refuses to pass that ceiling, also after a new `/mcp`, and a job that does not fit is refused before its first call. Write only numbers the person gave, and never raise a ceiling by yourself. Each answer ends with what it cost and what is left.
+
 The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person raises or resets it. When it stops, report what was spent.
 
 - A sketch, an extrude or a mirror costs 1 call. `trackChanges: true` adds 2 to

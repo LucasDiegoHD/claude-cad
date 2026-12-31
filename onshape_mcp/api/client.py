@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 from pydantic import BaseModel
 from loguru import logger
 
-from .usage import record_call
+from .usage import balance, record_call
 
 
 API_OFF = (
@@ -92,6 +92,9 @@ class OnshapeClient:
         # snapshot while it stands still.
         self.writes = 0
         self.sent = 0
+        self.answered = 0
+        # Calls kept back while a mechanism is out of place, to put it back at the end.
+        self.held = 0
 
     async def __aenter__(self):
         """Async context manager entry."""
@@ -104,15 +107,36 @@ class OnshapeClient:
         await self.close()
         return False
 
+    def _room(self, run: bool = True) -> Tuple[int, str]:
+        """Calls that may still go out, and what sets that number. `run` False leaves out the limit of this server run."""
+        waiting = self.sent - self.answered  # an unanswered request may have been counted
+        rooms = [(api_budget() - self.sent, f"Limite de {api_budget()} chamadas por conexão atingido: nada mais foi "
+                  "enviado. Pare e mostre à pessoa o que foi gasto. Só ela libera mais, reiniciando o servidor (/mcp) "
+                  "ou com ONSHAPE_API_LIMITE.")] if run else [(10**9, "")]
+        now = balance()
+        if "plan" in now:
+            rooms.append((now["plan"]["left"] - waiting, f"Teto do plano \"{now['plan']['name']}\" "
+                          f"({now['plan']['calls']} chamadas) atingido: nada mais foi enviado. Mostre à pessoa o que "
+                          "falta e peça outra aprovação."))
+        if "left" in now:
+            rooms.append((now["left"] - waiting, f"A cota anual de {now['limit']} chamadas acabou: nada mais foi enviado."))
+        return min(rooms, key=lambda r: r[0])
+
+    def require(self, calls: int, what: str, resumes: bool = False) -> None:
+        """Refuse a job of several calls before the first one, when they do not all fit.
+
+        A job that `resumes` may go on after a new /mcp, so only the plan and the year count."""
+        room, why = self._room(run=not resumes)
+        if api_enabled() and calls > room:
+            raise RuntimeError(f"{what} precisa de {calls} chamadas e só cabem {max(room, 0)}: nada foi enviado. {why}")
+
     def _ensure_client(self):
         """Ensure HTTP client is initialized. Every request passes here, so the API switch is here too."""
         if not api_enabled():
             raise RuntimeError(API_OFF)
-        if self.sent >= api_budget():
-            raise RuntimeError(
-                f"Limite de {api_budget()} chamadas atingido: nada mais foi enviado. Pare e mostre à pessoa o que "
-                "foi gasto. Só ela libera mais, reiniciando o servidor (/mcp) ou com ONSHAPE_API_LIMITE."
-            )
+        room, why = self._room()
+        if room - self.held <= 0:
+            raise RuntimeError(why)
         self.sent += 1  # before the answer, so that parallel requests cannot pass the limit
         if self._client is None:
             # Create client if not using context manager (backwards compatibility)
@@ -178,6 +202,7 @@ class OnshapeClient:
         httpx's default message carries only the status line; the body is
         where Onshape says what was wrong. Request headers are never logged.
         """
+        self.answered += 1
         try:
             response.raise_for_status()
         except httpx.HTTPStatusError as e:

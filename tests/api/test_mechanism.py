@@ -23,6 +23,10 @@ class FakeOnshape:
         self.z = {m["featureId"]: 0.0 for m in mates}
         self.stuck_at, self.limits_fail, self.sent, self.seen = stuck_at, limits_fail, [], []
         self.follow = {}  # leader -> (follower, ratio)
+        self.needed = []
+
+    def require(self, calls, what):
+        self.needed.append(calls)
 
     def _limited(self, fid):
         return any(p["parameterId"] == "limitsEnabled" and p["value"] for p in self.features[fid]["parameters"])
@@ -64,6 +68,7 @@ async def test_check_motion_visits_each_position_and_restores():
     assert [s["m1"] for s in c.seen] == [0, pytest.approx(0.385)]
     assert out["clear"] and out["restored"]
     assert c.z == {"m1": 0.0} and c.features == before
+    assert c.needed == [1 + 2 * 3 + 3] and c.held == 0  # limits off, two positions, back home
 
 
 @pytest.mark.asyncio

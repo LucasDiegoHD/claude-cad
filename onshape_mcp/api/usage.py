@@ -10,16 +10,64 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 USAGE_FILE = Path.home() / ".jarvis-onshape-mcp" / "usage.json"
+BALANCE_FILE = Path.home() / ".jarvis-onshape-mcp" / "balance.json"
 
 
-def _read() -> Dict[str, int]:
+def _read(path: Optional[Path] = None) -> Dict[str, Any]:
     try:
-        return json.loads(USAGE_FILE.read_text(encoding="utf-8"))
+        return json.loads((path or USAGE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def set_balance(
+    used: Optional[int] = None, limit: Optional[int] = None, renews_on: Optional[str] = None,
+    plan: Optional[str] = None, plan_calls: Optional[int] = None, end_plan: bool = False,
+) -> Dict[str, Any]:
+    """Record what the person read in Onshape, and the ceiling of the plan they approved."""
+    saved, counted = _read(BALANCE_FILE), sum(_read().values())
+    if used is not None:
+        limit = limit or saved.get("limit") or 2500
+        if not 0 <= used <= limit:
+            raise ValueError(f"used must be from 0 to {limit}")
+        saved.update(used=used, limit=limit, counted=counted, read_on=date.today().isoformat())
+        saved.pop("renews_on", None)
+    elif limit is not None:
+        raise ValueError("limit goes with used")
+    if renews_on:
+        if "used" not in saved:
+            raise ValueError("renewsOn goes with used")
+        saved["renews_on"] = date.fromisoformat(renews_on).isoformat()
+    if (plan is None) != (plan_calls is None):
+        raise ValueError("pass plan and planCalls together")
+    if plan is not None and plan_calls is not None:
+        if plan_calls < 1:
+            raise ValueError("planCalls must be 1 or more")
+        saved["plan"] = {"name": plan, "calls": plan_calls, "counted": counted}
+    elif end_plan:
+        saved.pop("plan", None)
+    BALANCE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    BALANCE_FILE.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    return balance()
+
+
+def balance() -> Dict[str, Any]:
+    """Calls left in the year and in the approved plan. A key is missing when nobody gave the number."""
+    saved, counted, out = _read(BALANCE_FILE), sum(_read().values()), {}
+    if "used" in saved:
+        if saved.get("renews_on", "9999") <= date.today().isoformat():
+            out["note"] = f"the quota renewed on {saved['renews_on']}: ask the person for the new numbers"
+        else:
+            out.update(limit=saved["limit"], left=saved["limit"] - saved["used"] - (counted - saved["counted"]),
+                       numbers_from=saved["read_on"])
+    if "plan" in saved:
+        plan = saved["plan"]
+        spent = counted - plan["counted"]
+        out["plan"] = {"name": plan["name"], "calls": plan["calls"], "spent": spent, "left": plan["calls"] - spent}
+    return out
 
 
 def record_call() -> None:
@@ -41,6 +89,7 @@ def usage_summary() -> Dict[str, Any]:
         "calls_today": days.get(date.today().isoformat(), 0),
         "calls_last_365_days": sum(n for day, n in days.items() if day > year_ago),
         "counting_since": min(days, default=None),
+        "balance": balance() or "unknown: ask the person for the numbers in My Account > Developer, and use set_api_balance",
         "annual_limits": {
             "Free, Standard, EDU Student": "2500 per user",
             "EDU Educator, Pro Discovery": "2500 per company",

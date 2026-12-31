@@ -48,7 +48,7 @@ from .api.library import find_library_parts as _find_library_parts, read_compone
 from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
-from .api.usage import usage_summary
+from .api.usage import balance, set_balance, usage_summary
 from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
     find_sketch as _find_sketch,
@@ -185,6 +185,7 @@ list_entities, or from create_offset_plane).
 - create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
+- set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
 - get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
 - check_part_studio — delivery check: names, materials, statuses, hole sizes
 - delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part; set_part_colors — paint parts
@@ -1229,6 +1230,25 @@ async def list_tools() -> list[Tool]:
                 "operationType": {"type": "string", "enum": ["NEW", "ADD", "REMOVE", "INTERSECT"], "description": "For bodies. Default NEW."},
                 "name": {"type": "string"},
             }, ["plane"]),
+        ),
+        Tool(
+            name="set_api_balance",
+            description=(
+                "Record the calls the person says are spent in the year (My Account > Developer), and the ceiling of the plan they "
+                "approved. After that every tool refuses to go past either. Write only numbers the person gave or approved in this "
+                "conversation: never raise a ceiling by yourself. Costs no calls."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "used": {"type": "integer", "description": "Calls spent in the year, read in Onshape"},
+                    "limit": {"type": "integer", "description": "Calls allowed in the year. Default 2500"},
+                    "renewsOn": {"type": "string", "description": "Day the quota renews, YYYY-MM-DD, if known"},
+                    "plan": {"type": "string", "description": "Name of the approved plan"},
+                    "planCalls": {"type": "integer", "description": "Calls the person approved for it, counted from now"},
+                    "endPlan": {"type": "boolean", "description": "The plan is over: take its ceiling away"},
+                },
+            },
         ),
         Tool(
             name="get_api_usage",
@@ -3549,7 +3569,7 @@ async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> lis
         return []
 
 
-async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict], resume: dict | None = None, check: bool = True) -> list[ImageContent]:
+async def _create_features(payload: dict, where: tuple[str, str, str], steps: list[dict], resume: dict | None = None, check: bool = True, later: int = 0) -> list[ImageContent]:
     """Create the features of a generator. Stops at the first one that is not OK.
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
@@ -3559,9 +3579,10 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     ({key, name, convert: key of the bar, options}), or Part Lighten ({key, name, lighten: key of the
     sketch, plate: key of the plate, options, copies: keys of equal plates above it}). A step with `replace`, the feature it had, is
     updated in place, and put back if Onshape refuses the new one. A step with `volume` (mm3) must leave a part with it. The keys in
-    `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
+    `resume` exist already, and `later` is what the caller spends after this. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = dict(resume or {})
+    client.require(sum(s["key"] not in done for s in steps) + 2 * check + later, "Este plano", resumes=True)
     for step in steps:
         if step["key"] in done:
             continue
@@ -3894,6 +3915,7 @@ async def _create_mate(onshape_client, arguments: dict, mate_type: MateType) -> 
     where = (arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
     mate_name = arguments.get("name") or f"{mate_type.value.capitalize()} mate"
     made: list[str] = []
+    onshape_client.require(3, mate_name)
 
     async def apply(payload: dict) -> FeatureApplyResult:
         result = await apply_assembly_feature_and_check(onshape_client, *where, payload)
@@ -3972,7 +3994,27 @@ _VERSION_READ_TOOLS = frozenset(
 )
 
 
+def _spent_line(sent: int) -> str:
+    now = balance()
+    text = f"API do Onshape: {sent} chamada{'s' * (sent != 1)} nesta ação"
+    if "left" in now:
+        text += f"; saldo do ano: {now['left']} de {now['limit']}"
+    if "plan" in now:
+        text += f"; plano \"{now['plan']['name']}\": {now['plan']['spent']} de {now['plan']['calls']}"
+    return text
+
+
 @app.call_tool()
+async def dispatch(name: str, arguments: Any) -> list[TextContent | ImageContent]:
+    """Run a tool and say what it cost."""
+    before = client.sent
+    out = list(await call_tool(name, arguments))
+    # shortcut: tools that run at the same time share this count, count by task if that starts to matter
+    if client.sent > before:
+        out.append(TextContent(type="text", text=_spent_line(client.sent - before)))
+    return out
+
+
 async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageContent]:
     """Handle tool calls."""
 
@@ -5102,7 +5144,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
     elif name in ("test_variable", "set_part_properties", "delete_instance",
                   "add_assembly_instances", "check_part_studio", "create_mate_relation",
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
-                  "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage",
+                  "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage", "set_api_balance",
                   "find_cots", "set_part_colors", "read_component", "plan_transmission",
                   "check_assembly_interference"):
         try:
@@ -5171,6 +5213,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             elif name == "set_part_colors":
                 payload.update(await _set_part_colors(
                     client, {k: arguments[k] for k in ("documentId", "workspaceId", "elementId")}, arguments["colors"]))
+            elif name == "set_api_balance":
+                payload["balance"] = set_balance(
+                    arguments.get("used"), arguments.get("limit"), arguments.get("renewsOn"), arguments.get("plan"),
+                    arguments.get("planCalls"), bool(arguments.get("endPlan")))
             elif name == "get_api_usage":
                 payload.update(usage_summary(), api="ligada" if api_enabled() else API_OFF,
                                sent_this_run=client.sent, limit_this_run=api_budget())
@@ -6590,7 +6636,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     resume["layout"] = arguments["layout"].get("feature")
                     if not resume["layout"]:
                         raise ValueError("`layout` needs `feature`, the id of its sketch. Nothing was sent")
-                images = await _create_features(payload, where, steps, resume, check=name != "generate_layout") or images
+                images = await _create_features(payload, where, steps, resume, check=name != "generate_layout",
+                                                later=5 * (name == "generate_set" or bool(arguments.get("assembly")))) or images
                 if name == "generate_belts" and payload["ok"] and arguments.get("assembly"):
                     payload["features"].update(assembly=arguments["assembly"], group=None)
                     await _assemble(payload, where, arguments["name"], part["bodies"], [], int(arguments.get("existingParts") or 0), fix=False)

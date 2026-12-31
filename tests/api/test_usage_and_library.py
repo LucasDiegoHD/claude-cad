@@ -77,3 +77,62 @@ async def test_library_uses_the_newest_version_and_filters():
         {"name": "Bearing Block Assembly", "tab": "Bearing Block Assembly", "partStudioElementId": "t2",
          "note": "whole tab: leave partId out, and take isAssembly from find_cots"}]
     assert out["configuration"][0]["options"] == [{"value": "a", "name": "2x1"}]
+
+
+@pytest.mark.asyncio
+async def test_the_balance_and_the_ceiling_of_the_plan_stop_calls_before_they_go_out():
+    seen = []
+    c = _client(lambda r: seen.append(r) or httpx.Response(200, json={}))
+    usage.record_call()  # older calls are already in the number the person read
+    usage.set_balance(used=2393, plan="Polias", plan_calls=3)
+    await c.get("/a")
+    now = usage.balance()
+    assert now["left"] == 106 and now["plan"] == {"name": "Polias", "calls": 3, "spent": 1, "left": 2}
+    with pytest.raises(RuntimeError, match="precisa de 3 chamadas e só cabem 2"):
+        c.require(3, "O mate")
+    c.held = 1
+    await c.get("/b")
+    with pytest.raises(RuntimeError, match="Teto do plano"):
+        await c.get("/c")
+    c.held = 0
+    await c.get("/c")
+    with pytest.raises(RuntimeError, match="Teto do plano"):
+        await c.get("/d")
+    assert len(seen) == 3
+    usage.set_balance(end_plan=True)
+    await c.get("/d")
+    usage.set_balance(used=2500)
+    with pytest.raises(RuntimeError, match="cota anual"):
+        await c.get("/e")
+    usage.set_balance(used=2500, renews_on="2020-01-01")
+    assert "left" not in usage.balance()
+    await c.get("/e")
+
+
+def test_wrong_numbers_are_refused():
+    for bad in ({"used": 2600}, {"limit": 2500}, {"plan": "x"}, {"plan": "x", "plan_calls": 0}, {"renews_on": "2027-01-01"}):
+        with pytest.raises(ValueError):
+            usage.set_balance(**bad)
+
+
+@pytest.mark.asyncio
+async def test_the_last_calls_are_parallel_and_still_stop_at_the_ceiling():
+    import asyncio
+
+    seen = []
+    c = _client(lambda r: seen.append(r) or httpx.Response(200, json={}))
+    usage.set_balance(plan="p", plan_calls=2)
+    out = await asyncio.gather(*(c.get(f"/{i}") for i in range(5)), return_exceptions=True)
+    assert len(seen) == 2 and sum(isinstance(o, RuntimeError) for o in out) == 3
+
+
+@pytest.mark.asyncio
+async def test_each_tool_says_what_it_cost_and_free_tools_say_nothing(monkeypatch):
+    from onshape_mcp import server
+
+    c = _client(lambda r: httpx.Response(200, json={"mateValues": []}))
+    monkeypatch.setattr(server, "client", c)
+    out = await server.dispatch("set_api_balance", {"used": 2393, "plan": "Teste", "planCalls": 5})
+    assert len(out) == 1 and json.loads(out[0].text)["balance"]["left"] == 107
+    out = await server.dispatch("get_mate_values", {"documentId": "d", "workspaceId": "w", "elementId": "e"})
+    assert out[-1].text == 'API do Onshape: 1 chamada nesta ação; saldo do ano: 106 de 2500; plano "Teste": 1 de 5'
