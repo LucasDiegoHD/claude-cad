@@ -6,7 +6,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 from ..builders.mate import build_mate_group
 from .assemblies import AssemblyManager
-from .assembly_batch import add_instances
+from .assembly_batch import add_instances, placement
 from .feature_apply import FeatureApplyResult, apply_assembly_feature_and_check
 from .mechanism import run_positions
 
@@ -22,18 +22,21 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     """Steps with their cost, and warnings. Raises for what cannot work. `existing`: ids now in the assembly, if known."""
     keys, groups, mates = _keys(spec), spec.get("groups") or [], spec.get("mates") or []
     gone, positions = set(spec.get("delete") or []), spec.get("positions") or []
+    moves = [m["instanceId"] for m in spec.get("move") or []]
+    if len(set(moves)) < len(moves):
+        raise ValueError("each instance moves once")
     if len(set(keys)) < len(keys):
         raise ValueError("each part of `insert` needs its own key")
     names = [f["name"] for f in (*groups, *mates)]
-    if {"insert", "delete", "positions", "view"} & set(names):
-        raise ValueError("a group or mate cannot be called insert, delete, positions or view")
+    if {"insert", "modify", "positions", "view"} & set(names):
+        raise ValueError("a group or mate cannot be called insert, modify, positions or view")
     if len(set(names)) < len(names):
         raise ValueError("groups and mates need different names")
     used = [m for g in groups for m in g["members"]] + [m[side] for m in mates for side in ("first", "second")]
-    if gone & set(used):
-        raise ValueError(f"deleted and used at the same time: {sorted(gone & set(used))}")
+    if gone & {*used, *moves}:
+        raise ValueError(f"deleted and used at the same time: {sorted(gone & {*used, *moves})}")
     if existing is not None:
-        unknown = sorted((set(used) - set(keys) | gone) - existing)
+        unknown = sorted((set(used) - set(keys) | gone | set(moves)) - existing)
         if unknown:
             raise ValueError(f"neither a key of `insert` nor an instance of the assembly: {unknown}")
     if existing is not None and set(keys) & existing:
@@ -57,8 +60,9 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
     steps = []
     if keys:
         steps.append({"step": "insert", "what": f"colocar {len(keys)} peças", "calls": 1})
-    if gone:
-        steps.append({"step": "delete", "what": f"apagar {len(gone)} peças da montagem", "calls": 1})
+    if gone or moves:
+        what = [f"apagar {len(gone)} peças da montagem"] * bool(gone) + [f"mover {len(moves)} peças"] * bool(moves)
+        steps.append({"step": "modify", "what": " e ".join(what), "calls": 1})
     steps += [{"step": g["name"], "what": f"prender {len(set(g['members']))} peças", "calls": 1} for g in groups]
     # A connector on a cylinder without an anchor fails once, and costs a delete and another try.
     steps += [{"step": m["name"], "what": f"mate {m['type']}", "calls": 3} for m in mates]
@@ -103,8 +107,12 @@ async def assemble(
                 rows = await add_instances(assemblies, *where, spec["insert"], names=False)
                 done["instances"] = {k: r["instance_id"] for k, r in zip(_keys(spec), rows)}
                 done["steps"][step] = True
-            elif step == "delete":
-                await assemblies.delete_instances(*where, spec["delete"])
+            elif step == "modify":
+                moves = {m["instanceId"]: placement(m) for m in spec.get("move") or []}
+                if moves:
+                    await assemblies.modify(*where, spec.get("delete") or [], moves)
+                else:
+                    await assemblies.delete_instances(*where, spec["delete"])
                 done["steps"][step] = True
             elif step == "positions":
                 moved = await run_positions(client, where, spec["positions"], check=True, overlaps=False,

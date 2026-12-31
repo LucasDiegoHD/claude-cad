@@ -33,12 +33,23 @@ def box(lo, hi):
     return faces
 
 
-class OnshapeSim:
-    """`studios`: element id -> {part id: faces}. Everything lives in document `d`, workspace `w`, assembly `asm`."""
+def _product(a, b):
+    return [sum(a[4 * r + k] * b[4 * k + c] for k in range(4)) for r in range(4) for c in range(4)]
 
-    def __init__(self, studios=None, cylinders=()):
+
+class OnshapeSim:
+    """`studios`: element id -> {part id: faces}. Everything lives in document `d`, workspace `w`, assembly `asm`.
+
+    `trees`: element id of a Part Studio -> {feature id: feature}. A feature with the text "broken" is in error.
+    `variables`: element id of a Variable Studio -> its rows. `sources`: element id of another document -> its studio and tree,
+    to be copied. `refuse_modify` is for an Onshape that does not take deletes and moves together.
+    """
+
+    def __init__(self, studios=None, cylinders=(), trees=None, variables=None, sources=None):
         self.studios, self.cylinders = studios or {}, set(cylinders)
-        self.instances, self.features, self.angles = {}, {}, {}
+        self.trees, self.variables, self.sources, self.refuse_modify = trees or {}, variables or {}, sources or {}, False
+        self.assemblies = {"asm": ({}, {}, {})}
+        self.instances, self.features, self.angles = self.assemblies["asm"]
         self.requests, self.fail_at, self._next = [], None, 0
 
     def client(self):
@@ -65,6 +76,20 @@ class OnshapeSim:
             out = method(r, version, element, rest, body)
             if out is not None:
                 return out if isinstance(out, httpx.Response) else httpx.Response(200, json=out)
+        if found := re.fullmatch(r"/api/v6/variables/d/d/w/w/e/(\w+)/variables", path):
+            if r.method == "POST":
+                self.variables[found[1]] = body
+            return httpx.Response(200, json=[{"variables": self.variables[found[1]]}])
+        if (r.method, path) == ("POST", "/api/v9/assemblies/d/d/w/w"):
+            self.assemblies[new := self._id("asm")] = ({}, {}, {})
+            return httpx.Response(200, json={"id": new, "name": body["name"]})
+        if r.method == "POST" and re.fullmatch(r"/api/v\d+/elements/copyelement/d/workspace/w", path):
+            source = self.sources.get(body["elementIdSource"])
+            if source is None:
+                return httpx.Response(400, json={"message": "Bad Request."})
+            new = self._id("copy")
+            self.studios[new], self.trees[new] = source[0], json.loads(json.dumps(source[1]))
+            return httpx.Response(200, json={"id": new})
         return httpx.Response(501, json={"message": f"the simulator does not know {r.method} {path}"})
 
     # ---------- Part Studio ----------
@@ -76,36 +101,75 @@ class OnshapeSim:
         if r.method == "GET" and rest == "tessellatedfaces":
             wanted = r.url.params.get_list("partId")
             return {"bodies": [{"id": k, "faces": f} for k, f in bodies.items() if not wanted or k in wanted]}
+        tree = self.trees.setdefault(element, {})
+        if (r.method, rest) == ("GET", "features"):
+            return {"features": list(tree.values()), "featureStates": {
+                k: {"featureStatus": "ERROR" if "broken" in json.dumps(f) else "OK"} for k, f in tree.items()}}
+        if (r.method, rest) == ("POST", "features/updates"):
+            if any(f["featureId"] not in tree for f in body["features"]):
+                return httpx.Response(400, json={"message": "Invalid feature"})
+            tree.update({f["featureId"]: f for f in body["features"]})
+            return {}
 
     # ---------- assembly ----------
 
     def _assemblies(self, r, version, element, rest, body):
-        if element != "asm":
+        if element not in self.assemblies:
             return httpx.Response(404, json={"message": "Not found."})
+        instances = self.assemblies[element][0]
         if (r.method, rest) == ("GET", ""):
-            return {"rootAssembly": {
-                "instances": [{"id": i, "name": f"{x['partId']} <1>", "type": "Part", "documentId": "d", "elementId": x["elementId"],
-                               "partId": x["partId"], "fullConfiguration": "default"} for i, x in self.instances.items()],
-                "occurrences": [{"path": [i], "transform": x["transform"]} for i, x in self.instances.items()]}, "subAssemblies": []}
+            return self._definition(element)
         if (r.method, rest) == ("POST", "transformedinstances"):
             specs = [(i, g["transform"]) for g in body["transformGroups"] for i in g["instances"]]
-            if any(s["partId"] not in self.studios.get(s["elementId"], {}) for s, _ in specs):
+            if any(s["elementId"] not in self.assemblies if s.get("isAssembly") else
+                   s["partId"] not in self.studios.get(s["elementId"], {}) for s, _ in specs):
                 return httpx.Response(400, json={"message": "Invalid part"})  # and nothing goes in
             made = []
             for spec, transform in specs:
                 made.append(self._id("I"))
-                self.instances[made[-1]] = {**spec, "transform": transform}
+                instances[made[-1]] = {**spec, "transform": transform}
             return {"insertInstanceResponses": [{"occurrences": [{"path": [i]}]} for i in made]}
         if (r.method, rest) == ("POST", "modify"):
-            for i in body["deleteInstances"]:
-                self.instances.pop(i)
+            moves = body.get("transformDefinitions") or []
+            if self.refuse_modify and moves:
+                return httpx.Response(400, json={"message": "Bad Request."})
+            for i in body.get("deleteInstances") or []:
+                instances.pop(i)
+            for m in moves:
+                self._move(instances, m)
+            return {}
+        if (r.method, rest) == ("POST", "occurrencetransforms"):
+            self._move(instances, body)
             return {}
         if rest == "shadedviews":
             return {"images": ["iVBORw0KGgo="]}
         if rest == "matevalues":
             return self._matevalues(r, version, body)
         if rest.split("/")[0] == "features":
-            return self._features(r, rest, body)
+            return self._features(r, element, rest, body)
+
+    @staticmethod
+    def _move(instances, move):
+        for o in move["occurrences"]:
+            row, m = instances[o["path"][0]], [*move["transform"][:12], 0, 0, 0, 1]
+            row["transform"] = _product(m, row["transform"]) if move["isRelative"] else m
+
+    def _definition(self, element):
+        def rows(eid):
+            return [{"id": i, "name": f"{x.get('partId') or x['elementId']} <1>", "type": "Assembly" if x.get("isAssembly") else "Part",
+                     "documentId": "d", "elementId": x["elementId"], "partId": x.get("partId"), "fullConfiguration": "default"}
+                    for i, x in self.assemblies[eid][0].items()]
+
+        def walk(eid, path, at):
+            for i, x in self.assemblies[eid][0].items():
+                here = _product(at, x["transform"])
+                yield {"path": [*path, i], "transform": here}
+                if x.get("isAssembly"):
+                    yield from walk(x["elementId"], [*path, i], here)
+
+        inside = {x["elementId"] for a in self.assemblies.values() for x in a[0].values() if x.get("isAssembly")}
+        return {"rootAssembly": {"instances": rows(element), "occurrences": list(walk(element, [], IDENTITY))},
+                "subAssemblies": [{"documentId": "d", "elementId": e, "fullConfiguration": "default", "instances": rows(e)} for e in inside]}
 
     @staticmethod
     def _parameters(feature):
@@ -121,23 +185,25 @@ class OnshapeSim:
                 self.angles[row["featureId"]] = row["rotationZ"]
         return {}
 
-    def _features(self, r, rest, body):
+    def _features(self, r, element, rest, body):
+        instances, features, angles = self.assemblies[element]
         if r.method == "GET":
-            return {"features": list(self.features.values()),
-                    "featureStates": {f: {"featureStatus": "OK"} for f in self.features}}
+            return {"features": list(features.values()),
+                    "featureStates": {f: {"featureStatus": "OK"} for f in features}}
         fid = rest.partition("featureid/")[2]
-        if fid and fid not in self.features:
+        if fid and fid not in features:
             return httpx.Response(404, json={"message": "Not found."})
         if r.method == "DELETE":
-            self.angles.pop(fid, None)
-            del self.features[fid]
+            angles.pop(fid, None)
+            del features[fid]
             return {}
         feature = {**body["feature"], "featureId": fid or self._id("M")}
-        self.features[feature["featureId"]] = feature
+        features[feature["featureId"]] = feature
         text, status = json.dumps(feature), "OK"
-        named = [i for q in re.findall(r'"path": \[([^\]]*)\]', text) for i in re.findall(r'"([^"]+)"', q)]
-        if any(i not in self.instances for i in named) or '"CENTROID"' in text and any(f'"{c}"' in text for c in self.cylinders):
+        named = [re.findall(r'"([^"]+)"', q) for q in re.findall(r'"path": \[([^\]]*)\]', text)]
+        real = [o["path"] for o in self._definition(element)["rootAssembly"]["occurrences"]]
+        if any(p and p not in real for p in named) or '"CENTROID"' in text and any(f'"{c}"' in text for c in self.cylinders):
             status = "ERROR"
         if feature.get("btType") == "BTMMate-64" and self._parameters(feature).get("mateType", {}).get("value") == "REVOLUTE":
-            self.angles.setdefault(feature["featureId"], 0.0)
+            angles.setdefault(feature["featureId"], 0.0)
         return {"feature": feature, "featureState": {"featureStatus": status}}

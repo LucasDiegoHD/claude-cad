@@ -14,6 +14,7 @@ in the parent project (`/Users/shef/projects/onshape-mcp/`).
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from typing import Any, Dict, List, Literal, Optional
@@ -316,58 +317,8 @@ async def apply_assembly_feature_and_check(
     )
 
 
-async def update_feature_params_and_check(
-    client: OnshapeClient,
-    document_id: str,
-    workspace_id: str,
-    element_id: str,
-    feature_id: str,
-    updates: List[Dict[str, Any]],
-    *,
-    element_type: Literal["PARTSTUDIO", "ASSEMBLY"] = "PARTSTUDIO",
-) -> FeatureApplyResult:
-    """Patch a specific feature's parameters and report the real Onshape status.
-
-    Onshape does not have a granular parameter-patch endpoint; updates are done
-    by re-POSTing the whole feature to
-    `/api/v9/partstudios/.../features/featureid/{feature_id}`. This helper hides
-    that round-trip: it GETs the current /features list, finds the feature by
-    id, merges the caller's `updates` into the matching parameters by
-    `parameterId`, and POSTs the modified feature through
-    `apply_feature_and_check` so the same structured status comes out.
-
-    Args:
-        client: Active OnshapeClient.
-        document_id, workspace_id, element_id: Usual triple.
-        feature_id: Feature to patch.
-        element_type: ASSEMBLY for a mate, a mate connector or a group.
-        updates: List of parameter patches. Each entry MUST include
-            `parameterId`. Any other keys are merged into the matching
-            parameter dict, overwriting. For BTMParameterQuantity-147 set
-            `expression` (e.g. `"15 mm"`, `"90 deg"`) and the helper clears the
-            stale numeric `value` so Onshape re-evaluates. For booleans / enums
-            (BTMParameterBoolean-144 / BTMParameterEnum-145) just set `value`.
-
-    Returns:
-        FeatureApplyResult with the post-update featureStatus. ok=False if the
-        feature errors after the patch (so Claude learns the tweak was wrong).
-
-    Raises:
-        ValueError: feature_id not found, or an `updates` entry has no
-            matching parameterId, or `updates` is empty — all of these are
-            programmer/driver errors, not API failures.
-    """
-    if not feature_id:
-        raise ValueError("feature_id is required")
-    if not updates:
-        raise ValueError("updates must be a non-empty list")
-
-    base = (
-        f"/api/v9/{'assemblies' if element_type == 'ASSEMBLY' else 'partstudios'}/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
-    )
-    features_doc = await client.get(base)
-    features: List[Dict[str, Any]] = features_doc.get("features", []) or []
-
+def _patched(features: List[Dict[str, Any]], feature_id: str, updates: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The feature with `updates` merged in its parameters. Changes it in place."""
     target: Optional[Dict[str, Any]] = None
     for feat in features:
         if feat.get("featureId") == feature_id:
@@ -423,7 +374,62 @@ async def update_feature_params_and_check(
             f"parameterId(s) not found on feature: {missing!r}. "
             f"Feature has parameters: {existing}"
         )
+    return target
 
+
+async def update_feature_params_and_check(
+    client: OnshapeClient,
+    document_id: str,
+    workspace_id: str,
+    element_id: str,
+    feature_id: str,
+    updates: List[Dict[str, Any]],
+    *,
+    element_type: Literal["PARTSTUDIO", "ASSEMBLY"] = "PARTSTUDIO",
+) -> FeatureApplyResult:
+    """Patch a specific feature's parameters and report the real Onshape status.
+
+    Onshape does not have a granular parameter-patch endpoint; updates are done
+    by re-POSTing the whole feature to
+    `/api/v9/partstudios/.../features/featureid/{feature_id}`. This helper hides
+    that round-trip: it GETs the current /features list, finds the feature by
+    id, merges the caller's `updates` into the matching parameters by
+    `parameterId`, and POSTs the modified feature through
+    `apply_feature_and_check` so the same structured status comes out.
+
+    Args:
+        client: Active OnshapeClient.
+        document_id, workspace_id, element_id: Usual triple.
+        feature_id: Feature to patch.
+        element_type: ASSEMBLY for a mate, a mate connector or a group.
+        updates: List of parameter patches. Each entry MUST include
+            `parameterId`. Any other keys are merged into the matching
+            parameter dict, overwriting. For BTMParameterQuantity-147 set
+            `expression` (e.g. `"15 mm"`, `"90 deg"`) and the helper clears the
+            stale numeric `value` so Onshape re-evaluates. For booleans / enums
+            (BTMParameterBoolean-144 / BTMParameterEnum-145) just set `value`.
+
+    Returns:
+        FeatureApplyResult with the post-update featureStatus. ok=False if the
+        feature errors after the patch (so Claude learns the tweak was wrong).
+
+    Raises:
+        ValueError: feature_id not found, or an `updates` entry has no
+            matching parameterId, or `updates` is empty — all of these are
+            programmer/driver errors, not API failures.
+    """
+    if not feature_id:
+        raise ValueError("feature_id is required")
+    if not updates:
+        raise ValueError("updates must be a non-empty list")
+
+    base = (
+        f"/api/v9/{'assemblies' if element_type == 'ASSEMBLY' else 'partstudios'}/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
+    )
+    features_doc = await client.get(base)
+    features: List[Dict[str, Any]] = features_doc.get("features", []) or []
+
+    target = _patched(features, feature_id, updates)
     apply = apply_assembly_feature_and_check if element_type == "ASSEMBLY" else apply_feature_and_check
     return await apply(
         client,
@@ -434,6 +440,34 @@ async def update_feature_params_and_check(
         operation="update",
         feature_id=feature_id,
     )
+
+
+async def update_features_and_check(
+    client: OnshapeClient, document_id: str, workspace_id: str, element_id: str, changes: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Change several features of a Part Studio in one send. All go back when one that worked stops working."""
+    if any(not c.get("updates") for c in changes) or len({c["featureId"] for c in changes}) < len(changes):
+        raise ValueError("each feature goes once, with its updates")
+    client.require(3, "Esta troca de medidas")
+    base = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
+    before = await client.get(base)
+    old = {f["featureId"]: f for f in copy.deepcopy(before.get("features") or [])}
+    sent = [_patched(before.get("features") or [], c["featureId"], c["updates"]) for c in changes]
+
+    async def send(rows: List[Dict[str, Any]]) -> None:
+        await client.post(f"{base}/updates", data={"btType": "BTUpdateFeaturesCall-1748", "features": rows})
+
+    def broken(doc: Dict[str, Any]) -> set:
+        return {f for f, s in (doc.get("featureStates") or {}).items() if s.get("featureStatus") in ("WARNING", "ERROR")}
+
+    await send(sent)
+    bad = broken(await client.get(base)) - broken(before)
+    out: Dict[str, Any] = {"ok": not bad, "changed": [{"feature_id": f["featureId"], "name": f.get("name")} for f in sent]}
+    if bad:
+        await send([old[c["featureId"]] for c in changes])
+        out.update(changed=[], put_back=True, error_message="estas features pararam de funcionar, e as medidas antigas voltaram: "
+                   + ", ".join(old[f].get("name") or f if f in old else f for f in sorted(bad)))
+    return out
 
 
 def _extract_error_message(

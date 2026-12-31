@@ -118,3 +118,20 @@ async def test_loose_parts_and_missing_limits_are_warned(sim):
     mate = {k: v for k, v in ARM["mates"][0].items() if "Limit" not in k}
     out = await call(insert=ARM["insert"], mates=[mate])
     assert any("sem limites" in w for w in out["plan"]["warnings"]) and any("base, rolo" in w for w in out["plan"]["warnings"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refuses, calls", [(False, 1), (True, 4)])  # the refused one is free, and 3 follow it
+async def test_delete_and_move_go_together_or_fall_back(sim, refuses, calls):
+    first = {"insert": ARM["insert"]}
+    await call(**first)
+    ids = (await call(**first, create=True))["done"]["instances"]
+    await server.dispatch("check_assembly_interference", WHERE)
+    spec = {"delete": [ids["rolo"]], "move": [{"instanceId": ids["poste"], "translateX": -15}, {"instanceId": ids["braco"], "rotateZ": 90}]}
+    plan = await call(**spec)
+    assert plan["check"]["overlaps"] and plan["plan"]["calls"] == 1
+    sim.refuse_modify, before = refuses, len(sim.requests)
+    out = await call(**spec, create=True)
+    assert out["ok"] and len(sim.requests) - before == calls and ids["rolo"] not in sim.instances
+    assert sim.instances[ids["poste"]]["transform"][3] == pytest.approx(0.005)
+    assert sim.instances[ids["braco"]]["transform"][7] == pytest.approx(0.04)

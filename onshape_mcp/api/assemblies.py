@@ -2,6 +2,9 @@
 
 from typing import Any, Dict, List
 from urllib.parse import quote
+
+import httpx
+
 from .client import OnshapeClient
 
 
@@ -123,6 +126,26 @@ class AssemblyManager:
         return await self.client.post(
             f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}/modify",
             data={"deleteInstances": node_ids})
+
+    async def modify(
+        self, document_id: str, workspace_id: str, element_id: str, delete: List[str], moves: Dict[str, List[float]]
+    ) -> None:
+        """Delete and move instances in one call. `moves`: instance id -> 4x4 transform from where it is now."""
+        where = (document_id, workspace_id, element_id)
+        path = f"/api/v9/assemblies/d/{document_id}/w/{workspace_id}/e/{element_id}/modify"
+        try:
+            await self.client.post(path, data={
+                **({"deleteInstances": delete} if delete else {}),
+                "transformDefinitions": [{"isRelative": True, "occurrences": [{"path": [i]}], "transform": m[:12]} for i, m in moves.items()]})
+        except httpx.HTTPStatusError as e:
+            # The docs list both fields but not together. A refused call is free, so fall back to one call for each.
+            if e.response.status_code != 400:
+                raise
+            self.client.require(bool(delete) + len(moves), "Apagar e mover, um por vez")
+            if delete:
+                await self.delete_instances(*where, delete)
+            for i, m in moves.items():
+                await self.transform_occurrences(*where, [{"path": [i], "transform": m}])
 
     async def transform_occurrences(
         self,

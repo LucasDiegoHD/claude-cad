@@ -68,6 +68,7 @@ from .api.feature_apply import (
     apply_feature_and_check,
     apply_assembly_feature_and_check,
     update_feature_params_and_check,
+    update_features_and_check,
     FeatureApplyResult,
     _unwrap_fsvalue,
 )
@@ -192,6 +193,7 @@ list_entities, or from create_offset_plane).
 - check_plan — overlaps, screws and heads of a plan against the remembered assembly, before creating. Free.
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
 - Reading tools reuse earlier answers, with their date; `fresh: true` reads Onshape again after an edit by hand.
+- set_variable / update_feature — take a list: many changes for the price of one.
 - get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
 - check_part_studio — delivery check: names, materials, statuses, hole sizes
 - delete_instance — remove an instance; set_part_properties — name a part, copy a material from another part; set_part_colors — paint parts
@@ -613,7 +615,8 @@ async def list_tools() -> list[Tool]:
                 "`create_variable_studio`); writing to a Part Studio /variables "
                 "endpoint 404s on modern docs. Other Part Studios in the same "
                 "workspace can reference this variable as `#name` in any "
-                "expression (sketch dimensions, extrude depths, etc.)."
+                "expression (sketch dimensions, extrude depths, etc.). Several at once "
+                "with `variables`: 2 calls for any number of them."
             ),
             inputSchema={
                 "type": "object",
@@ -624,6 +627,11 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "Variable Studio element ID (from create_variable_studio)",
                     },
+                    "variables": {
+                        "type": "array", "minItems": 1, "description": "Instead of name and expression",
+                        "items": {"type": "object", "required": ["name", "expression"], "properties": {
+                            "name": {"type": "string"}, "expression": {"type": "string"}, "description": {"type": "string"},
+                            "type": {"type": "string", "enum": ["LENGTH", "ANGLE", "NUMBER", "ANY"]}}}},
                     "name": {"type": "string", "description": "Variable name (FS identifier rules)"},
                     "expression": {
                         "type": "string",
@@ -639,7 +647,7 @@ async def list_tools() -> list[Tool]:
                         "description": "Optional variable description",
                     },
                 },
-                "required": ["documentId", "workspaceId", "elementId", "name", "expression"],
+                "required": ["documentId", "workspaceId", "elementId"],
             },
         ),
         Tool(
@@ -717,7 +725,9 @@ async def list_tools() -> list[Tool]:
                 "params, set `expression` (\"15 mm\", \"0.5 in\", \"90 deg\"). "
                 "For boolean/enum params, set `value`. Returns the standard "
                 "{ok, status, feature_id, ...} contract so you can tell if the "
-                "patched feature still regenerates."
+                "patched feature still regenerates. To change several features of one "
+                "Part Studio, pass `features`: 3 calls for any number of them, and if one "
+                "stops working all of them go back to what they were."
             ),
             inputSchema={
                 "type": "object",
@@ -726,6 +736,11 @@ async def list_tools() -> list[Tool]:
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Part Studio or Assembly element ID"},
                     "elementType": {"type": "string", "enum": ["PARTSTUDIO", "ASSEMBLY"], "default": "PARTSTUDIO", "description": "Type of the element. The limits of a revolute mate are limitAxialZMin and limitAxialZMax, those of a slider limitZMin and limitZMax"},
+                    "features": {"type": "array", "minItems": 1, "description": "Instead of featureId and updates, for a Part Studio", "items": {
+                        "type": "object", "required": ["featureId", "updates"], "properties": {
+                            "featureId": {"type": "string"},
+                            "updates": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["parameterId"], "properties": {
+                                "parameterId": {"type": "string"}, "expression": {"type": "string"}, "value": {}}}}}}},
                     "featureId": {"type": "string", "description": "ID of the feature to update"},
                     "updates": {
                         "type": "array",
@@ -742,7 +757,7 @@ async def list_tools() -> list[Tool]:
                         "minItems": 1,
                     },
                 },
-                "required": ["documentId", "workspaceId", "elementId", "featureId", "updates"],
+                "required": ["documentId", "workspaceId", "elementId"],
             },
         ),
         Tool(
@@ -1270,7 +1285,7 @@ async def list_tools() -> list[Tool]:
                 "Build a mechanism in an assembly in one command: insert the parts in place, delete old ones, lock the rigid sets in "
                 "groups, join them with mates that already have their limits, and move it through `positions` with an image of each one. "
                 "First call: a free plan, with the cost of each step, warnings and the free overlap check of check_plan. After the person "
-                "approves, call again with the same input and `create: true`. It costs 1 call for all the parts, 1 for the deletes, 1 "
+                "approves, call again with the same input and `create: true`. It costs 1 call for all the parts, 1 for all the deletes and moves, 1 "
                 "for each group and 3 for each mate. When it stops midway, call again with the same input and the `done` of the answer "
                 "as `resume`. Parts of `insert` have a `key`; groups and mates take keys or ids of instances. The first part of a mate "
                 "moves and the second stays. Name the anchor of a connector on a hole or shaft (MID_AXIS_POINT): it saves 2 calls."
@@ -1279,6 +1294,8 @@ async def list_tools() -> list[Tool]:
                 "insert": {"type": "array", "items": {"type": "object", "required": ["key", "partStudioElementId"],
                                                       "properties": {"key": {"type": "string"}, **_INSTANCE}}},
                 "delete": {**_IDS, "description": "Instances to take out, after the insert"},
+                "move": {"type": "array", "description": "Instances that change place, from where they are now. A member of a group may drag the others", "items": {
+                    "type": "object", "properties": {"instanceId": {"type": "string"}, **_PLACE}, "required": ["instanceId"]}},
                 "groups": {"type": "array", "items": {"type": "object", "required": ["name", "members"], "properties": {
                     "name": {"type": "string"}, "members": {**_IDS, "minItems": 2}}}},
                 "mates": {"type": "array", "items": {
@@ -4446,6 +4463,9 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
 
     elif name == "set_variable":
         try:
+            if rows := arguments.get("variables"):
+                await variable_manager.set_variables(arguments["documentId"], arguments["workspaceId"], arguments["elementId"], rows)
+                return [TextContent(type="text", text="Set " + ", ".join(f"{r['name']} = {r['expression']}" for r in rows))]
             await variable_manager.set_variable(
                 arguments["documentId"],
                 arguments["workspaceId"],
@@ -4608,6 +4628,12 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
 
     elif name == "update_feature":
         try:
+            if arguments.get("features"):
+                if arguments.get("elementType") == "ASSEMBLY":
+                    raise ValueError("`features` is for a Part Studio: change mates one at a time")
+                payload = {"tool": name, **await update_features_and_check(
+                    client, arguments["documentId"], arguments["workspaceId"], arguments["elementId"], arguments["features"])}
+                return [TextContent(type="text", text=json.dumps(payload, indent=2, ensure_ascii=False))]
             result = await update_feature_params_and_check(
                 client,
                 arguments["documentId"],
@@ -6813,9 +6839,9 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 _SHOWN_MECHANISMS.add(key)
                 if existing is None:
                     plan["warnings"].append("A montagem não está na memória: ids e batidas não foram conferidos.")
-                if arguments.get("insert") or arguments.get("screws"):
+                if arguments.get("insert") or arguments.get("screws") or arguments.get("move"):
                     payload["check"] = await _plan_check(
-                        {**{k: arguments.get(k) for k in ("insert", "screws", "ignore")}, "remove": arguments.get("delete")}, where)
+                        {**{k: arguments.get(k) for k in ("insert", "screws", "ignore", "move")}, "remove": arguments.get("delete")}, where)
                 if arguments.get("create"):
                     payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
