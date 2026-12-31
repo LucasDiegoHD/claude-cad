@@ -76,9 +76,9 @@ aba pela API custa uma chamada.
   Não insista antes do prazo. É comum na leitura de medidas que os geradores
   fazem no fim; nesse caso eles conferem pelo volume.
 - **Sketch pesado:** um com 704 restrições passou de 30 s sem resposta. Divida em
-  sketches de até umas 250. Outro, com só 131, também travou. Causa provável, não
-  confirmada: linhas presas umas às outras em cadeia. Meça os pontos direto da
-  origem. Sem resposta, a feature pode ter sido criada: olhe a
+  sketches de até umas 250. Outro, com só 131, também travou. Causa provável:
+  linhas presas umas às outras em cadeia. Com os pontos medidos direto da origem,
+  o mesmo desenho foi aceito. Sem resposta, a feature pode ter sido criada: olhe a
   lista antes de tentar de novo.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
@@ -105,9 +105,12 @@ aba pela API custa uma chamada.
   iguais ao plano, e o contorno acompanhou a troca do quadro.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
+- `lighten_plate`: chapa de chassi com um tubo ao longo de X. Achou um furo novo
+  no sketch da chapa e refez o alívio no mesmo sketch.
 
-Só com testes no computador: `lighten_plate`, chapa de chassi com tubo ao longo de Y ou mais de
-um tubo, espaçador de furo redondo avulso, tubo em pé ou ao
+Só com testes no computador: `lighten_plate` com furo abaixo do alívio, recorte
+ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
+tubo; espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.
 
