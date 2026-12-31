@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from .components import stand
 from .plate import _loop_corners, _pair, _sized
 from .plate_layout import (
     MATERIALS, ORIGIN, SCREW, Vec, _hole_places, _mm, _place, _polyline, _text, generate_plate, plate_steps,
@@ -25,8 +26,9 @@ Poly = List[Vec]
 Shape = Tuple[List[Poly], List[Poly]]  # filled, then emptied
 Part = Dict[str, Any]  # name, kind, groups, slabs: [(bottom, top, Shape)]
 PLATE_KEYS = ("outline", "ribs", "wall", "ribWidth", "border", "cornerRadius", "material")
-COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a"}
+COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a", "component": "#a7c4a0"}
 TOUCH = 0.01
+FIT = 0.3  # a bearing hole may be this much off its nominal size
 
 
 def _circle(p: Vec, r: float) -> Poly:
@@ -98,9 +100,9 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         ties += c
 
     def add(kind: str, title: str, own: List[Dict[str, Any]], copies: List[List[Tuple[float, float, Shape]]],
-            volume: float, material: Tuple[Optional[str], float], size: List[float]) -> None:
+            volume: float, material: Tuple[Optional[str], float], size: List[float], spots: Tuple[Vec, ...] = (None,)) -> None:
         for i, slabs in enumerate(copies, 1):
-            parts.append({"name": title + (f" ({i})" if len(copies) > 1 else ""), "kind": kind,
+            parts.append({"name": title + (f" ({i})" if len(copies) > 1 else ""), "kind": kind, "spot": spots[(i - 1) % len(spots)],
                           "groups": {g["id"] for g in own}, "slabs": slabs})
         rows.append({"name": title, "quantity": len(copies), "size_mm": [round(v, 3) for v in size], "volume_mm3_each": round(volume, 1),
                      "material": material[0], "mass_g_each": round(volume * material[1] / 1000, 1) if material[0] else None,
@@ -189,10 +191,28 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
                    "extrude": f"{key}sketch", "depth": _text(length), "start": z} for i, z in enumerate(starts, 1)]
         # shortcut: the hexagon counts as its inscribed circle in the overlap check, change it if shafts enter the set
         add("spacer", title, own, [[(z, z + length, ([_circle(p, od / 2)], [_circle(p, hole / 2)]))] for z in starts for p in centers.values()],
-            area * length, _material(item, None), [od, od, length])
+            area * length, _material(item, None), [od, od, length], tuple(centers.values()))
 
-    if len(parts) < 2:
-        raise ValueError("a set needs 2 or more parts: use generate_plate or generate_tube for one")
+    bodies, instances, bought = len(parts), [], []
+    for item in spec.get("components") or []:
+        title, own, starts = item.get("name") or item["part"], used(item, item["part"]), _starts(item)
+        if not own:
+            raise ValueError(f"{title}: a component needs `holes`: there is one in each hole of those groups")
+        part, instance, low, high = stand(item)
+        spots = [(g, tuple(p), z) for g in own for p in g["at"] for z in starts]
+        for g, p, z in spots:
+            shape = ([_circle(p, part["od"] / 2)], [_circle(p, part["bore"] / 2)] if part.get("bore") else [])
+            parts.append({"name": f"{title} em {g['id']}{g['at'].index(list(p)) + 1}", "kind": "component", "spot": p, "groups": {g["id"]},
+                          "slabs": [(z + low, z + high, shape)]})
+            instances.append({**instance, "translateX": p[0], "translateY": p[1], "translateZ": z + instance["translateZ"]})
+        bought.append({"part": item["part"], "quantity": len(spots), "holes": [g["id"] for g in own],
+                       "from_to_mm": [[round(z + low, 2), round(z + high, 2)] for z in starts]})
+        for g in own:
+            if part.get("fits") and abs(g["diameter"] - part["fits"]) > FIT:
+                warnings.append(f"{title}: encaixa em furo de {part['fits']:.2f} mm, e o furo {g['id']} tem {g['diameter']:.2f} mm.")
+
+    if len(parts) < 2 or not bodies:
+        raise ValueError("a set needs 2 or more parts, not only components: use generate_plate or generate_tube for one")
     if len({r["name"] for r in rows}) < len(rows):
         raise ValueError("parts need different names")
     crossed, found = _check(parts, holes)
@@ -203,19 +223,22 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     warnings += found
     if any(r["mass_g_each"] is None for r in rows):
         warnings.append("A massa total não inclui os espaçadores sem material.")
+    if bought:
+        warnings.append("A massa total não inclui os componentes comprados.")
     volume, mass = (sum(r.pop(k) for r in rows) for k in ("total", "mass"))
     steps.insert(0, {"key": "master_sketch", "name": f"{name}: Master Sketch", "plane": "Top", "sketch": (master, ties)})
     points = [p for part in parts for _, _, (filled, _) in part["slabs"] for poly in filled for p in poly]
     heights = [z for part in parts for bottom, top, _ in part["slabs"] for z in (bottom, top)]
     size = [max(v) - min(v) for v in (*zip(*points), heights)]
     return {
-        "steps": steps, "bodies": len(parts), "png": _draw(parts, holes),
+        "steps": steps, "bodies": bodies, "components": instances, "png": _draw(parts, holes),
         "report": {
-            "parts": rows, "bodies": len(parts), "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
+            "parts": rows, "components": bought, "bodies": bodies, "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
             "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,
             # features, measures and image of the Part Studio, then the assembly
-            "calls": len(steps) + 2 + 5,
-            "not_checked": "strength, loads, room for tools and screw heads; heights do not follow a change of thickness",
+            # Part Lighten answers with a notice, and reading it is one more
+            "calls": len(steps) + 2 + 5 + sum("lighten" in s for s in steps),
+            "not_checked": "strength, loads, room for tools and screw heads; heights do not follow a change of thickness, and components do not follow a hole that moves",
         },
     }
 
@@ -274,7 +297,14 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
                     if gap > TOUCH or meet or not _common(mask(shape), mask(other)):
                         continue
                     meet, touch = gap < -TOUCH, True
-            if meet:
+            if "component" in (a["kind"], b["kind"]):
+                if meet:  # its shape is only a cylinder here
+                    warnings.append(f"{a['name']} e {b['name']} podem bater: confira na imagem.")
+                bought, other = (a, b) if a["kind"] == "component" else (b, a)
+                same_hole = other["spot"] == bought["spot"] if other["spot"] else bool(bought["groups"] & other["groups"])
+                touch = touch or same_hole and any(
+                    max(z0, w0) - min(z1, w1) <= TOUCH for z0, z1, _ in a["slabs"] for w0, w1, _ in b["slabs"])
+            elif meet:
                 crossed.append(f"{b['name']} and {a['name']}")
             if touch and joined[i] != joined[j]:
                 old = joined[i]
@@ -304,7 +334,7 @@ def _bolts(parts: List[Part], groups: Dict[str, Dict[str, Any]]) -> Tuple[List[D
     """What a screw through each group holds, and the gaps it would close."""
     out, warnings = [], []
     for gid, g in groups.items():
-        spans = sorted({(p["slabs"][0][0], p["slabs"][-1][1]) for p in parts if gid in p["groups"]})
+        spans = sorted({(p["slabs"][0][0], p["slabs"][-1][1]) for p in parts if gid in p["groups"] and p["kind"] != "component"})
         if not spans:
             warnings.append(f"Grupo de furos {gid} não é usado por nenhuma peça.")
             continue

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from ..builders.components import from_box, save, saved
+from ..builders.plate_layout import _mm
 from .client import OnshapeClient
 
 
@@ -11,7 +13,19 @@ async def find_library_parts(
     client: OnshapeClient, document_id: str, query: str = "", version_id: Optional[str] = None,
     element_id: Optional[str] = None, limit: int = 40,
 ) -> Dict[str, Any]:
-    """Parts and assemblies of a version. With `element_id`, its configuration options too."""
+    """Parts and assemblies of a version. With `element_id`, its configuration options too.
+
+    A tab of a version never changes: it is read once and kept on this computer.
+    """
+    words = query.lower().split()
+
+    def answer(rows: list, extra: Dict[str, Any]) -> Dict[str, Any]:
+        found = [r for r in rows if all(word in f"{r.get('tab')} {r['name']}".lower() for word in words)]
+        return {"documentId": document_id, "versionId": version_id, "found": len(found), "items": found[:limit], **extra}
+
+    tab = f"{document_id}/{version_id}/{element_id}"
+    if version_id and element_id and tab in saved()["tabs"]:
+        return answer(**saved()["tabs"][tab])
     if not version_id:
         versions = await client.get(f"/api/v9/documents/d/{document_id}/versions")
         if not versions:
@@ -21,18 +35,15 @@ async def find_library_parts(
     if element_id:
         params["elementId"] = element_id
     doc = await client.get(f"/api/v9/documents/d/{document_id}/v/{version_id}/insertables", params=params)
-    words = query.lower().split()
     rows = []
     for i in doc.get("items") or []:
-        text = " ".join(str(i.get(k) or "") for k in ("elementName", "partName", "name")).lower()
-        if all(word in text for word in words):
-            row = {"name": i.get("partName") or i.get("name") or i.get("elementName"), "tab": i.get("elementName"),
-                   "partStudioElementId": i.get("elementId"), "partId": i.get("deterministicId")}
-            if not row["partId"]:
-                row["isAssembly"] = True
-                del row["partId"]
-            rows.append({k: v for k, v in row.items() if v is not None})
-    out: Dict[str, Any] = {"documentId": document_id, "versionId": version_id, "found": len(rows), "items": rows[:limit]}
+        row = {"name": i.get("partName") or i.get("name") or i.get("elementName"), "tab": i.get("elementName"),
+               "partStudioElementId": i.get("elementId"), "partId": i.get("deterministicId")}
+        if not row["partId"]:
+            row["isAssembly"] = True
+            del row["partId"]
+        rows.append({k: v for k, v in row.items() if v is not None})
+    out: Dict[str, Any] = {}
     if doc.get("next"):
         out["note"] = "Onshape has more pages: pass elementId to read one tab"
     if element_id:
@@ -44,4 +55,31 @@ async def find_library_parts(
                 "default": p.get("defaultValue"), "range": p.get("rangeAndDefault"),
             }.items() if v is not None}
             for p in config.get("configurationParameters") or []]
-    return out
+        save("tabs", f"{document_id}/{version_id}/{element_id}", {"rows": rows, "extra": out})
+    return answer(rows, out)
+
+
+async def read_component(client: OnshapeClient, spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Measure a library part once, so that `generate_set` can place it by name. 1 call, or none if it was measured."""
+    ids = {k: spec[k] for k in ("documentId", "versionId", "partStudioElementId", "partId", "isAssembly", "configuration") if spec.get(k)}
+    if bool(ids.get("partId")) == bool(ids.get("isAssembly")):
+        raise ValueError("pass partId, or isAssembly for an assembly")
+    old = saved()["parts"].get(spec["name"]) or {}
+    box = old.get("box") if all(old.get(k) == ids.get(k) for k in (*ids, "configuration")) else None
+    if box is None:
+        kind, tail = ("assemblies", "") if ids.get("isAssembly") else ("parts", f"/partid/{ids['partId']}")
+        params = {"configuration": ids["configuration"]} if ids.get("configuration") else None
+        box = await client.get(f"/api/v9/{kind}/d/{ids['documentId']}/v/{ids['versionId']}/e/{ids['partStudioElementId']}{tail}/boundingboxes",
+                               params=params)
+        box = {k: box[k] for k in ("lowX", "lowY", "lowZ", "highX", "highY", "highZ")}
+    part = {**ids, "box": box, **from_box(box, spec.get("axis")), "seat": spec.get("seat", "bottom")}
+    for key in ("fits", "bore"):
+        if spec.get(key):
+            part[key] = _mm(spec[key])
+    if part.get("fits") and part["axis"]:
+        part["od"] = part["fits"]  # a flange is wider than the hole
+    save("parts", spec["name"], part)
+    if part["axis"] is None:
+        raise ValueError("the axis is not clear from the size of the part: call again with `axis`, it costs nothing now. Size in mm: "
+                         + ", ".join(f"{a} {box['low' + a] * 1000:.2f} to {box['high' + a] * 1000:.2f}" for a in "XYZ"))
+    return {"name": spec["name"], **{k: v for k, v in part.items() if k != "box"}}

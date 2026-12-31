@@ -32,15 +32,17 @@ from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate, plate_steps
 from .builders.set_layout import generate_set
 from .builders.chassis_layout import generate_chassis_plate
+from .builders.components import BUILT_IN
 from .builders.part_lighten import build_part_lighten
 from .builders.relief_layout import generate_relief
+from .builders.transmission import plan_transmission
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .builders.tube_converter import build_tube_converter
 from .api.assembly_batch import add_instances as _add_instances
 from .api.delivery_check import check_part_studio as _check_part_studio
 from .api.plate_read import changed_holes, read_plate, remember_holes
-from .api.library import find_library_parts as _find_library_parts
+from .api.library import find_library_parts as _find_library_parts, read_component as _read_component
 from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
@@ -174,6 +176,7 @@ list_entities, or from create_offset_plane).
 - create_fastened_mate / _revolute_mate / _cylindrical_mate / _slider_mate / _mate_connector
 - transform_instance / set_instance_position / align_instance_to_face
 - add_assembly_instances — insert and place several parts in one call, also from a library
+- plan_transmission — center distances of gears, belts and chains, no calls; read_component — measure a library part once, for generate_set
 - find_cots — the FRCDesign.org parts library; find_library_parts — options of one part, or another document
 - create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
@@ -1157,6 +1160,48 @@ async def list_tools() -> list[Tool]:
             ),
             inputSchema={"type": "object", "required": ["query"], "properties": {
                 "query": {"type": "string", "description": "Words that must all match, e.g. 'wcp inline bearing'"}}},
+        ),
+        Tool(
+            name="read_component",
+            description=(
+                "Measure a library part once and give it a name, so that generate_set can place it in a hole. 1 call the first time, "
+                "none after. Take the ids from find_cots, and partId and configuration from find_library_parts with elementId."
+            ),
+            inputSchema={"type": "object", "required": ["name", "documentId", "versionId", "partStudioElementId"], "properties": {
+                "name": {"type": "string", "description": "Such as 'gear 20dp 40t 1/2 hex'"},
+                "documentId": {"type": "string"}, "versionId": {"type": "string"}, "partStudioElementId": {"type": "string"},
+                "partId": {"type": "string"}, "isAssembly": {"type": "boolean"},
+                "configuration": {"type": "string", "description": "id=value;id=value"},
+                "axis": {"type": "string", "enum": ["x", "y", "z"], "description": "Leave out for round parts: it is found from the size"},
+                "seat": {"type": "string", "enum": ["bottom", "origin"],
+                         "description": "What `z` of the set places: the lowest end (default), or the origin, such as the mounting face of a motor"},
+                "fits": {**_LENGTH, "description": "Hole that takes the part, such as 1.125 in for a bearing with a flange"},
+                "bore": {**_LENGTH, "description": "Its own hole, for the check of parts in the same place"},
+            }},
+        ),
+        Tool(
+            name="plan_transmission",
+            description=(
+                "Center distances, ratio and shaft positions of gears, belts and chains. Costs no Onshape call. Put `shafts_mm` in the "
+                "hole groups of generate_set. Each stage turns the shaft of the next one. It does not check strength or stock."
+            ),
+            inputSchema={"type": "object", "required": ["stages"], "properties": {
+                "stages": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["type"], "properties": {
+                    "type": {"type": "string", "enum": ["gear", "belt", "chain"]},
+                    "driver": {"type": "integer"}, "driven": {"type": "integer"},
+                    "ratio": {"type": "number", "description": "Instead of driver and driven: it picks the teeth. Over 1 is slower"},
+                    "teeth": {"type": "array", "items": {"type": "integer"}, "description": "Sizes the vendor has, for `ratio`. Default 12 to 72"},
+                    "dp": {"type": "number", "description": "Gears. Default 20"},
+                    "pitch": {**_LENGTH, "description": "Belts. Default 5 mm"},
+                    "size": {"type": "string", "enum": ["25", "35"], "description": "Chain. Default 25"},
+                    "loop": {"type": "integer", "description": "Teeth of the belt, or links of the chain"},
+                    "center": {**_LENGTH, "description": "About how far, when `loop` is not given: it picks the nearest loop"},
+                    "angle": {"type": "number", "description": "Direction of the next shaft, degrees from +X. Default 0"},
+                }}},
+                "start": {"type": "array", "description": "[x, y] of the first shaft. Default the origin"},
+                "bearing": {**_LENGTH, "description": "Bearing hole. Default 1.125 in"},
+                "rpm": {"type": "number", "description": "Speed of the first shaft"},
+            }},
         ),
         Tool(
             name="set_part_colors",
@@ -2941,7 +2986,8 @@ async def list_tools() -> list[Tool]:
                 "across a gap.\n\n"
                 "Bare numbers are mm; \"0.25 in\" also works. Holes come in groups shared by the parts: put holes that different "
                 "parts use in different groups. All parts are parallel to the Top plane, or tubes standing on it: no plate at 90 "
-                "degrees, no holes in the side of a tube, no motors or bearings, and screws are only listed. There is one spacer in "
+                "degrees, no holes in the side of a tube, and screws are only listed. `components` puts bearings, shafts, gears and motors "
+                "of the library in the holes, in the same calls; they do not follow a hole that moves. There is one spacer in "
                 "each hole of its groups. Ask the user which tube the team uses."
             ),
             inputSchema={
@@ -2959,14 +3005,14 @@ async def list_tools() -> list[Tool]:
                     },
                     "plates": {
                         "type": "array",
-                        "description": "As in generate_plate, which explains outline, ribs, wall, ribWidth, border and cornerRadius. Equal plates are one item with more than one `z`.",
+                        "description": "As in generate_plate, which explains outline, ribs, ribWidth and cornerRadius. The pockets come from Part Lighten: `wall` (0.25 in) stays at the edge and around every hole. Equal plates are one item with more than one `z`.",
                         "items": {"type": "object", "required": ["name", "thickness", "holes"], "properties": {
                             "name": {"type": "string"},
                             "thickness": _LENGTH,
                             "holes": _GROUPS, "z": _HEIGHTS,
                             "outline": {"type": "array", "items": {"type": "array"}},
                             "ribs": {"type": "array", "items": {"type": "array"}},
-                            **{k: _LENGTH for k in ("wall", "ribWidth", "border", "cornerRadius")},
+                            **{k: _LENGTH for k in ("wall", "ribWidth", "cornerRadius")},
                             "material": _MATERIAL,
                         }},
                     },
@@ -2994,6 +3040,17 @@ async def list_tools() -> list[Tool]:
                             "hex": {**_LENGTH, "description": "Shaft across the flats, for a hexagonal hole"},
                             "clearance": {**_LENGTH, "description": "Added to `hex`"},
                             "material": {**_MATERIAL, "description": "For the weight only. No default"},
+                        }},
+                    },
+                    "components": {
+                        "type": "array", "description": "Bought parts, one in each hole of its groups, standing along Z",
+                        "items": {"type": "object", "required": ["part", "holes"], "properties": {
+                            "part": {"type": "string", "description": "Name given in read_component, or one of: " + ", ".join(BUILT_IN)},
+                            "name": {"type": "string"},
+                            "holes": _GROUPS, "z": {**_HEIGHTS, "description": _HEIGHTS["description"] + ". Of its origin, if it was read with seat origin"},
+                            "length": {**_LENGTH, "description": "Only for shafts"},
+                            "flip": {"type": "boolean", "description": "Upside down, such as a flange on the other side"},
+                            "turn": {"type": "number", "description": "Degrees about its axis"},
                         }},
                     },
                     "resume": {"type": "object", "description": "`features` of the answer that stopped. Leave out the `failed` one if you deleted it"},
@@ -3403,7 +3460,7 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     bodies to cut, all through or by `depth`; `start` is mm above the sketch), a linear pattern
     ({key, name, pattern: key of the feature, direction, distance, count}), or the Tube Converter
     ({key, name, convert: key of the bar, options}), or Part Lighten ({key, name, lighten: key of the
-    sketch, plate: key of the plate, options}). A step with `replace`, the feature it had, is
+    sketch, plate: key of the plate, options, copies: keys of equal plates above it}). A step with `replace`, the feature it had, is
     updated in place, and put back if Onshape refuses the new one. A step with `volume` (mm3) must leave a part with it. The keys in
     `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
@@ -3426,7 +3483,8 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
         elif "convert" in step:
             definition = build_tube_converter(step["name"], done[step["convert"]], step["options"])
         elif "lighten" in step:
-            definition = build_part_lighten(step["name"], done[step["plate"]], done[step["lighten"]], step["options"])
+            definition = build_part_lighten(step["name"], done[step["plate"]], done[step["lighten"]],
+                                             {**step["options"], "copies": [done[k] for k in step.get("copies", ())]})
         elif "pattern" in step:
             direction = re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", step["direction"])
             definition = LinearPatternBuilder(step["name"], step["distance"], step["count"], direction).add_feature(done[step["pattern"]]).build()
@@ -3464,13 +3522,16 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     for step in steps:  # the converter stays green when it finds no bar, and a pattern can run the wrong way
         if "volume" in step and isinstance(measures, list) and not any(
                 abs(m["volume_mm3"] / step["volume"] - 1) < 0.001 for m in measures):
-            payload.update(ok=False, failed=step["key"],
-                           error_message=f"no part has the volume of the plan, {step['volume']:.0f} mm3: look at the image and at this feature")
+            message = f"no part has the volume of the plan, {step['volume']:.0f} mm3: look at the image and at this feature"
+            if "copies" in step:  # a set goes on to its assembly
+                payload.setdefault("check", []).append(f"{step['name']}: {message}")
+            else:
+                payload.update(ok=False, failed=step["key"], error_message=message)
     return images
 
 
-async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int) -> None:
-    """Put every part of a Part Studio in a new assembly, where they are, locked in one group. 5 calls."""
+async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int, components: list[dict]) -> None:
+    """Put every part of a Part Studio in a new assembly, where they are, and the components, locked in one group. 5 calls."""
     document_id, workspace_id, part_studio = where
     done = payload["features"]
     try:
@@ -3482,7 +3543,7 @@ async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodie
         target = (document_id, workspace_id, done["assembly"])
         if "instances" not in done:
             rows = await _add_instances(assembly_manager, *target, [
-                {"partStudioElementId": part_studio, "partId": p["partId"], "fixed": i == 0} for i, p in enumerate(parts)])
+                {"partStudioElementId": part_studio, "partId": p["partId"], "fixed": i == 0} for i, p in enumerate(parts)] + components)
             done["instances"] = [r["instance_id"] for r in rows]
         if "group" not in done:
             result = await apply_assembly_feature_and_check(client, *target, build_mate_group(done["instances"], name))
@@ -4941,7 +5002,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                   "add_assembly_instances", "check_part_studio", "create_mate_relation",
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
                   "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage",
-                  "find_cots", "set_part_colors",
+                  "find_cots", "set_part_colors", "read_component", "plan_transmission",
                   "check_assembly_interference"):
         try:
             payload = {"ok": True, "tool": name}
@@ -4989,6 +5050,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     arguments.get("versionId"), arguments.get("elementId")))
             elif name == "find_cots":
                 payload.update(await _find_cots(arguments["query"]))
+            elif name == "read_component":
+                payload.update(await _read_component(client, arguments))
+            elif name == "plan_transmission":
+                payload.update(plan_transmission(arguments))
             elif name == "set_part_colors":
                 payload.update(await _set_part_colors(
                     client, {k: arguments[k] for k in ("documentId", "workspaceId", "elementId")}, arguments["colors"]))
@@ -6401,7 +6466,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 steps = plate_steps(arguments["name"], part) if name == "generate_plate" else part["steps"]
                 images = await _create_features(payload, where, steps, arguments.get("resume")) or images
                 if name == "generate_set" and payload["ok"]:
-                    await _assemble(payload, where, arguments["name"], part["bodies"])
+                    await _assemble(payload, where, arguments["name"], part["bodies"], part["components"])
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:

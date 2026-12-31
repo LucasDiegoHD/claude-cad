@@ -60,7 +60,8 @@ def onshape(monkeypatch):
         elif r.method == "GET":
             out = {"features": [fake.stored]}
         elif "feature" in body:
-            out = {"feature": {"featureId": "F", **body["feature"]}, "featureState": {"featureStatus": fake.status}}
+            out = {"feature": {"featureId": "F", **body["feature"]}, "featureState": {
+                "featureStatus": "INFO" if body["feature"].get("featureType") == "lighteningGen" else fake.status}}
         else:
             out = {"id": "FS"}
         return httpx.Response(200, json=out)

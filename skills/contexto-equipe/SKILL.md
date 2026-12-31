@@ -62,13 +62,23 @@ da pessoa vence qualquer preferência abaixo.
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
 | Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 7; 7 ou 8 para refazer |
-| Peças que se encaixam | `generate_set` | o plano informa em `calls` |
+| Peças que se encaixam, com rolamento, eixo e engrenagem | `generate_set` com `components` | o plano informa em `calls`; componente não soma |
+| Distância entre eixos, redução, correia e corrente | `plan_transmission` | 0 |
+| Medir peça nova da biblioteca para o `generate_set` | `find_cots`, `find_library_parts`, `read_component` | até 3 por peça, uma vez só |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
 
 O plano dos geradores não gasta nada (o do `lighten_plate` gasta 2 ou 3, porque
 lê a chapa): refaça quantas vezes precisar. Olhe
 o desenho antes de mostrar, e leia os avisos.
+
+Em conjunto, faça nesta ordem: `plan_transmission`, depois `generate_set` com os
+eixos em `shafts_mm`. Já medidos: rolamento e eixo de 1/2" sextavado arredondado
+e engrenagem de corrente #25 de 16 dentes. Motor e engrenagem ainda precisam do
+`read_component`. Componente não acompanha furo movido no Master Sketch.
+
+O alívio das placas do `generate_set` usa o Part Lighten: o sketch tem só as
+nervuras, e a parede é a mesma na borda e em todo furo (`wall`, 0.25").
 
 Peça o link da aba do Part Studio: o endereço já traz os três ids, e achar a
 aba pela API custa uma chamada.
@@ -114,7 +124,10 @@ aba pela API custa uma chamada.
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-Só com testes no computador: `lighten_plate` criando sozinho as nervuras até os
+Só com testes no computador: `components` e alívio com Part Lighten no
+`generate_set` (um alívio para todas as cópias da placa), `read_component` e
+`plan_transmission`; de que lado fica a aba do rolamento (confira na imagem e
+use `flip`); `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao

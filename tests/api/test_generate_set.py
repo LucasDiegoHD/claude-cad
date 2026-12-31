@@ -7,6 +7,7 @@ import pytest
 
 from onshape_mcp import server
 from onshape_mcp.api.assemblies import AssemblyManager
+from onshape_mcp.api.assembly_batch import placement
 from onshape_mcp.builders.set_layout import generate_set
 
 from .test_custom_features import onshape  # noqa: F401  (fixture: the server wired to a fake Onshape)
@@ -15,7 +16,7 @@ BOX = {
     "name": "Caixa",
     "holes": [{"id": "A", "diameter": "0.196 in", "at": [["0.5 in", "0.5 in"], ["5.5 in", "0.5 in"], ["0.5 in", "3.5 in"], ["5.5 in", "3.5 in"]]},
               {"id": "B", "diameter": "0.196 in", "at": [["1 in", "2 in"], ["2 in", "2 in"], ["4 in", "2 in"], ["5 in", "2 in"]]}],
-    "plates": [{"name": "Placa", "thickness": "0.25 in", "holes": ["A", "B"], "z": ["0 in", "1.25 in"],
+    "plates": [{"name": "Placa", "thickness": "0.25 in", "holes": ["A", "B"], "z": ["0 in", "1.25 in"], "wall": "0.15 in",
                 "ribs": [["A1", "B1", "A3"], ["B1", "B2", "B3", "B4"], ["A2", "B4", "A4"]]}],
     "tubes": [{"name": "Tubo", "at": ["0 in", "1.5 in"], "length": "8 in", "width": "1 in", "height": "1 in",
                "wall": "0.125 in", "holes": ["B"], "z": "0.25 in"}],
@@ -33,7 +34,7 @@ def test_the_set():
     plan = generate_set(BOX)
     report = plan["report"]
     assert [(p["name"], p["quantity"]) for p in report["parts"]] == [("Placa", 2), ("Tubo", 1), ("Espaçador 1", 4)]
-    assert plan["bodies"] == 7 and report["warnings"] == [] and report["calls"] == 19
+    assert plan["bodies"] == 7 and report["warnings"] == [] and report["calls"] == 20
     assert report["volume_mm3"] == pytest.approx(sum(p["quantity"] * p["volume_mm3_each"] for p in report["parts"]), abs=1)
     assert [(b["holes"], b["quantity"], b["grip_mm"]) for b in report["screws"]] == [("A", 4, 38.1), ("B", 4, 38.1)]
 
@@ -117,7 +118,7 @@ def extrudes(requests):
 async def test_model_costs_what_the_plan_says(modeled):
     payload = await model()
     assert payload["ok"], payload
-    assert payload["calls_spent"] == len(modeled.requests) == payload["plan"]["calls"] == 19
+    assert payload["calls_spent"] == len(modeled.requests) == payload["plan"]["calls"] == 20
     assert payload["features"]["instances"] == [f"I{i}" for i in range(7)] and payload["features"]["group"]
     inserted = next(b["transformGroups"] for _, end, b in modeled.requests if end == "transformedinstances")
     assert [g["instances"][0].get("isFixed", False) for g in inserted] == [True] + [False] * 6
@@ -126,19 +127,23 @@ async def test_model_costs_what_the_plan_says(modeled):
     inside = e["Tubo: corte do vão"]  # between the walls of a 1 in tube that starts at 0.25 in
     assert inside["operationType"]["value"] == "REMOVE" and "endBound" not in inside
     assert [inside[k]["value"] for k in ("startOffsetDistance", "depth")] == pytest.approx([0.009525, 0.01905])
-    assert e["Placa: alívio de peso"]["booleanScope"]["queries"][0]["queryString"].count("qCreatedBy") == 2
+    cut = next(b["feature"] for _, _, b in modeled.requests if b.get("feature", {}).get("featureType") == "lighteningGen")
+    cut = {p["parameterId"]: p for p in cut["parameters"]}
+    assert cut["multiple"]["value"] and cut["entities"]["queries"][0]["queryString"].count("qCreatedBy") == 2
+    assert cut["thickness"]["expression"] == "3.81 mm" and not cut["exclude"]["value"]
+    assert payload["check"][0].startswith("Placa: alívio de peso")  # the fake measures another volume, and the assembly is made anyway
 
 
 @pytest.mark.asyncio
 async def test_goes_on_after_the_limit_of_calls(modeled, monkeypatch):
-    monkeypatch.setenv("ONSHAPE_API_LIMITE", "7")
+    monkeypatch.setenv("ONSHAPE_API_LIMITE", "8")
     first = await model()
     assert not first["ok"] and first["failed"] == "t1_tube" and len(first["features"]) == 7
     monkeypatch.setenv("ONSHAPE_API_LIMITE", "40")
     second = await model(resume=first["features"])
     assert second["ok"], second
     names = [b["feature"]["name"] for _, _, b in modeled.requests if "feature" in b]
-    assert len(names) == len(set(names)) == 13 and len(modeled.requests) == 19  # nothing twice
+    assert len(names) == len(set(names)) == 13 and len(modeled.requests) == 20  # nothing twice
 
 
 @pytest.mark.asyncio
@@ -147,3 +152,50 @@ async def test_a_different_number_of_parts_is_not_inserted(modeled):
     payload = await model()
     assert not payload["ok"] and payload["failed"] == "assembly" and "6 parts" in payload["error_message"]
     assert "p1_plate" in payload["features"] and not any(end == "transformedinstances" for _, end, _ in modeled.requests)
+
+
+HOLES = [{"id": "R", "diameter": "1.125 in", "at": [["2 in", "2 in"], ["8 in", "2 in"]]}]
+SHAFTS = {"name": "Eixos", "holes": HOLES, "plates": [{"name": "Lateral", "thickness": "0.25 in", "holes": ["R"], "z": ["0 in", "10 in"]}],
+          "components": [{"part": "bearing 1/2 rounded hex", "holes": ["R"], "z": "0 in"},
+                         {"part": "bearing 1/2 rounded hex", "holes": ["R"], "z": "10 in", "flip": True},
+                         {"part": "shaft 1/2 rounded hex", "holes": ["R"], "z": "-1 in", "length": "12 in"}]}
+
+
+def test_components_stand_in_their_holes():
+    plan = generate_set(SHAFTS)
+    assert plan["bodies"] == 2 and len(plan["components"]) == 6 and [c["quantity"] for c in plan["report"]["components"]] == [2, 2, 2]
+    assert not [w for w in plan["report"]["warnings"] if "contato" in w or "bater" in w or "encaixa" in w]
+    ends = []  # where the 2 ends of the axis of each part go
+    for spec, item in zip(plan["components"][::2], [("z", 0, 7.94), ("z", 0, 7.94), ("y", 0, 304.8)]):
+        m, k = placement(spec), "xyz".index(item[0])
+        ends.append([[m[4 * row + k] * v + 1000 * m[4 * row + 3] for row in range(3)] for v in item[1:]])
+    assert ends[0] == [pytest.approx([50.8, 50.8, 0], abs=1e-6), pytest.approx([50.8, 50.8, 7.94], abs=1e-6)]
+    assert ends[1] == [pytest.approx([50.8, 50.8, 261.94], abs=1e-6), pytest.approx([50.8, 50.8, 254], abs=1e-6)]
+    assert ends[2] == [pytest.approx([50.8, 50.8, -25.4], abs=1e-6), pytest.approx([50.8, 50.8, 279.4], abs=1e-6)]
+    assert plan["components"][4]["configuration"].endswith("Length=12.0000 in")
+
+
+@pytest.mark.parametrize("item, said", [
+    ({"part": "bearing 1/2 rounded hex", "holes": ["A"]}, "encaixa em furo de 28.57 mm"),
+    ({"part": "sprocket #25 16t", "holes": ["A"], "z": "0 in"}, "podem bater"),
+    ({"part": "sprocket #25 16t", "holes": ["A"], "z": "9 in"}, "Sem contato")])
+def test_components_that_do_not_fit_are_said(item, said):
+    assert any(said in w for w in generate_set({**BOX, "components": [item]})["report"]["warnings"])
+
+
+@pytest.mark.parametrize("item, error", [
+    ({"part": "motor", "holes": ["R"]}, "never read"), ({"part": "sprocket #25 16t", "holes": []}, "needs `holes`"),
+    ({"part": "shaft 1/2 rounded hex", "holes": ["R"]}, "length"), ({"part": "sprocket #25 16t", "holes": ["R"], "length": 5}, "fixed")])
+def test_bad_components(item, error):
+    with pytest.raises(ValueError, match=error):
+        generate_set({**SHAFTS, "components": [item]})
+
+
+@pytest.mark.asyncio
+async def test_components_go_in_with_the_parts_and_cost_no_call(modeled):
+    item = {"part": "sprocket #25 16t", "holes": ["A"], "z": "2 in"}
+    payload = await model(components=[item])
+    assert payload["ok"], payload
+    assert payload["calls_spent"] == len(modeled.requests) == payload["plan"]["calls"] == 20
+    inserted = next(b["transformGroups"] for _, end, b in modeled.requests if end == "transformedinstances")
+    assert len(inserted) == 7 + 4 and inserted[7]["instances"][0]["versionId"] and len(payload["features"]["instances"]) == 11

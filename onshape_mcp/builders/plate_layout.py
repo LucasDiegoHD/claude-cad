@@ -364,11 +364,14 @@ def _lopsided(circles: List[Tuple[Vec, float]], corners: List[Vec], ribs: List[T
 def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]:
     """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report`, `png` and `shape`.
 
-    `in_set` ties the holes to the ones of the step `master_sketch`, and the rest to the first of them.
+    `in_set` ties the holes to the ones of the step `master_sketch`, and the rest to the first of them. There
+    `pockets` has only the lines of the ribs, for Part Lighten, which leaves the same `wall` at holes and edge.
     """
     lengths = {key: _mm(spec.get(key, default)) for key, default in DEFAULTS.items() if default or key in spec}
     lengths.setdefault("ribWidth", _mm(THIN_RIB if lengths.get("thickness", 0) < THIN else THICK_RIB))
-    lengths.setdefault("border", lengths["ribWidth"])
+    if in_set and "border" in spec and "wall" in lengths and _mm(spec["border"]) != lengths["wall"]:
+        raise ValueError("in a set the border of a plate is its `wall`: leave `border` out")
+    lengths.setdefault("border", lengths["wall"] if in_set else lengths["ribWidth"])
     if "thickness" not in lengths or min(lengths.values()) <= 0:
         raise ValueError("thickness is required, and every length must be positive")
     names = spec.get("variables") or {}
@@ -398,7 +401,7 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
                 raise ValueError(f"countersink of {gid} is {depth:.2f} mm deep; the plate has {lengths['thickness']:.2f} mm")
             warnings.append(f"Escareado {gid} ({mouth:.2f} mm, {depth:.2f} mm de fundo): só reservado no desenho, falta cortar.")
         inner = (wall, wall_text)  # towards the pockets; `wall` is towards the outline
-        if d <= SCREW and not g.get("wall") and "wall" not in spec and "wall" not in names:
+        if not in_set and d <= SCREW and not g.get("wall") and "wall" not in spec and "wall" not in names:
             inner = (SCREW_WALL, _text(SCREW_WALL))
         (boss, boss_text), (skin, skin_text) = (
             (mouth / 2 + 1, _text(mouth / 2 + 1)) if mouth / 2 + 1 > d / 2 + w else (d / 2 + w, f"({_text(d)})/2+{text}")
@@ -449,6 +452,9 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
     if ribs and _lopsided([(h["at"], h["d"]) for h in holes.values()], corners, [(at(a), at(b)) for a, b in ribs]):
         warnings.append("Os furos são simétricos e as nervuras não: espelhe as nervuras ou diga o motivo no plano.")
     big = [p for p in pockets if area([c for c, _ in p]) >= 2 * math.pi * radius**2]
+    if in_set and len(big) < len(pockets):  # Part Lighten cuts them all
+        warnings.append(f"{len(pockets) - len(big)} bolso(s) muito pequeno(s): tire uma nervura perto deles.")
+        big = pockets
     if len(big) < len(pockets):
         warnings.append(f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios.")
     pockets = big
@@ -472,7 +478,8 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
     return {
         "base": _base_sketch(holes, edge, wrapped, anchor),
         "shape": (poly, [_polyline([c for c, _ in p]) for p in pockets]),
-        "pockets": _pocket_sketch(pockets, holes, ribs, edge, radii, size, anchor) if pockets else None,
+        "pockets": (_rib_lines(holes, ribs, anchor) if in_set else _pocket_sketch(pockets, holes, ribs, edge, radii, size, anchor)) if pockets else None,
+        "lighten": {"wall": lengths["wall"], "rib": lengths["ribWidth"], "radius": radius, "spots": [], "not_ribs": []} if in_set else None,
         "depth": size["thickness"],
         "png": _draw(poly, pockets, holes),
         "report": {
@@ -537,8 +544,14 @@ def plate_steps(name: str, plate: Dict[str, Any], key: str = "", starts: Tuple[f
         entities, constraints = plate["pockets"]
         constraints = [{**c, "entities": [e.replace("ext:base_sketch/", f"ext:{key}base_sketch/") for e in c["entities"]]}
                        if "entities" in c else c for c in constraints]
-        steps += [{"key": f"{key}pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": (entities, constraints)},
-                  {"key": f"{key}pockets", "name": f"{name}: alívio de peso", "extrude": f"{key}pocket_sketch", "cut": copies}]
+        steps.append({"key": f"{key}pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": (entities, constraints)})
+        cut = {"key": f"{key}pockets", "name": f"{name}: alívio de peso"}
+        if plate["lighten"]:  # from the lowest copy up
+            low, *above = [copy for _, copy in sorted(zip(starts, copies))]
+            steps.append({**cut, "lighten": f"{key}pocket_sketch", "plate": low, "copies": above, "options": plate["lighten"],
+                          "volume": plate["report"]["volume_mm3"]})
+        else:
+            steps.append({**cut, "extrude": f"{key}pocket_sketch", "cut": copies})
     return steps
 
 
@@ -573,15 +586,11 @@ def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: O
     return entities, constraints
 
 
-def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs: list, edge: List[tuple],
-                   radii: Dict[int, str], size: Dict[str, str], anchor: Tuple[str, Vec]):
-    """`ext:base_sketch/` in a ref stands for the first sketch, whose id is known only after it is created."""
-    entities, constraints, corners = [], [], []
-    ids = list(holes)
+def _rib_lines(holes: Dict[str, Dict[str, Any]], ribs: list, anchor: Tuple[str, Vec], **extra: Any):
+    entities, constraints = [], []
     for i, rib in enumerate(ribs):
         ends = [holes[r]["at"] if isinstance(r, str) else r for r in rib]
-        entities.append({"id": f"nervura{i}", "type": "line", "start": list(ends[0]), "end": list(ends[1]),
-                         "construction": True})
+        entities.append({"id": f"nervura{i}", "type": "line", "start": list(ends[0]), "end": list(ends[1]), **extra})
         for end, ref, p in zip(("start", "end"), rib, ends):
             if isinstance(ref, str):
                 constraints.append(_pair("COINCIDENT", f"nervura{i}.{end}", f"ext:base_sketch/{ref}.center"))
@@ -589,6 +598,15 @@ def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs
                 e, c = _place(f"nervura{i}.{end}", p, *anchor)
                 entities += e
                 constraints += c
+    return entities, constraints
+
+
+def _pocket_sketch(pockets: List[Pocket], holes: Dict[str, Dict[str, Any]], ribs: list, edge: List[tuple],
+                   radii: Dict[int, str], size: Dict[str, str], anchor: Tuple[str, Vec]):
+    """`ext:base_sketch/` in a ref stands for the first sketch, whose id is known only after it is created."""
+    entities, constraints = _rib_lines(holes, ribs, anchor, construction=True)
+    corners = []
+    ids = list(holes)
     for n, pocket in enumerate(pockets):
         cs, tags = [c for c, _ in pocket], [t for _, t in pocket]
         names = [f"bolso{n}_{i}" for i in range(len(cs))]
