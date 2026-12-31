@@ -487,6 +487,8 @@ sketch e de `test_variable`:
 - [ ] Furos sobre tubo no passo de 0.5".
 - [ ] A peça sai na máquina escolhida (seção 8).
 - [ ] Lado oposto feito com espelho; outras cópias, na Assembly.
+- [ ] Antes de criar: `check_plan` com as peças do plano, os parafusos (com porca e
+      `access`) e a montagem, incluindo os módulos do swerve. Não gasta chamada.
 - [ ] `check_assembly_interference` com `clear: true`.
 - [ ] Mecanismo que se move: `check_motion` nos dois extremos e no meio, com
       `assembly_box_mm` dentro dos limites de altura e extensão.

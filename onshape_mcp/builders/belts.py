@@ -96,7 +96,7 @@ def generate_belts(spec: Dict[str, Any]) -> Dict[str, Any]:
         steps.append({"key": f"g{g}_sketch", "name": f"{title}: desenho", "plane": plane, "sketch": _sketch(loops)})
         steps += [{"key": f"g{g}_loop_{i}", "name": title + (f" ({i})" if i > 1 else ""), "extrude": f"g{g}_sketch", "depth": width, "start": z}
                   for i, z in enumerate(starts, 1)]
-    return {"steps": steps, "bodies": len(parts), "components": [], "png": _draw(parts, {}, plane), "report": {
+    return {"steps": steps, "bodies": len(parts), "parts": parts, "plane": plane, "components": [], "png": _draw(parts, {}, plane), "report": {
         "loops": rows, "bodies": len(parts), "warnings": warnings,
         "calls": len(steps) + 2 + (3 if spec.get("assembly") else 0),
         "not_checked": "teeth, tension, slack, what the loop touches besides the other loops of this call"}}

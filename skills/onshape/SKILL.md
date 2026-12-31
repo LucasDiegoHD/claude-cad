@@ -312,6 +312,8 @@ After it, do not call `describe_part_studio`, `set_part_properties` or `get_feat
 
 **Look twice, pay once.** The plugin keeps on this computer what Onshape answers. Tools that only look (`get_assembly`, renders, interference, `get_parts` and so on) reuse it until the plugin itself changes that document, and say the date of the data. The plugin cannot see what a person changes by hand: when somebody edited the CAD in the browser, or may have, ask, and pass `fresh: true` once. Tools that change something always read the real document. Parts of a published library version are free after the first read.
 
+**Check the plan before it exists.** `check_plan` compares planned parts, moves and screws with the real shapes the plugin remembers, for free. Pass the same `set` or `belts` you will create, and the screws with `nutAt` and `access`. Fix the plan until it is clear, then ask for approval.
+
 The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person raises or resets it. When it stops, report what was spent.
 
 - A sketch, an extrude or a mirror costs 1 call. `trackChanges: true` adds 2 to

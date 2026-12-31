@@ -246,7 +246,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     heights = [z for part in parts for bottom, top, _ in part["slabs"] for z in (bottom, top)]
     size = [max(v) - min(v) for v in (*zip(*points), heights)]
     return {
-        "steps": steps, "bodies": bodies, "components": instances, "png": _draw(parts, holes, plane),
+        "steps": steps, "bodies": bodies, "parts": parts, "plane": plane, "components": instances, "png": _draw(parts, holes, plane),
         "report": {
             "parts": rows, "components": bought, "bodies": bodies, "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
             "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,

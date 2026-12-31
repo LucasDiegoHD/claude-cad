@@ -48,7 +48,7 @@ from .api.library import find_library_parts as _find_library_parts, read_compone
 from .api.mechanism import (
     MateDriver, assembly_report, create_relation, run_positions, values_for_reading,
 )
-from .api.memory import memory_note, remembering
+from .api.memory import NotRemembered, memory_note, remembering
 from .api.usage import balance, set_balance, usage_summary
 from .builders.mirror import build_mirror
 from .api.sketch_inspect import (
@@ -95,6 +95,7 @@ from .builders.revolve import RevolveBuilder, RevolveType
 from .builders.pattern import LinearPatternBuilder, CircularPatternBuilder
 from .builders.boolean import BooleanBuilder, BooleanType
 from .analysis.collision import MeshStore, check_collisions
+from .analysis.plan_check import PLANES, SCREWS, check_plan
 from .analysis.positioning import get_assembly_positions, set_absolute_position, align_to_face
 
 # Configure loguru to output to stderr
@@ -186,6 +187,7 @@ list_entities, or from create_offset_plane).
 - create_mate_group / create_mate_relation — rigid sets; coupled motion (cascade, gear, rack)
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
+- check_plan — overlaps, screws and heads of a plan against the remembered assembly, before creating. Free.
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
 - Reading tools reuse earlier answers, with their date; `fresh: true` reads Onshape again after an edit by hand.
 - get_api_usage — calls spent. Onshape caps them per YEAR (2,500 on Free and EDU): prefer one batch call
@@ -256,6 +258,30 @@ _READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and pla
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
 _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
+
+
+_PLACE = {
+    **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},
+    **{f"rotate{a}": {"type": "number"} for a in "XYZ"},
+    "rotateAbout": {"type": "array", "items": {"type": ["number", "string"]}, "minItems": 3, "maxItems": 3},
+}
+_INSTANCE = {
+    "partStudioElementId": {"type": "string"},
+    "partId": {"type": "string", "description": "Leave out for a Part Studio with one part, such as a library part whose id changes with the configuration"},
+    "isAssembly": {"type": "boolean", "description": "partStudioElementId is an assembly"},
+    "documentId": {"type": "string", "description": "Only for another document"},
+    "versionId": {"type": "string", "description": "Required with documentId"},
+    "configuration": {"type": "string", "description": "id=value;id=value"},
+    "fixed": {"type": "boolean", "description": "Ground it. Fix one part of the assembly."},
+    **_PLACE,
+}
+_CONTOUR = {
+    "outline": {"type": "array", "items": {"type": "array"}, "description": "Corners [x, y]"},
+    "rect": {"type": "array", "minItems": 4, "maxItems": 4, "description": "[x0, y0, x1, y1]"},
+    "at": {"type": "array", "description": "Center of `diameter`"},
+    "diameter": {"type": ["number", "string"]},
+}
+_IDS = {"type": "array", "items": {"type": "string"}}
 
 
 def _element_schema(element: str, properties: dict, required: list[str]) -> dict:
@@ -1076,27 +1102,8 @@ async def list_tools() -> list[Tool]:
                     "documentId": {"type": "string", "description": "Document ID"},
                     "workspaceId": {"type": "string", "description": "Workspace ID"},
                     "elementId": {"type": "string", "description": "Assembly element ID"},
-                    "instances": {
-                        "type": "array",
-                        "minItems": 1,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "partStudioElementId": {"type": "string"},
-                                "partId": {"type": "string", "description": "Leave out for a Part Studio with one part, such as a library part whose id changes with the configuration"},
-                                "isAssembly": {"type": "boolean", "description": "partStudioElementId is an assembly"},
-                                "documentId": {"type": "string", "description": "Only for another document"},
-                                "versionId": {"type": "string", "description": "Required with documentId"},
-                                "configuration": {"type": "string", "description": "id=value;id=value"},
-                                "fixed": {"type": "boolean", "description": "Ground it. Fix one part of the assembly."},
-                                **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},
-                                **{f"rotate{a}": {"type": "number"} for a in "XYZ"},
-                                "rotateAbout": {"type": "array", "items": {"type": ["number", "string"]},
-                                                "minItems": 3, "maxItems": 3},
-                            },
-                            "required": ["partStudioElementId"],
-                        },
-                    },
+                    "instances": {"type": "array", "minItems": 1, "items": {
+                        "type": "object", "properties": _INSTANCE, "required": ["partStudioElementId"]}},
                 },
                 "required": ["documentId", "workspaceId", "elementId", "instances"],
             },
@@ -1253,6 +1260,47 @@ async def list_tools() -> list[Tool]:
                 "operationType": {"type": "string", "enum": ["NEW", "ADD", "REMOVE", "INTERSECT"], "description": "For bodies. Default NEW."},
                 "name": {"type": "string"},
             }, ["plane"]),
+        ),
+        Tool(
+            name="check_plan",
+            description=(
+                "Check a plan against the real shapes of an assembly BEFORE anything is created: overlaps, screws whose holes do not "
+                "line up, and heads or nuts without room. Free: it uses only what the plugin remembers, and says in `not_remembered` "
+                "how many calls the rest costs (`readMissing: true` spends them). Pass one or more of: `set` and `belts`, the same input "
+                "of generate_set and generate_belts; `solids`, simple contours; `insert`, as in add_assembly_instances; `move`, a turn "
+                "and a shift from where the part is now; `screws`. `remove` leaves out parts that will be deleted. Without elementId it "
+                "compares only the parts of the plan with each other. Parts that already exist are not compared with each other: that "
+                "is check_assembly_interference. Bare numbers are mm. It does not check strength, belts against pulleys that they wrap (put those in "
+                "`ignore`), or a mechanism that moves."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string"}, "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Assembly element ID"},
+                    "set": {"type": "object"}, "belts": {"type": "object"},
+                    "solids": {"type": "array", "items": {"type": "object", "required": ["name", "z"], "properties": {
+                        "name": {"type": "string"}, "plane": {"type": "string", "enum": list(PLANES)},
+                        "z": {"type": "array", "minItems": 2, "maxItems": 2, "description": "From and to, along the normal of the plane"},
+                        **_CONTOUR, "holes": {"type": "array", "items": {"type": "object", "properties": _CONTOUR}}}}},
+                    "insert": {"type": "array", "items": {"type": "object", "properties": {"key": {"type": "string"}, **_INSTANCE},
+                                                          "required": ["partStudioElementId"]}},
+                    "move": {"type": "array", "items": {"type": "object", "properties": {"instanceId": {"type": "string"}, **_PLACE},
+                                                        "required": ["instanceId"]}},
+                    "screws": {"type": "array", "items": {"type": "object", "required": ["size", "length", "at", "direction"], "properties": {
+                        "name": {"type": "string"}, "size": {"type": "string", "enum": list(SCREWS)}, "length": {"type": ["number", "string"]},
+                        "at": {"type": "array", "minItems": 3, "maxItems": 3, "description": "World point under the head"},
+                        "direction": {"type": "array", "minItems": 3, "maxItems": 3, "description": "From the head to the tip"},
+                        "into": {**_IDS, "description": "Parts with the thread: ids of instances or names in the plan"},
+                        "nutAt": {"type": ["number", "string"], "description": "From the head to the nut"},
+                        "access": {"type": ["number", "string"], "description": "Free length for the tool above the head"},
+                        "headDiameter": {"type": ["number", "string"], "description": "Default: socket cap"},
+                        "headHeight": {"type": ["number", "string"]}}}},
+                    "remove": _IDS, "ignore": _IDS,
+                    "readMissing": {"type": "boolean", "description": "Spend the calls for what is not remembered. Default false"},
+                    "toleranceMm": {"type": "number", "default": 0.1},
+                },
+            },
         ),
         Tool(
             name="set_api_balance",
@@ -4017,6 +4065,22 @@ _VERSION_READ_TOOLS = frozenset(
 )
 
 
+async def _plan_check(arguments: dict, where: tuple) -> dict:
+    """check_plan with the generators, the memory and, only if asked, new reads."""
+    plans = [make(arguments[key]) for key, make in (("set", generate_set), ("belts", generate_belts)) if arguments.get(key)]
+    if any(where) and not all(where) and not (all(where[:2]) and arguments.get("insert")):
+        raise ValueError("pass documentId, workspaceId and elementId together")
+    with remembering("read" if arguments.get("readMissing") else "only") as recall:
+        try:
+            definition = await assembly_manager.get_assembly_definition(*where) if where[2] else None
+        except NotRemembered:
+            return {"clear": False, "not_remembered": {"assembly": "1 call, and then 1 for each Part Studio in it: pass readMissing"}}
+        out = await check_plan(MeshStore(client, *where[:2]), definition, arguments, plans)
+    if recall.dates:
+        out["assembly_read_on"] = min(recall.dates)
+    return out
+
+
 def _spent_line(sent: int) -> str:
     now = balance()
     text = f"API do Onshape: {sent} chamada{'s' * (sent != 1)} nesta ação"
@@ -5176,7 +5240,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
                   "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage", "set_api_balance",
                   "find_cots", "set_part_colors", "read_component", "plan_transmission",
-                  "check_assembly_interference"):
+                  "check_assembly_interference", "check_plan"):
         try:
             payload = {"ok": True, "tool": name}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
@@ -5228,6 +5292,8 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 payload.update(await check_collisions(
                     MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where),
                     only=arguments.get("instanceIds")))
+            elif name == "check_plan":
+                payload.update(await _plan_check(arguments, where))
             elif name == "get_assembly_report":
                 payload.update(await assembly_report(client, where))
             elif name == "find_library_parts":

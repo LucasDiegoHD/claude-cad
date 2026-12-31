@@ -235,7 +235,8 @@ class MeshStore:
 
     def __init__(self, client: Any, document_id: str, workspace_id: str):
         self.client, self.did, self.wid = client, document_id, workspace_id
-        self._meshes: Dict[Tuple, Mesh] = {}
+        self._bodies: Dict[Tuple, Dict[Optional[str], Dict[str, Any]]] = {}
+        self._meshes: Dict[Tuple, Optional[Mesh]] = {}
 
     def _source(self, part: Dict[str, Any]) -> Tuple:
         did = part.get("documentId") or self.did
@@ -248,28 +249,29 @@ class MeshStore:
         return did, where, part["elementId"], part.get("fullConfiguration") or part.get("configuration") or ""
 
     def get(self, part: Dict[str, Any]) -> Optional[Mesh]:
-        return self._meshes.get((*self._source(part), part.get("partId")))
+        """The solid of the part. Without a partId, the first one of its Part Studio."""
+        source = self._source(part)
+        key = (*source, part.get("partId"))
+        if key not in self._meshes:
+            bodies = self._bodies.get(source, {})
+            ids = [part["partId"]] if part.get("partId") else list(bodies)
+            tris = next((t for i in ids if (t := list(_triangles(bodies.get(i) or {})))), None)
+            self._meshes[key] = Mesh(tris) if tris else None
+        return self._meshes[key]
 
     async def load(self, parts: List[Dict[str, Any]]) -> None:
-        wanted: Dict[Tuple, set] = defaultdict(set)
-        for p in parts:
-            if self.get(p) is None:
-                wanted[self._source(p)].add(p.get("partId"))
-
-        async def fetch(source: Tuple, ids: set) -> None:
+        async def fetch(source: Tuple) -> None:
             did, where, eid, config = source
-            params: Dict[str, Any] = {"partId": sorted(ids), "chordTolerance": 0.00005, "angleTolerance": 0.35}
+            # No partId: the whole Part Studio costs the same call, and one answer then serves every part of it.
+            params: Dict[str, Any] = {"chordTolerance": 0.00005, "angleTolerance": 0.35}
             if config and config != "default":
                 params["configuration"] = config
             if did != self.did:
                 params["linkDocumentId"] = self.did
             doc = await self.client.get(f"/api/v9/partstudios/d/{did}/{where}/e/{eid}/tessellatedfaces", params=params)
-            for body in doc.get("bodies") or []:
-                tris = list(_triangles(body))
-                if tris:
-                    self._meshes[(*source, body.get("id"))] = Mesh(tris)
+            self._bodies[source] = {body.get("id"): body for body in doc.get("bodies") or []}
 
-        await asyncio.gather(*(fetch(s, ids) for s, ids in wanted.items()))
+        await asyncio.gather(*(fetch(s) for s in {self._source(p) for p in parts} - self._bodies.keys()))
 
 
 def _triangles(body: Dict[str, Any]) -> Iterator[Tuple[Vec, Vec, Vec, Vec]]:
