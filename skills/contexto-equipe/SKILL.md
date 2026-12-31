@@ -70,7 +70,8 @@ aba pela API custa uma chamada.
   Onshape se ele tem valor inicial. `startOffset` falhou, sem mensagem, por
   faltar `startOffsetOppositeDirection`.
 - **FeatureScript:** use só letras sem acento nos nomes de funções e campos. Um
-  `ç` impediu a feature de aparecer.
+  `ç` impediu a feature de aparecer. `box` é palavra reservada: não serve como
+  nome de variável.
 - **Variável:** o Variable Studio precisa ser inserido no Part Studio, acima da
   feature, para `#nome` funcionar.
 - **Depois de atualizar o plugin,** a pessoa roda `/reload-plugins` e, se a
@@ -79,11 +80,12 @@ aba pela API custa uma chamada.
 ## Testado de verdade no Onshape (2026-12-31)
 
 - `generate_plate`: placa com alívio, bolsos acompanhando o furo movido.
-- `generate_tube`: tubo 2" x 1" com 78 furos e espaçador sextavado.
+- `generate_tube`: tubo 2" x 1" com 78 furos, espaçador sextavado e tubo 2" x 1"
+  x 8" com o Tube Converter (o volume deste ainda não foi conferido).
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
-Só com testes no computador: Tube Converter no `generate_tube`, espaçador de furo redondo avulso, tubo em pé ou ao
+Só com testes no computador: espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.
 

@@ -359,8 +359,12 @@ entrega.
 
 ## 9.1 Chassi swerve: chapa inferior
 
+O módulo da equipe é o SDS MK4i. O contorno e os furos das bordas quase não
+mudam de um robô para outro; os furos do meio mudam conforme o robô. Pergunte o
+tamanho do quadro, os tubos e o que vai no meio. [equipe, 2026-12-31]
+
 Medidas da chapa da 2813, com o centro do robô na origem. Servem de ponto de
-partida: as medidas do canto dependem do módulo, então pergunte qual é.
+partida.
 
 | Medida | Valor na 2813 | Como se liga ao resto |
 |---|---|---|
@@ -376,6 +380,12 @@ partida: as medidas do canto dependem do módulo, então pergunte qual é.
 
 - Comece pelo quadro e pelo módulo. A chapa sai deles: linha de furos = meio
   quadro - 0.5", recorte = onde o módulo começa.
+- Quadro de outro tamanho: mantenha as medidas do canto e mude o meio. Da borda
+  do quadro, o recorte começa a 8" e o último furo fica a 8.5". Do canto, o
+  chanfro passa em x + y = 11". [conclusão]
+- MK4i: prende no tubo com seis parafusos #8-32 x 2.5". [guia de montagem da SDS,
+  Rev2, etapa 12] Distância da roda até a borda do quadro: confira no desenho
+  oficial, ainda não foi lida.
 - Tubo e chapa usam a mesma grade de 0.5" a partir do centro do robô. O Tube
   Converter também centraliza a grade no tubo, por isso os dois combinam quando
   o tubo está centrado no robô. Confira as fileiras: o padrão dele na face de
@@ -383,7 +393,7 @@ partida: as medidas do canto dependem do módulo, então pergunte qual é.
 - Elétrica: reserve os furos de cada componente antes de fechar a chapa. Há
   quatro furos de 0.159" em volta do centro, a ±0.569", e outros grupos fora da
   grade. A descrição não diz que componente vai em cada um: pergunte.
-- Não deduza da chapa: módulo, altura e parede dos tubos, material, chapas de
+- Não deduza da chapa: altura e parede dos tubos, material, chapas de
   cima, bumper e posição da bateria.
 - `generate_plate` desenha esta chapa sem gastar chamada, mas cota cada furo:
   são centenas de restrições em um sketch. Ainda não foi criada no Onshape.
