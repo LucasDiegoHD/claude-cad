@@ -61,7 +61,10 @@ def freedom(entities, constraints, fixed):
             a, b = (c.get("entities") or [c.get("entity"), None])
             value = float(c["value"].split()[0]) if "value" in c else 0
             kind = c["type"]
-            if kind == "COINCIDENT" and "." not in b and not b.startswith("ext:"):
+            if kind == "COINCIDENT" and b in start and start[b][1] == "line":
+                (px, py), (qx, qy), (ux, uy) = point(x, a), point(x, f"{b}.start"), way(x, b)
+                out.append(((px - qx) * uy - (py - qy) * ux) / math.hypot(ux, uy))
+            elif kind == "COINCIDENT" and "." not in b and not b.startswith("ext:"):
                 out.append(math.dist(point(x, a), point(x, f"{b}.center")) - size(x, b))
             elif kind == "COINCIDENT":
                 out += [p - q for p, q in zip(point(x, a), point(x, b))]
@@ -76,10 +79,9 @@ def freedom(entities, constraints, fixed):
                 out.append(2 * size(x, a) - value)
             elif kind == "EQUAL":
                 out.append(size(x, a) - size(x, b))
-            elif kind in ("PARALLEL", "ANGLE"):
+            elif kind == "PARALLEL":
                 (ax, ay), (bx, by) = way(x, a), way(x, b)
-                turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
-                out.append(100 * (abs(turn) - math.radians(value) if kind == "ANGLE" else turn))
+                out.append(100 * math.atan2(ax * by - ay * bx, ax * bx + ay * by))
             elif kind == "TANGENT":
                 # the end that is on the circle: there the line is square to the radius
                 (ux, uy), c = way(x, a), point(x, f"{b}.center")
@@ -128,7 +130,8 @@ def test_both_sketches_are_fully_defined():
 def test_the_check_sees_a_loose_sketch():
     plan = generate_layout(INTAKE)
     entities, constraints = plan["steps"][0]["sketch"]
-    assert freedom(entities, [c for c in constraints if c["type"] != "ANGLE"], places(plan))[0] == 2
+    assert freedom(entities, [c for c in constraints if c["type"] != "TANGENT"], places(plan))[0] == 4
+    assert not any(c["type"] == "ANGLE" for c in constraints)  # Onshape failed to solve it after an edit
 
 
 def test_top_view_follows_the_side_view():
@@ -144,7 +147,8 @@ def test_top_view_follows_the_side_view():
     ({"items": [{"id": "a", "d": 0}]}, "positive"), ({"items": [{"id": "a", "shape": "line", "at": [0, 0], "to": [0, 0]}]}, "no length"),
     ({"loops": [{"around": ["rolo", "roda"]}]}, "same view"), ({"loops": [{"around": ["coroaR", "rolo"]}]}, "touch"),
     ({"stowed": {"pivot": "punho", "angle": 0, "items": ["rolo"]}}, "angle"),
-    ({"stowed": {"pivot": "punho", "angle": 90, "items": ["punho"]}}, "on the pivot")])
+    ({"stowed": {"pivot": "punho", "angle": 90, "items": ["punho"]}}, "on the pivot"),
+    ({"stowed": {"pivot": "punho", "angle": 90, "items": ["motor", "coroaM"]}}, "in line")])
 def test_bad_layouts(extra, error):
     with pytest.raises(ValueError, match=error):
         generate_layout({**INTAKE, **extra})

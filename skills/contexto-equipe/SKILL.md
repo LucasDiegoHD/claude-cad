@@ -110,6 +110,10 @@ aba pela API custa uma chamada.
   linhas presas umas às outras em cadeia. Com os pontos medidos direto da origem,
   o mesmo desenho foi aceito. Sem resposta, a feature pode ter sido criada: olhe a
   lista antes de tentar de novo.
+- **ANGLE:** um layout com três cotas de ângulo foi aceito e ficou preto, mas deu
+  `Sketch could not be solved` quando a pessoa trocou outra cota. Prefira
+  distâncias. Sketch aceito não prova que ele aguenta mudança: peça à pessoa que
+  troque uma cota.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
 - **Parou no meio:** mande `resume` ao `generate_set`. Se uma feature ficou
@@ -144,8 +148,11 @@ aba pela API custa uma chamada.
   saíram como no plano, mas entraram por `edit_sketch` e `update_feature`: a
   leitura da chapa ficou sem resposta nesse dia.
 
-Só com testes no computador: `generate_layout` inteiro, inclusive a vista de cima
-presa à lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
+- `generate_layout`: layout de intake com 2 sketches em 2 chamadas, linhas pretas
+  e na posição certa. Trocar uma cota falhou por causa do ângulo.
+
+Só com testes no computador: a posição recolhida do `generate_layout` sem ângulo,
+e a vista de cima acompanhando a lateral; `generate_set` com `plane: Right` ou `layout`, e o Part Lighten
 nesse plano; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um

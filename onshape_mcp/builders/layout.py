@@ -166,23 +166,41 @@ def generate_layout(spec: Dict[str, Any]) -> Dict[str, Any]:
         if not 1 <= abs(angle) <= 179:
             raise ValueError("stowed `angle` is between 1 and 179 degrees, positive is counterclockwise")
         view, c, turn = pivot["view"], pivot["at"], math.radians(angle)
-        sketch = sketches[view]
+        sketch, center, first = sketches[view], f"{turned['pivot']}.center", None
+
+        def equal(name: str, opened: Tuple[str, Vec, str, Vec], closed: Tuple[str, Vec, str, Vec]) -> None:
+            """The same distance, open and stowed, with one construction line in each."""
+            for eid, (ref, p, other, q) in ((f"{name}_aberto", opened), (f"{name}_fechado", closed)):
+                sketch.line(eid, p, q, True)
+                sketch.constraints.extend((_pair("COINCIDENT", f"{eid}.start", ref), _pair("COINCIDENT", f"{eid}.end", other)))
+            sketch.constraints.append(_pair("EQUAL", f"{name}_aberto", f"{name}_fechado"))
+
+        # No ANGLE: Onshape could not solve one after another dimension changed. The first copy lies on a
+        # fixed direction, and the others keep their distances to the pivot and to it, as in a rigid body.
         for iid in turned["items"]:
-            item = circle(iid, view)
-            d = item["at"][0] - c[0], item["at"][1] - c[1]
+            item, copy = circle(iid, view), f"{iid}_recolhido"
+            p, r = item["at"], item["r"]
+            d = p[0] - c[0], p[1] - c[1]
             if math.hypot(*d) < 0.01:
                 raise ValueError(f"stowed: {iid} is on the pivot, leave it out")
-            q = c[0] + d[0] * math.cos(turn) - d[1] * math.sin(turn), c[1] + d[0] * math.sin(turn) + d[1] * math.cos(turn)
-            here, there, copy = f"{iid}_aberto", f"{iid}_fechado", f"{iid}_recolhido"
-            sketch.line(here, c, item["at"], True)
-            sketch.line(there, c, q, True)
-            sketch.circle(copy, q, item["r"], True)
-            sketch.constraints += [
-                *(_pair("COINCIDENT", f"{i}.start", f"{turned['pivot']}.center") for i in (here, there)),
-                _pair("COINCIDENT", f"{here}.end", f"{iid}.center"), _pair("COINCIDENT", f"{copy}.center", f"{there}.end"),
-                _pair("EQUAL", here, there), _pair("EQUAL", iid, copy),
-                _pair("ANGLE", here, there, value=f"{abs(angle):g} deg")]
-            drawn[view].append(("circle", (q, item["r"]), item["kind"], True, f"{iid} recolhido"))
+            e = d[0] * math.cos(turn) - d[1] * math.sin(turn), d[0] * math.sin(turn) + d[1] * math.cos(turn)
+            q = c[0] + e[0], c[1] + e[1]
+            sketch.circle(copy, q, r, True)
+            sketch.constraints.append(_pair("EQUAL", iid, copy))
+            equal(iid, (center, c, f"{iid}.center", p), (center, c, f"{copy}.center", q))
+            if first is None:
+                first = iid, p, q, d
+                ray = c[0] + 1.25 * e[0], c[1] + 1.25 * e[1]
+                sketch.line("direcao_recolhido", c, ray, True)
+                sketch.constraints += [_pair("COINCIDENT", "direcao_recolhido.start", center),
+                                       _pair("COINCIDENT", f"{copy}.center", "direcao_recolhido")]
+                sketch.add(_place("direcao_recolhido.end", ray, center, c))
+            else:
+                one, p1, q1, d1 = first
+                if abs(d[0] * d1[1] - d[1] * d1[0]) < 0.05 * math.hypot(*d) * math.hypot(*d1):
+                    raise ValueError(f"stowed: {iid} is in line with {one} and the pivot, leave it out")
+                equal(f"{iid}_{one}", (f"{one}.center", p1, f"{iid}.center", p), (f"{one}_recolhido.center", q1, f"{copy}.center", q))
+            drawn[view].append(("circle", (q, r), item["kind"], True, f"{iid} recolhido"))
 
     steps = []
     for view, (plane, title) in VIEWS.items():
