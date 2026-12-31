@@ -12,11 +12,10 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from .chassis_layout import TUBE, _frame_square, _inwards
-from .plate import _pair, position
+from .chassis_layout import TUBE
 from .plate_layout import (
     DEFAULTS, IN, MATERIALS, THICK_RIB, THIN, THIN_RIB, Pocket, Vec, _crossings, _distance, _draw,
-    _inside, _joined, _mm, _place, _point, _polyline, _shift, _text, area, find_pockets,
+    _inside, _joined, _mm, _place, _point, _polyline, _shift, area, find_pockets,
 )
 
 SIDE = "6 in"
@@ -137,88 +136,54 @@ def _inner_point(points: List[Vec]) -> Vec:
 
 
 def _sketch(half: Optional[float], box: Tuple[float, ...], tubes: List[Tuple[str, float, float]], ribs: List[Rib], full: List[List[Vec]]):
-    """Tubes, ribs and full areas. Returns the sketch, and a point in each tube."""
+    """Tubes, ribs and full areas. Returns the sketch, and a point in each tube.
+
+    Every point has its own dimensions from the origin. With 131 constraints that hung the ribs from
+    the tubes and the tubes from the frame, Onshape did not answer in 90 s. The chain is the likely cause, not a proven one.
+    """
     entities: List[Dict[str, Any]] = []
     constraints: List[Dict[str, Any]] = []
     spots: List[Vec] = []
-    lines: List[Tuple[str, Rib]] = []  # tube edges where other lines can end
 
-    def add(eid: str, a: Vec, b: Vec, *extra: Dict[str, Any]) -> None:
+    def add(eid: str, a: Vec, b: Vec, *ends: str) -> None:
         entities.append({"id": eid, "type": "line", "start": list(a), "end": list(b)})
-        constraints.extend(extra)
+        for end, p in (("start", a), ("end", b)):
+            if end in (ends or ("start", "end")):
+                e, c = _place(f"{eid}.{end}", p, "ext:origin", (0.0, 0.0))
+                entities.extend(e)
+                constraints.extend(c)
 
-    def place(point: str, p: Vec, axes: str = "xy") -> None:
-        """On a tube edge when it ends at one, and by dimensions from the origin on the other axes."""
-        host = next((name for name, line in lines if _distance(("l", *line), p) < 1e-3), None)
-        if host:
-            constraints.append(_pair("COINCIDENT", point, host))
-            (x0, _), (x1, _) = dict(lines)[host]
-            axes = axes.replace("x" if abs(x1 - x0) < 1e-6 else "y", "")
-        if axes == "xy":
-            e, c = _place(point, p, "ext:origin", (0.0, 0.0))
-            entities.extend(e)
-            constraints.extend(c)
-        elif axes:
-            v = p["xy".index(axes)]
-            if abs(v) > 1e-3:
-                constraints.append(position(point, axes, ["ext:origin", _text(v)]))
-            else:
-                guide = "guia_" + point.replace(".", "_")
-                entities.append({"id": guide, "type": "line", "start": [0.0, 0.0], "end": list(p), "construction": True})
-                constraints.extend([_pair("COINCIDENT", f"{guide}.start", "ext:origin"), _pair("COINCIDENT", f"{guide}.end", point),
-                                    {"type": "VERTICAL" if axes == "x" else "HORIZONTAL", "entity": guide}])
+    def loop(name: str, points: List[Vec]) -> None:
+        sides = list(zip(points, points[1:] + points[:1]))
+        for i, (a, b) in enumerate(sides):
+            add(f"{name}_{i}", a, b, "start")
+        constraints.extend(_joined([f"{name}_{i}" for i in range(len(sides))], [("l", a, b) for a, b in sides]))
 
+    limits = (box[0] - IN, box[1] - IN, box[2] + IN, box[3] + IN)
     if half:
-        frame, tied = _frame_square(half)
-        entities += [{**e, "construction": e["id"].startswith("diagonal")} for e in frame]
-        constraints += tied
-        n = half - TUBE
-        # the side tubes go from end to end, the others between them
-        for i, a, b, ends in ((1, (n, -half), (n, half), ("quadro0", "quadro2")), (3, (-n, half), (-n, -half), ("quadro2", "quadro0")),
-                              (0, (-n, -n), (n, -n), ("dentro3", "dentro1")), (2, (n, n), (-n, n), ("dentro1", "dentro3"))):
-            add(f"dentro{i}", a, b, {"type": "VERTICAL" if i % 2 else "HORIZONTAL", "entity": f"dentro{i}"},
-                _inwards(f"dentro{i}.start", f"quadro{i}", TUBE), *(_pair("COINCIDENT", f"dentro{i}.{e}", r) for e, r in zip(("start", "end"), ends)))
-            lines.append((f"dentro{i}", (a, b)))
-            spots.append(((a[0] + b[0]) / 2 + (0, 1, 0, -1)[i] * TUBE / 2, (a[1] + b[1]) / 2 + (-1, 0, 1, 0)[i] * TUBE / 2))
+        n, middle = half - TUBE, half - TUBE / 2
         limits = (-n, -n, n, n)
+        loop("quadro", [(-half, -half), (half, -half), (half, half), (-half, half)])
+        # the side tubes go from end to end, the others between them
+        for i, (a, b) in enumerate((((-n, -half), (-n, half)), ((n, -half), (n, half)), ((-n, -n), (n, -n)), ((-n, n), (n, n)))):
+            add(f"dentro_{i}", a, b)
+        spots += [(-middle, 0.0), (middle, 0.0), (0.0, -middle), (0.0, middle)]
     else:
-        limits = (box[0] - IN, box[1] - IN, box[2] + IN, box[3] + IN)
         x0, y0, x1, y1 = limits
-        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        for i, (a, b) in enumerate(zip(corners, corners[1:] + corners[:1])):
-            add(f"limite{i}", a, b, {"type": "VERTICAL" if i % 2 else "HORIZONTAL", "entity": f"limite{i}"},
-                _pair("COINCIDENT", f"limite{i}.end", f"limite{(i + 1) % 4}.start"))
-        place("limite0.start", corners[0])
-        place("limite2.start", corners[2])
-        lines += [(f"limite{i}", (a, b)) for i, (a, b) in enumerate(zip(corners, corners[1:] + corners[:1]))]
+        loop("limite", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
     for n, (along, at, width) in enumerate(tubes):
         k = 0 if along == "x" else 1
-        stops = sorted({limits[k], limits[k + 2], *(v for a, m, w in tubes[:n] if a != along for v in (m - w / 2, m + w / 2))})
-        spans = [(s, t) for s, t in zip(stops, stops[1:]) if not any(a != along and abs((s + t) / 2 - m) < w / 2 for a, m, w in tubes[:n])]
-        made = []
+        across = [(m - w / 2, m + w / 2) for a, m, w in tubes[:n] if a != along]
+        stops = sorted({limits[k], limits[k + 2], *(v for pair in across for v in pair)})
+        spans = [(s, t) for s, t in zip(stops, stops[1:]) if not any(u < (s + t) / 2 < v for u, v in across)]
         for j, (s, t) in enumerate(spans):
             spots.append(((s + t) / 2, at) if k == 0 else (at, (s + t) / 2))
-            for side in (0, 1):
-                v = at + (side - 0.5) * width
-                a, b = ((s, v), (t, v)) if k == 0 else ((v, s), (v, t))
-                eid = f"tubo{n}_{2 * j + side}"
-                add(eid, a, b, {"type": "HORIZONTAL" if k == 0 else "VERTICAL", "entity": eid}, position(f"{eid}.start", "yx"[k], ["ext:origin", _text(v)])
-                    if abs(v) > 1e-3 else _pair("COINCIDENT", "ext:origin", eid))
-                for end, p in (("start", a), ("end", b)):
-                    place(f"{eid}.{end}", p, "xy"[k])
-                made.append((eid, (a, b)))
-        lines += made
+            for side, v in enumerate((at - width / 2, at + width / 2)):
+                add(f"tubo{n}_{2 * j + side}", *(((s, v), (t, v)) if k == 0 else ((v, s), (v, t))))
     for n, (a, b) in enumerate(ribs):
         add(f"nervura{n}", a, b)
-        place(f"nervura{n}.start", a)
-        place(f"nervura{n}.end", b)
-    lines.clear()  # a full area hangs from the origin only
     for n, points in enumerate(full):
-        sides = [f"cheio{n}_{i}" for i in range(len(points))]
-        for eid, a, b in zip(sides, points, points[1:] + points[:1]):
-            add(eid, a, b)
-            place(f"{eid}.start", a)
-        constraints += _joined(sides, [("l", a, b) for a, b in zip(points, points[1:] + points[:1])])
+        loop(f"cheio{n}", points)
     return (entities, constraints), spots
 
 

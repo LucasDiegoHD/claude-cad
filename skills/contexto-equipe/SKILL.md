@@ -76,7 +76,9 @@ aba pela API custa uma chamada.
   Não insista antes do prazo. É comum na leitura de medidas que os geradores
   fazem no fim; nesse caso eles conferem pelo volume.
 - **Sketch pesado:** um com 704 restrições passou de 30 s sem resposta. Divida em
-  sketches de até umas 250. Sem resposta, a feature pode ter sido criada: olhe a
+  sketches de até umas 250. Outro, com só 131, também travou. Causa provável, não
+  confirmada: linhas presas umas às outras em cadeia. Meça os pontos direto da
+  origem. Sem resposta, a feature pode ter sido criada: olhe a
   lista antes de tentar de novo.
 - **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
   sketches e diga se as linhas estão pretas.
