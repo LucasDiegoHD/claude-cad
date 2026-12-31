@@ -106,6 +106,15 @@ async def test_known_library_parts_come_ready_to_insert_in_any_direction():
     assert [p * 1e3 for p in apply(placement(nut), (0, 0, 0.001))] == pytest.approx([12.3, 30, 30])
 
 
+@pytest.mark.asyncio
+async def test_a_screw_read_with_another_length_is_not_used():
+    components.save("parts", "parafuso 10-32 x 3/4 abaulado", {"documentId": "l", "versionId": "v", "partStudioElementId": "e", "partId": "P",
+                                                               "axis": "z", "seat": "bottom", "low": -3.175, "high": 2.565})
+    h = [(30, 30, 4.978)]
+    out = await plan({"A": plate(0, 6.35, h), "B": plate(6.35, 12.3, h)})
+    assert "parafuso 10-32 x 3/4 abaulado" in out["read_first"]["parts"] and "assemble" not in out
+
+
 def test_any_direction_turns_z_the_right_way():
     for d in ((1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1), (0.6, 0, -0.8), (2 / 3, -1 / 3, 2 / 3)):
         assert math.dist(apply(placement(hardware._angles(d)), (0, 0, 1)), d) < 1e-6

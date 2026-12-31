@@ -126,10 +126,13 @@ def _angles(d: Sequence[float]) -> Dict[str, float]:
     return {"rotateX": round(rx, 6), "rotateY": round(math.degrees(math.atan2(d[0], d[2])), 6) if math.hypot(d[0], d[2]) > 1e-9 else 0.0}
 
 
-def _placed(name: str, at: Sequence[float], up: Sequence[float], face: float) -> Optional[Dict[str, Any]]:
-    """Instance of a library part whose own +Z goes to `up`, with its height `face` at the point. None when it was never read."""
+def _placed(name: str, at: Sequence[float], up: Sequence[float], face: float, length: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Instance of a library part whose own +Z goes to `up`, with its height `face` at the point.
+
+    None when it was never read, or when its shank does not have the `length` of its name: it was read in another configuration.
+    """
     part = saved()["parts"].get(name)
-    if not part or part.get("axis") != "z":
+    if not part or part.get("axis") != "z" or (length is not None and abs(part["low"] + length) > 0.5):
         return None
     instance = {k: v for k, v in stand({"part": name})[1].items() if not k.startswith(("rotate", "translate"))}
     return {**instance, **_angles(up), **{f"translate{a}": round(at[k] - up[k] * face, 4) for k, a in enumerate("XYZ")}}
@@ -261,7 +264,7 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
             row["tight"] = f"menos de {ROOM:g} mm livres: " + "; ".join(sorted(tight[n]))
         spec_ = screw(n, s, w)
         back = [-v for v in w["d"]]
-        pieces = [(label, _placed(label, spec_["at"], back, 0.0))]
+        pieces = [(label, _placed(label, spec_["at"], back, 0.0, w["length"][1]))]
         if w["nut"]:
             nut = f"porca {s['size'].lstrip('#')} {w['nut']}"
             low = (saved()["parts"].get(nut) or {}).get("low", 0.0)
@@ -281,7 +284,8 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
         out["not_remembered"] = {"parts": len(unread), "for_example": unread[:6]}
     if unknown_parts:
         out["read_first"] = {"parts": dict(unknown_parts), "how": "find_library_parts for the ids, then read_component with this exact name and axis z, once: "
-                             "1 call each. The screw must have its origin under the head and its head to +Z"}
+                             "1 call each. The screw must have its origin under the head and its head to +Z, and "
+                             "`configuration` must have the length: one read with another length is refused here"}
     if insert:
         anchor = spec.get("groupWith") or members.most_common(1)[0][0]
         out["assemble"] = {"insert": insert, "groups": [{"name": spec.get("name") or "Parafusos", "members": [anchor, *(i["key"] for i in insert)]}]}

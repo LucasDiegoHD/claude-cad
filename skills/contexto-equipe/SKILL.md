@@ -167,10 +167,15 @@ aba pela API custa uma chamada.
   intake no Part Studio do layout, com volumes e posições iguais ao plano. O Part
   Lighten funcionou nesse plano.
 - Montagem que se move: uma montagem só, um grupo para a parte parada, outro para a que
-  gira e um `create_revolute_mate`. O mate aceita só instância direta, não peça dentro
-  de submontagem.
+  gira e um `create_revolute_mate`. Esse comando aceita só instância direta; para peça
+  dentro de submontagem, use `assemble_mechanism` com `subassemblies`.
+- `assemble_mechanism` com `subassemblies`: submontagem de 2 peças, inserção e giro com
+  limites apontando para uma peça dentro dela, em 7 chamadas, como no plano.
+- `update_feature` com `features`: duas espessuras em 3 chamadas.
+- `use_template`: cópia de aba dentro do mesmo documento, em 1 chamada.
 
-Só com testes no computador: a vista de cima do `generate_layout` acompanhando a lateral; `lighten_plate` criando sozinho as nervuras até os
+Só com testes no computador: `use_template` para outro documento ou trocando medidas;
+`assemble_mechanism` com `delete` e `move` juntos; `plan_hardware`; a vista de cima do `generate_layout` acompanhando a lateral; `lighten_plate` criando sozinho as nervuras até os
 furos, furo abaixo do alívio, recorte
 ou área reservada; chapa de chassi e alívio com tubo ao longo de Y ou mais de um
 tubo; espaçador de furo redondo avulso, tubo em pé ou ao
