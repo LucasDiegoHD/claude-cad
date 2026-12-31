@@ -1,4 +1,4 @@
-"""Runs the tests of pagina/copiar-peca.html, which are in JavaScript."""
+"""Runs the JavaScript tests of pagina/copiar-peca.html and of the copiar-peca.fs recipe."""
 
 import shutil
 import subprocess
@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_copiar_peca():
+@pytest.mark.parametrize("name", ["copiar_peca", "copiar_peca_fs"])
+def test_copiar_peca(name):
     run = subprocess.run(
-        ["node", "--test", "tests/pagina/copiar_peca.test.mjs"],
+        ["node", "--test", f"tests/pagina/{name}.test.mjs"],
         cwd=ROOT,
         capture_output=True,
         text=True,
