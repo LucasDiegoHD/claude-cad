@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..api.assembly_batch import placement
@@ -204,20 +205,25 @@ def _frame(at: Sequence[Any], direction: Sequence[float]) -> List[float]:
     return [v for k in range(3) for v in (e1[k], e2[k], d[k], p[k])] + [0.0, 0.0, 0.0, 1.0]
 
 
+@lru_cache(maxsize=256)
+def _round_bar(z0: float, z1: float, diameter: float) -> Mesh:
+    return prism(z0, z1, _circle((0, 0), diameter))
+
+
 def _screw(spec: Dict[str, Any]) -> List[Tuple[str, Mesh, bool]]:
     """(what, mesh, may be inside `into`) for the shank, the head, the nut and the room for the tool."""
     if spec["size"] not in SCREWS:
         raise ValueError(f"screw size is one of {list(SCREWS)}")
     d, head, high, nut, nut_high = SCREWS[spec["size"]]
     head, high, length = _size(spec.get("headDiameter", head)), _size(spec.get("headHeight", high)), _size(spec["length"])
-    out = [("corpo", prism(0, length, _circle((0, 0), d)), True), ("cabeça", prism(-high, 0, _circle((0, 0), head)), False)]
+    out = [("corpo", _round_bar(0, length, d), True), ("cabeça", _round_bar(-high, 0, head), False)]
     if "nutAt" in spec:
-        at = _size(spec["nutAt"])
+        at, nut_high = _size(spec["nutAt"]), _size(spec.get("nutHeight", nut_high))
         if at >= length:
             raise ValueError("nutAt is the distance from the head to the nut, less than the length")
-        out.append(("porca", prism(at, at + nut_high, _circle((0, 0), nut)), False))
+        out.append(("porca", _round_bar(at, at + nut_high, nut), False))
     if spec.get("access"):
-        out.append(("espaço da chave", prism(-high - _size(spec["access"]), -high, _circle((0, 0), head)), False))
+        out.append(("espaço da chave", _round_bar(-high - _size(spec["access"]), -high, head), False))
     return out
 
 

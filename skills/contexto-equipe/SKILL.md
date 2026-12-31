@@ -75,7 +75,9 @@ da pessoa vence qualquer preferência abaixo.
 | Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 1 por sketch |
 | Peças que se encaixam, com rolamento, eixo e engrenagem | `generate_set` com `components` | o plano informa em `calls`; componente não soma |
 | Distância entre eixos, redução, correia e corrente | `plan_transmission` | 0 |
+| Escolher parafusos e porcas de uma montagem | `plan_hardware` | 0 com a montagem na memória; 1 por medida nova da biblioteca, uma vez só |
 | Medir peça nova da biblioteca para o `generate_set` | `find_cots`, `find_library_parts`, `read_component` | até 3 por peça, uma vez só |
+| Várias variáveis, ou várias medidas no mesmo Part Studio | `set_variable` com `variables`, `update_feature` com `features` | 2 ou 3 no total |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
 

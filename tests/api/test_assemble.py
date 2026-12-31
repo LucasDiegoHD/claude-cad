@@ -135,3 +135,30 @@ async def test_delete_and_move_go_together_or_fall_back(sim, refuses, calls):
     assert out["ok"] and len(sim.requests) - before == calls and ids["rolo"] not in sim.instances
     assert sim.instances[ids["poste"]]["transform"][3] == pytest.approx(0.005)
     assert sim.instances[ids["braco"]]["transform"][7] == pytest.approx(0.04)
+
+
+@pytest.mark.asyncio
+async def test_the_screws_go_from_a_free_plan_to_the_assembly(sim):
+    from onshape_mcp.builders import components
+    from tests.analysis.test_hardware import plate
+
+    common = {"documentId": "d", "partStudioElementId": "lib", "axis": "z", "seat": "bottom"}
+    components.save("parts", "parafuso 10-32 x 3/4 abaulado", {**common, "partId": "S", "low": -19.05, "high": 2.565})
+    components.save("parts", "porca 10-32 autotravante", {**common, "partId": "N", "low": 0.0, "high": 6.4})
+    sim.studios.update(ps={"A": plate(0, 6.35, [(30, 30, 4.978)]), "B": plate(6.35, 12.3, [(30, 30, 4.978)])},
+                       lib={"S": box((0, 0, 0), (1, 1, 1)), "N": box((0, 0, 0), (1, 1, 1))})
+    first = {"insert": [{**PART, "key": "a", "partId": "A"}, {**PART, "key": "b", "partId": "B"}]}
+    await call(**first)
+    await call(**first, create=True)
+
+    async def screws(**extra):
+        return json.loads((await server.dispatch("plan_hardware", {**WHERE, **extra}))[0].text)
+
+    spent = len(sim.requests)
+    assert (await screws())["not_remembered"] and len(sim.requests) == spent
+    assert (await screws(readMissing=True))["screws"] == 1 and len(sim.requests) == spent + 2
+    ready = await screws()
+    assert len(sim.requests) == spent + 2
+    await call(**ready["assemble"])
+    out = await call(**ready["assemble"], create=True)
+    assert out["ok"] and len(sim.requests) == spent + 4 and len(sim.instances) == 4

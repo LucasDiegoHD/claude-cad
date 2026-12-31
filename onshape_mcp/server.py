@@ -97,6 +97,7 @@ from .builders.revolve import RevolveBuilder, RevolveType
 from .builders.pattern import LinearPatternBuilder, CircularPatternBuilder
 from .builders.boolean import BooleanBuilder, BooleanType
 from .analysis.collision import MeshStore, check_collisions
+from .analysis.hardware import plan_hardware
 from .analysis.plan_check import PLANES, SCREWS, check_plan
 from .analysis.positioning import get_assembly_positions, set_absolute_position, align_to_face
 
@@ -190,6 +191,7 @@ list_entities, or from create_offset_plane).
 - get_mate_values / move_mates / check_motion — move a mechanism and check it along its travel
 - get_assembly_report — mass, center of mass, part list
 - assemble_mechanism — parts, groups, mates with limits and motion in one command. The plan is free.
+- plan_hardware — screws and nuts for the holes in line, with room checked, ready to insert. Free.
 - check_plan — overlaps, screws and heads of a plan against the remembered assembly, before creating. Free.
 - set_api_balance — the real numbers of the year, and the ceiling of the approved plan. Free.
 - Reading tools reuse earlier answers, with their date; `fresh: true` reads Onshape again after an edit by hand.
@@ -1354,6 +1356,25 @@ async def list_tools() -> list[Tool]:
                     "toleranceMm": {"type": "number", "default": 0.1},
                 },
             },
+        ),
+        Tool(
+            name="plan_hardware",
+            description=(
+                "Choose the screws and nuts of an assembly from the real shapes of its parts: finds round holes in line through parts that "
+                "touch, picks the size, a commercial length, the side of the head and a lock or a low nut that fit, and answers with a table, "
+                "and with `assemble`, ready for assemble_mechanism. Free: it uses what the plugin remembers, and `not_remembered` says "
+                "what is missing (`readMissing: true` spends the calls). Sizes: #10-32 and 1/4-20, button head, through holes. It warns about holes "
+                "that do not line up, holes without a pair, and screws with less than 1 mm of room. Run it once for each rigid set, with `only`. "
+                "It checks the position of now: a mechanism that moves still needs check_motion. It does not check strength."
+            ),
+            inputSchema=_element_schema("Assembly", {
+                "only": {**_IDS, "description": "Instances to join. Default: the whole assembly. The others still count as obstacles"},
+                "ignore": {**_IDS, "description": "Instances whose holes do not get a screw"},
+                "threaded": {**_IDS, "description": "Instances whose holes have a thread, such as a motor. Holes of 0.159 and 0.201 in are taken as tapped"},
+                "groupWith": {"type": "string", "description": "Instance that holds the screws in the group. Default: the part with more screws"},
+                "name": {"type": "string", "description": "Name of the group"},
+                "readMissing": {"type": "boolean", "description": "Spend the calls for what is not remembered. Default false"},
+            }, []),
         ),
         Tool(
             name="set_api_balance",
@@ -5303,7 +5324,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                   "create_mate_group", "get_mate_values", "move_mates", "check_motion",
                   "get_assembly_report", "find_library_parts", "create_mirror", "get_api_usage", "set_api_balance",
                   "find_cots", "set_part_colors", "read_component", "plan_transmission",
-                  "check_assembly_interference", "check_plan"):
+                  "check_assembly_interference", "check_plan", "plan_hardware"):
         try:
             payload = {"ok": True, "tool": name}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
@@ -5357,6 +5378,14 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     only=arguments.get("instanceIds")))
             elif name == "check_plan":
                 payload.update(await _plan_check(arguments, where))
+            elif name == "plan_hardware":
+                with remembering("read" if arguments.get("readMissing") else "only") as recall:
+                    try:
+                        payload.update(await plan_hardware(
+                            MeshStore(client, *where[:2]), await assembly_manager.get_assembly_definition(*where), arguments))
+                        payload["assembly_read_on"] = min(recall.dates) if recall.dates else None
+                    except NotRemembered:
+                        payload["not_remembered"] = {"assembly": "1 call, and then 1 for each Part Studio in it: pass readMissing"}
             elif name == "get_assembly_report":
                 payload.update(await assembly_report(client, where))
             elif name == "find_library_parts":

@@ -50,6 +50,10 @@ def _bounds(points: Sequence[Sequence[float]]) -> Tuple[Vec, Vec]:
             tuple(max(p[i] for p in points) for i in range(3)))
 
 
+def _edges(triangles: Sequence[Tuple[Vec, Vec, Vec, Vec]]) -> List[Tuple[Vec, Vec]]:
+    return list({(p, q) if p < q else (q, p): None for t in triangles for p, q in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))})
+
+
 class Mesh:
     """Triangles of one solid in its own frame, with grids for fast lookups."""
 
@@ -70,11 +74,7 @@ class Mesh:
             for cy in range(self._at(lo[1], 1), self._at(hi[1], 1) + 1):
                 for cz in range(self._at(lo[2], 2), self._at(hi[2], 2) + 1):
                     self._rays[cy, cz].append(i)
-        edges = {}
-        for t in triangles:
-            for p, q in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-                edges[(p, q) if p < q else (q, p)] = None
-        self.edges = list(edges)
+        self.edges = _edges(triangles)
 
     def _at(self, value: float, axis: int) -> int:
         return int(math.floor((value - self.lo[axis]) / self._cell))
@@ -147,6 +147,12 @@ def _hit(p: Vec, d: Vec, t: Tuple[Vec, Vec, Vec, Vec]) -> Optional[float]:
 def _points_inside(a: Mesh, b: Mesh, to_b: Sequence[float], tol: float) -> Tuple[List[Vec], bool]:
     """Points of `a` deep inside `b`, in the frame of `b`; and whether every candidate was tried."""
     lo, hi = b.lo, b.hi
+    # Only the triangles of `a` near the box of `b`: a screw does not need the whole plate.
+    to_a = relative(IDENTITY, to_b)
+    corners = [apply(to_a, (x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+    near_lo, near_hi = _bounds(corners)
+    tris = [a.tris[i] for i in sorted(a.near([v - tol for v in near_lo], [v + tol for v in near_hi]))]
+    edges = a.edges if len(tris) == len(a.tris) else _edges(tris)
 
     def meets(points: Sequence[Vec]) -> bool:
         return all(min(p[i] for p in points) <= hi[i] and max(p[i] for p in points) >= lo[i] for i in range(3))
@@ -160,9 +166,9 @@ def _points_inside(a: Mesh, b: Mesh, to_b: Sequence[float], tol: float) -> Tuple
         if b.is_deep(p, tol):
             found.append(p)
 
-    moved = {p: apply(to_b, p) for p in a.points}
+    moved = {p: apply(to_b, p) for p in {p for t in tris for p in t[:3]}}
     # A point just under each triangle: finds duplicates and parts fully inside.
-    for t in a.tris:
+    for t in tris:
         tri = [moved[p] for p in t[:3]]
         if not meets(tri):
             continue
@@ -173,7 +179,7 @@ def _points_inside(a: Mesh, b: Mesh, to_b: Sequence[float], tol: float) -> Tuple
     complete = tried < _MAX_SAMPLES
     tried = 0
     # Between two crossings an edge of `a` is either all inside `b` or all outside.
-    for p0, q0 in a.edges:
+    for p0, q0 in edges:
         if len(found) >= _ENOUGH_POINTS:
             break
         if tried >= _MAX_SAMPLES:
@@ -258,6 +264,11 @@ class MeshStore:
             tris = next((t for i in ids if (t := list(_triangles(bodies.get(i) or {})))), None)
             self._meshes[key] = Mesh(tris) if tris else None
         return self._meshes[key]
+
+    def faces(self, part: Dict[str, Any]) -> List[Dict[str, Any]]:
+        bodies = self._bodies.get(self._source(part), {})
+        body = bodies.get(part["partId"]) if part.get("partId") else next(iter(bodies.values()), None)
+        return (body or {}).get("faces") or []
 
     async def load(self, parts: List[Dict[str, Any]]) -> None:
         async def fetch(source: Tuple) -> None:

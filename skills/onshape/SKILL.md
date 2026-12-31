@@ -328,6 +328,10 @@ The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person ra
 - Read a public library only for the parts you need. Onshape forbids
   automated data gathering from public documents.
 
+## Screws
+
+`plan_hardware` reads the shapes the plugin remembers and chooses every screw and nut, for free. Show the table and the warnings, get the approval, then give `assemble` to `assemble_mechanism`. A screw or nut the plugin never measured comes in `read_first`: read it once with `find_library_parts` and `read_component`, under the exact name, and it is free from then on.
+
 ## Mechanisms
 
 `assemble_mechanism` does all the steps below in one command, with a free plan first and `resume` when it stops midway. Use the single tools to repair or to add one thing.

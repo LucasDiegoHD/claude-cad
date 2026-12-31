@@ -164,7 +164,7 @@ Roughly 60 tools across these groups:
 | Set | `generate_set` (plates, tubes and spacers from one master sketch, plus the assembly; the plan costs no calls) |
 | Sketch | `create_sketch` (multi-entity), plus rectangle / circle / line / arc / rounded rect primitives |
 | Feature | `create_extrude`, `create_revolve`, `create_thicken`, `create_fillet`, `create_chamfer`, `create_boolean`, `create_linear_pattern`, `create_circular_pattern` |
-| Assembly | `add_assembly_instance`, `create_fastened_mate`, `create_slider_mate`, `create_revolute_mate`, `create_cylindrical_mate`, `align_instance_to_face`, `check_assembly_interference`, `check_plan`, `assemble_mechanism` |
+| Assembly | `add_assembly_instance`, `create_fastened_mate`, `create_slider_mate`, `create_revolute_mate`, `create_cylindrical_mate`, `align_instance_to_face`, `check_assembly_interference`, `check_plan`, `plan_hardware`, `assemble_mechanism` |
 | Introspection | `describe_part_studio`, `list_entities`, `get_body_details`, `get_bounding_box`, `get_mass_properties`, `measure`, `get_face_coordinate_system` |
 | Variables | `create_variable_studio`, `set_variable`, `get_variables` |
 | FeatureScript | `eval_featurescript`, `write_featurescript_feature` |
