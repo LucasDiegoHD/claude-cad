@@ -28,10 +28,8 @@ def _instance(spec: Dict[str, Any], document_id: str) -> Dict[str, Any]:
     source = spec.get("documentId") or document_id
     if source != document_id and not spec.get("versionId"):
         raise ValueError("a part of another document needs versionId (see find_library_parts)")
-    if not spec.get("isAssembly") and not spec.get("partId"):
-        raise ValueError("pass partId, or isAssembly for an assembly")
     out = {"documentId": source, "elementId": spec["partStudioElementId"],
-           "isAssembly": bool(spec.get("isAssembly")), "isWholePartStudio": False}
+           "isAssembly": bool(spec.get("isAssembly")), "isWholePartStudio": not spec.get("isAssembly") and not spec.get("partId")}
     for key, value in (("partId", spec.get("partId")), ("versionId", spec.get("versionId")),
                        ("configuration", spec.get("configuration")), ("isFixed", spec.get("fixed"))):
         if value:

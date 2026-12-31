@@ -48,9 +48,17 @@ async def test_answer_without_ids_says_do_not_repeat():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad", [{"translateX": "5 bananas"}, {"documentId": "L"}, {"partId": None}])
+@pytest.mark.parametrize("bad", [{"translateX": "5 bananas"}, {"documentId": "L"}])
 async def test_bad_spec_fails_before_the_insert(bad):
     a = _assembly({})
     with pytest.raises(ValueError):
         await add_instances(a, "d", "w", "e", [SPEC, {**SPEC, **bad}])
     a.client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_without_part_id_the_whole_part_studio_goes_in():
+    a = _assembly({"insertInstanceResponses": [{"occurrences": [{"path": ["n1"]}]}]})
+    await add_instances(a, "d", "w", "e", [{"partStudioElementId": "ps"}])
+    assert a.client.post.await_args.kwargs["data"]["transformGroups"][0]["instances"] == [
+        {"documentId": "d", "elementId": "ps", "isAssembly": False, "isWholePartStudio": True}]

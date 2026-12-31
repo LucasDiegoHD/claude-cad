@@ -1057,7 +1057,7 @@ async def list_tools() -> list[Tool]:
                             "type": "object",
                             "properties": {
                                 "partStudioElementId": {"type": "string"},
-                                "partId": {"type": "string"},
+                                "partId": {"type": "string", "description": "Leave out for a Part Studio with one part, such as a library part whose id changes with the configuration"},
                                 "isAssembly": {"type": "boolean", "description": "partStudioElementId is an assembly"},
                                 "documentId": {"type": "string", "description": "Only for another document"},
                                 "versionId": {"type": "string", "description": "Required with documentId"},
