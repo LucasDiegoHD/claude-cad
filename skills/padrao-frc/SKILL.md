@@ -408,6 +408,11 @@ partida.
 - MK4i: tubo de 1" de largura e 2" de altura, com a linha de furos a 0.5" da
   borda. A base do tubo fica a 1.75" do chão. [desenho am-4756; 1.75" = 3.75" -
   2.00"] Prende com seis parafusos #8-32 x 2.5". [guia de montagem da SDS, Rev2]
+  Os seis furos ficam a 4.5", 5.5" e 6.5" da borda de fora, três em cada tubo do
+  canto, na linha de 0.5". [desenho am-4756]
+- Nessa mesma linha, a placa do MK4i tem 16 roscas 10-32 para prender outras
+  peças: a 1", 1.5", 2", 3", 3.5", 4", 5" e 6" da borda. As posições 0.5" e 2.5"
+  já têm parafuso do próprio módulo: não use. [desenho am-4756]
 - MK4i ocupa o canto inteiro, até 6.81" do chão. Longarina, torre ou eixo não
   passa a menos de 7.48" das duas bordas nessa altura: apoie a torre num poste
   sobre a faixa de 1" da placa do módulo e noutro sobre uma travessa.

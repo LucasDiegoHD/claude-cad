@@ -1168,7 +1168,7 @@ async def list_tools() -> list[Tool]:
             name="read_component",
             description=(
                 "Measure a library part once and give it a name, so that generate_set can place it in a hole. 1 call the first time, "
-                "none after. Take the ids from find_cots, and partId and configuration from find_library_parts with elementId."
+                "none after. Take the ids from find_cots, and partId and configuration from find_library_parts with elementId. Without partId or isAssembly it measures the whole Part Studio. Several parts to read: try one first."
             ),
             inputSchema={"type": "object", "required": ["name", "documentId", "versionId", "partStudioElementId"], "properties": {
                 "name": {"type": "string", "description": "Such as 'gear 20dp 40t 1/2 hex'"},

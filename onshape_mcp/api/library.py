@@ -40,7 +40,8 @@ async def find_library_parts(
         row = {"name": i.get("partName") or i.get("name") or i.get("elementName"), "tab": i.get("elementName"),
                "partStudioElementId": i.get("elementId"), "partId": i.get("deterministicId")}
         if not row["partId"]:
-            row["isAssembly"] = True
+            # Onshape leaves the id out for assemblies and also for some Part Studios
+            row["note"] = "whole tab: leave partId out, and take isAssembly from find_cots"
             del row["partId"]
         rows.append({k: v for k, v in row.items() if v is not None})
     out: Dict[str, Any] = {}
@@ -62,12 +63,13 @@ async def find_library_parts(
 async def read_component(client: OnshapeClient, spec: Dict[str, Any]) -> Dict[str, Any]:
     """Measure a library part once, so that `generate_set` can place it by name. 1 call, or none if it was measured."""
     ids = {k: spec[k] for k in ("documentId", "versionId", "partStudioElementId", "partId", "isAssembly", "configuration") if spec.get(k)}
-    if bool(ids.get("partId")) == bool(ids.get("isAssembly")):
-        raise ValueError("pass partId, or isAssembly for an assembly")
+    if ids.get("partId") and ids.get("isAssembly"):
+        raise ValueError("pass partId, or isAssembly for an assembly, or none for a whole Part Studio")
     old = saved()["parts"].get(spec["name"]) or {}
     box = old.get("box") if all(old.get(k) == ids.get(k) for k in (*ids, "configuration")) else None
     if box is None:
-        kind, tail = ("assemblies", "") if ids.get("isAssembly") else ("parts", f"/partid/{ids['partId']}")
+        kind = "assemblies" if ids.get("isAssembly") else "parts" if ids.get("partId") else "partstudios"
+        tail = f"/partid/{ids['partId']}" if ids.get("partId") else ""
         params = {"configuration": ids["configuration"]} if ids.get("configuration") else None
         box = await client.get(f"/api/v9/{kind}/d/{ids['documentId']}/v/{ids['versionId']}/e/{ids['partStudioElementId']}{tail}/boundingboxes",
                                params=params)

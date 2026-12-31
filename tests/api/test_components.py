@@ -57,3 +57,11 @@ async def test_a_tab_of_a_version_is_read_once():
     assert await find_library_parts(client, "d", version_id="v", element_id="e") == first and first["found"] == 1
     assert (await find_library_parts(client, "d", "pulley", version_id="v", element_id="e"))["found"] == 0
     assert len(client.sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_part_studio_without_part_id_is_measured_whole():
+    client = Fake(box((-14, 14), (-14, 14), (0, 10)))
+    await read_component(client, {**IDS, "name": "pinion", "isAssembly": False})
+    assert client.sent[0][0] == "/api/v9/partstudios/d/d/v/v/e/e/boundingboxes"
+    assert "isAssembly" not in stand({"part": "pinion"})[0]

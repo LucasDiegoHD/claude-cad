@@ -74,5 +74,6 @@ async def test_library_uses_the_newest_version_and_filters():
     assert out["versionId"] == "new"
     assert out["items"] == [
         {"name": "WCP Block", "tab": "Bearing Blocks", "partStudioElementId": "t1", "partId": "J"},
-        {"name": "Bearing Block Assembly", "tab": "Bearing Block Assembly", "partStudioElementId": "t2", "isAssembly": True}]
+        {"name": "Bearing Block Assembly", "tab": "Bearing Block Assembly", "partStudioElementId": "t2",
+         "note": "whole tab: leave partId out, and take isAssembly from find_cots"}]
     assert out["configuration"][0]["options"] == [{"value": "a", "name": "2x1"}]
