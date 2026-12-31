@@ -19,6 +19,9 @@ Cada regra traz a fonte entre colchetes:
 - [2813]: medido em três placas de 1/4" do CAD 2026 da equipe 2813, documento
   `c22fd4847bbe4fe499e73a85`. A primeira placa veio sem link; foi reconhecida
   pelo contorno.
+- [placas]: medianas de 49 placas com alívio, medidas nos STEP publicados pelas
+  equipes 1351 (2023), 2046 (2025), 48 (2025) e 6036 (2023). A 2046 e a 6036
+  são a maioria. Mostram o que foi desenhado, não o que resiste.
 - [2910]: caderno técnico 2026 da equipe 2910, em PDF.
 - [4414]: caderno técnico 2026 da equipe 4414, https://2026.team4414.com.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
@@ -270,10 +273,13 @@ o tamanho da peça antes de desistir. [equipe, 2026-12-30]
 Faça depois de pronta a função. Policarbonato em peça de
 impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 
-- Nervura: ofereça 0.15", 0.25" e 0.50" no plano, com a massa de cada uma, e
-  deixe o usuário escolher. A 2813 usa uma largura por placa. As cargas não são
-  conhecidas: não diga que uma opção aguenta. [2813; 0.15" também em
-  FD 1b/exercise3, 2C]
+- Nervura: o padrão é 0.19" (3/16") em placa de até 1/8" e 0.25" em placa mais
+  grossa. No plano, ofereça 0.15", o padrão e 0.50", com a massa de cada uma, e
+  deixe o usuário escolher. As cargas não são conhecidas: não diga que uma
+  opção aguenta. [placas; 2813; 0.15" também em FD 1b/exercise3, 2C]
+- Parede entre furo de parafuso (até 0.27") e bolso: 0.15". Nos furos maiores,
+  como rolamento, 0.25". Do furo até a borda da placa vale a tabela da seção 4.
+  [placas]
 - Borda entre o bolso e o contorno: igual à nervura, salvo pedido. [2813]
 - Raio de canto: 0.15" por padrão. Aceita até 3/32", só com fresa de até 3/16":
   pergunte o diâmetro da fresa. [FD 1b/exercise3, 2C; 2813]

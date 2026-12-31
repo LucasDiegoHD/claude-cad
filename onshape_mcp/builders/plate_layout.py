@@ -32,7 +32,10 @@ MATERIALS = {  # name in the Onshape library, g/cm3
 }
 
 
-DEFAULTS = {"thickness": None, "wall": "0.25 in", "ribWidth": "0.15 in", "border": None, "cornerRadius": "0.15 in"}
+DEFAULTS = {"thickness": None, "wall": "0.25 in", "ribWidth": None, "border": None, "cornerRadius": "0.15 in"}
+# Medians of 49 published plates (teams 1351, 2046, 48 and 6036).
+THIN, THIN_RIB, THICK_RIB = 0.15 * IN, "0.1875 in", "0.25 in"
+SCREW, SCREW_WALL = 0.27 * IN, 0.15 * IN  # largest screw hole, and what stays between it and a pocket
 
 
 def _mm(value: Any) -> float:
@@ -264,6 +267,36 @@ def _rounded(loop: Pocket, radius: float) -> Pocket:
     return out
 
 
+def thin_wall(pockets: List[Pocket], least: float) -> Optional[Vec]:
+    """Where 2 pockets come closer than `least`. Raises if pockets cross: rounding them ate the wall."""
+    def box(c: tuple) -> Tuple[float, ...]:
+        if c[0] == "c":
+            return c[1][0] - c[2], c[1][1] - c[2], c[1][0] + c[2], c[1][1] + c[2]
+        return (*map(min, c[1], c[2]), *map(max, c[1], c[2]))
+
+    boxes = [[box(c) for c, _ in p] for p in pockets]
+    thin = None
+    for a, one in enumerate(pockets):
+        for b, two in enumerate(pockets[: a + 1]):
+            for i, (c, _) in enumerate(one):
+                x0, y0, x1, y1 = boxes[a][i]
+                for j, (o, _) in enumerate(two):
+                    u0, v0, u1, v1 = boxes[b][j]
+                    if u0 - x1 > least or x0 - u1 > least or v0 - y1 > least or y0 - v1 > least:
+                        continue
+                    if a == b and (j >= i or min(i - j, len(one) - i + j) < 2):
+                        continue  # neighbours touch
+                    for p in _crossings(c, o):
+                        near = [min(math.dist(p, _point(x, t)) for t in (0, 1)) for x in (c, o)]
+                        if a == b and max(near) < 0.01:
+                            continue  # a tiny curve between them
+                        if _params(c, p) and _params(o, p):
+                            raise ValueError(f"pockets meet near ({p[0]:.1f}, {p[1]:.1f}): add a rib across that gap")
+                    if a != b and not thin:
+                        thin = next((p for x, y in ((c, o), (o, c)) for p in _polyline([x]) if _distance(y, p) < least), None)
+    return thin
+
+
 def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
     """Outline around circles: (circle index, its arc, the tangent line to the next circle)."""
     def touch(i: int, j: int) -> Optional[Tuple[Vec, Vec, Vec]]:
@@ -305,6 +338,7 @@ def hull(circles: List[Tuple[Vec, float]]) -> List[Tuple[int, tuple, tuple]]:
 def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `base` and `pockets` (sketch entities and constraints), `depth`, `report` and `png`."""
     lengths = {key: _mm(spec.get(key, default)) for key, default in DEFAULTS.items() if default or key in spec}
+    lengths.setdefault("ribWidth", _mm(THIN_RIB if lengths.get("thickness", 0) < THIN else THICK_RIB))
     lengths.setdefault("border", lengths["ribWidth"])
     if "thickness" not in lengths or min(lengths.values()) <= 0:
         raise ValueError("thickness is required, and every length must be positive")
@@ -334,12 +368,16 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
             if not 0 < depth < lengths["thickness"]:
                 raise ValueError(f"countersink of {gid} is {depth:.2f} mm deep; the plate has {lengths['thickness']:.2f} mm")
             warnings.append(f"Escareado {gid} ({mouth:.2f} mm, {depth:.2f} mm de fundo): só reservado no desenho, falta cortar.")
-        boss, boss_text = d / 2 + wall, f"({_text(d)})/2+{wall_text}"
-        if mouth / 2 + 1 > boss:
-            boss, boss_text = mouth / 2 + 1, _text(mouth / 2 + 1)
+        inner = (wall, wall_text)  # towards the pockets; `wall` is towards the outline
+        if d <= SCREW and not g.get("wall") and "wall" not in spec and "wall" not in names:
+            inner = (SCREW_WALL, _text(SCREW_WALL))
+        (boss, boss_text), (skin, skin_text) = (
+            (mouth / 2 + 1, _text(mouth / 2 + 1)) if mouth / 2 + 1 > d / 2 + w else (d / 2 + w, f"({_text(d)})/2+{text}")
+            for w, text in (inner, (wall, wall_text)))
         for i, (x, y) in enumerate(g["at"]):
             holes[f"{gid}{i + 1}"] = {"at": (_mm(x), _mm(y)), "d": d, "reach": max(d, mouth) / 2, "wall": wall,
-                                      "boss": boss, "boss_text": boss_text, "first": f"{gid}1"}
+                                      "boss": boss, "boss_text": boss_text, "skin": skin, "skin_text": skin_text,
+                                      "first": f"{gid}1"}
     ids = list(holes)
     bosses = [(h["at"], h["boss"]) for h in holes.values()]
 
@@ -349,7 +387,7 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
         if area(edge) < 0:
             raise ValueError("`outline` must be counterclockwise")
     else:
-        wrapped = hull(bosses)
+        wrapped = hull([(h["at"], h["skin"]) for h in holes.values()])
         edge = [c for _, arc, line in wrapped for c in (arc, line)]
     poly = _polyline(edge)
     for i, name in enumerate(ids):
@@ -382,6 +420,9 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     if len(big) < len(pockets):
         warnings.append(f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios.")
     pockets = big
+    thin = thin_wall(pockets, min(lengths["ribWidth"], 0.15 * IN) - 0.01)
+    if thin:
+        warnings.append(f'Parede fina entre bolsos perto de ({thin[0]:.1f}, {thin[1]:.1f}): ponha uma nervura ali.')
     if not pockets:
         warnings.append("Sem alívio de peso: a regra da equipe pede alívio em toda chapa de alumínio.")
     else:
@@ -393,7 +434,7 @@ def generate_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     full = area(edge) - sum(math.pi * h["d"] ** 2 / 4 for h in holes.values())
     volume = (full - sum(area([c for c, _ in p]) for p in pockets)) * lengths["thickness"]
     xs, ys = zip(*poly)
-    radii = {i: holes[ids[wrapped[i // 2][0]]]["boss_text"] if wrapped else _text(c[2])
+    radii = {i: holes[ids[wrapped[i // 2][0]]]["skin_text"] if wrapped else _text(c[2])
              for i, c in enumerate(edge) if c[0] == "c"}
     return {
         "base": _base_sketch(holes, edge, wrapped),
@@ -465,7 +506,7 @@ def _base_sketch(holes: Dict[str, Dict[str, Any]], edge: List[tuple], wrapped: O
         arcs, lines = names[::2], names[1::2]
         around = [ids[i] for i, _, _ in wrapped]
         constraints += [_pair("CONCENTRIC", a, h) for a, h in zip(arcs, around)]
-        constraints += _sized("RADIUS", [(a, holes[h]["boss_text"]) for a, h in zip(arcs, around)]) + _loop(lines, arcs)
+        constraints += _sized("RADIUS", [(a, holes[h]["skin_text"]) for a, h in zip(arcs, around)]) + _loop(lines, arcs)
     else:
         constraints += _joined(names, edge)
         constraints += [{"type": "RADIUS", "entity": n, "value": _text(c[2])} for n, c in zip(names, edge) if c[0] == "c"]

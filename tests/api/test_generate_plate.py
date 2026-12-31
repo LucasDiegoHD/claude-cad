@@ -29,12 +29,12 @@ async def call(**extra):
 
 def test_pockets_match_the_area_computed_apart():
     """20027.4 mm3 comes from shapely, with the same rules and polygons of 800 sides."""
-    report = generate_plate({**PLATE, "border": "0.1875 in"})["report"]
+    report = generate_plate({**PLATE, "border": "0.1875 in", "ribWidth": "0.15 in", "wall": "0.25 in"})["report"]
     assert report["pockets"] == 4 and report["size_mm"] == [137.7, 97.7, 5]
     assert report["volume_mm3"] == pytest.approx(20027.4, rel=1e-4)
 
 
-@pytest.mark.parametrize("extra", [{}, {"outline": [[-20, -20], [140, -20], [140, 100, 5], [130, 110], [-20, 110]]}])
+@pytest.mark.parametrize("extra", [{}, {"outline": [[-12, -12], [132, -12], [132, 84, 5], [122, 94], [-12, 92]]}])
 def test_each_sketch_has_as_many_dimensions_as_freedoms(extra):
     """Too few leaves it blue in Onshape, too many turns it red."""
     plate = generate_plate({**PLATE, **extra})
@@ -62,6 +62,22 @@ def test_border_follows_the_rib_unless_given():
     assert drawn(**linked)[1] != drawn(**linked, border="0.15 in")[1]
 
 
+@pytest.mark.parametrize("thickness, rib", [("0.0625 in", "0.1875 in"), ("0.125 in", "0.1875 in"), ("0.1875 in", "0.25 in"), ("0.25 in", "0.25 in")])
+def test_default_rib_follows_the_thickness(thickness, rib):
+    plate = {**PLATE, "thickness": thickness}
+    assert generate_plate(plate)["pockets"] == generate_plate({**plate, "ribWidth": rib})["pockets"]
+
+
+def test_screw_wall_is_thinner_only_towards_the_pockets():
+    def radii(sketch, **extra):
+        return {c["value"] for c in generate_plate({**PLATE, **extra})[sketch][1] if c["type"] == "RADIUS"}
+
+    assert radii("base") == {"(5 mm)/2+6.35 mm"}
+    assert {"(5 mm)/2+3.81 mm", "(28.575 mm)/2+6.35 mm"} <= radii("pockets")
+    assert "(5 mm)/2+3.81 mm" not in radii("pockets", wall="0.25 in")
+    assert "(5 mm)/2+#parede" in radii("pockets", variables={"wall": "parede"})
+
+
 @pytest.mark.parametrize("extra, warned", [({"cornerRadius": "0.09375 in"}, ""), ({"cornerRadius": 2}, "Raio"), ({"ribWidth": 3}, "Nervura")])
 def test_minimum_rib_and_corner(extra, warned):
     warnings = generate_plate({**PLATE, **extra})["report"]["warnings"]
@@ -83,6 +99,18 @@ def test_measured_outline_closes_with_every_rib_width(rib, corner):
     assert plate["report"]["pockets"] >= 5
     entities, constraints = plate["pockets"]
     assert sum(UNKNOWNS[e["type"]] for e in entities) == _equations(constraints)
+
+
+def test_refuses_pockets_that_meet_and_warns_about_a_thin_wall():
+    """Rounding the corners can eat the wall left between a hole and the border."""
+    def warnings(y):
+        return generate_plate({"thickness": 5, "ribWidth": "0.15 in", "outline": [[0, 0], [120, 0], [120, 60], [0, 60]], "ribs": [["A1", [60, 0]]],
+                               "holes": [{"id": "A", "diameter": 5, "at": [[60, y]]}]})["report"]["warnings"]
+
+    assert not warnings(50)
+    with pytest.raises(ValueError, match="pockets meet"):
+        warnings(42.7)
+    assert warnings(43.6)[0].startswith("Parede fina")
 
 
 def test_variables_and_bad_input():
