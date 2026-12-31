@@ -1,9 +1,10 @@
-"""Design a drilled rectangular tube, as native sketches with live dimensions. Runs offline.
+"""Design a drilled rectangular tube or spacers, as native sketches with live dimensions. Runs offline.
 
 The tube runs along X from the origin, with the width along Y and the height along Z, and one
 corner on the origin: rows are measured from the edge of the tube. A hole goes through both
 walls. In a grid the first gap has the pitch dimension and the other gaps are equal to it, so
-one number moves the whole grid. Lengths are in mm.
+one number moves the whole grid. Spacers stand on the Top plane, equal ones in the same sketch.
+Lengths are in mm.
 """
 
 from __future__ import annotations
@@ -14,12 +15,13 @@ from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .plate import _pair, _sized
+from .plate import _loop_corners, _pair, _sized
 from .plate_layout import IN, MATERIALS, Vec, _mm, _place, _text
 from .tube import expand_tube
 
 FACES = {"top": "Top", "side": "Front"}  # face with the holes: plane of its sketch
 END, CRUSH = 0.25 * IN, 0.0625 * IN  # least from a hole to the tube end; wall that needs a crush block
+SPACER_WALL, SLIDE = 0.0625 * IN, 0.005 * IN  # least wall of a spacer; least play of a hex on its shaft
 
 
 def _segment(r: float, d: float) -> float:
@@ -77,6 +79,13 @@ def _hole_sketch(rows: List[Tuple[float, List[Tuple[Vec, bool]], bool]]):
 def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return `steps` (features to create, in order), `report` and `png`."""
     name = spec["name"]
+    if spec.get("spacers"):
+        if any(k in spec for k in ("width", "height", "wall", "length", "holes")):
+            raise ValueError("pass `spacers` or a tube, not both")
+        return _spacers(name, spec["spacers"], spec.get("material"))
+    missing = [k for k in ("width", "height", "wall", "length") if k not in spec]
+    if missing:
+        raise ValueError(f"a tube needs {missing}")
     width, height, wall, length = (_mm(spec[k]) for k in ("width", "height", "wall", "length"))
     if min(width, height, wall, length) <= 0 or 2 * wall >= min(width, height):
         raise ValueError("width, height, wall and length must be positive, and 2 walls must fit in the section")
@@ -140,6 +149,97 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
             "warnings": warnings, "not_checked": "strength, loads, what touches the tube",
         },
     }
+
+
+def _hexagon(eid: str, center: Vec, flats: float, first: str):
+    """Hexagon with a flat at the bottom. `first` is the hexagon it copies the size from, if any."""
+    r = flats / math.sqrt(3)
+    p = [(center[0] + r * math.cos(math.radians(a)), center[1] + r * math.sin(math.radians(a))) for a in range(240, 600, 60)]
+    sides = [f"{eid}_{i}" for i in range(6)]
+    entities = [{"id": f"{eid}_guia", "type": "circle", "center": list(center), "radius": r, "construction": True}]
+    entities += [{"id": s, "type": "line", "start": list(p[i]), "end": list(p[(i + 1) % 6])} for i, s in enumerate(sides)]
+    constraints = _loop_corners(sides) + [_pair("COINCIDENT", f"{s}.start", f"{eid}_guia") for s in sides]
+    constraints += [_pair("EQUAL", sides[0], s) for s in sides[1:]] + [{"type": "HORIZONTAL", "entity": sides[0]}]
+    constraints.append(_pair("EQUAL", f"{first}_guia", f"{eid}_guia") if first else
+                       _pair("VERTICAL_DISTANCE", f"{sides[0]}.start", f"{sides[3]}.start", value=_text(flats), signed=True))
+    return entities, constraints
+
+
+def _spacers(name: str, items: List[Dict[str, Any]], material: Any) -> Dict[str, Any]:
+    if material is not None and str(material).lower() not in MATERIALS:
+        raise ValueError(f"material must be one of {sorted(MATERIALS)}")
+    steps, parts, warnings, total, y, drawn = [], [], [], 0.0, 0.0, []
+    for n, item in enumerate(items, 1):
+        hexagonal = bool(item.get("hex"))
+        if hexagonal and (item.get("bore") or not item.get("od") or item.get("clearance") is None):
+            raise ValueError(f"spacer {n}: a hex one needs `od` and `clearance`, and takes no `bore`")
+        od, length = _mm(item.get("od", "0.375 in")), _mm(item["length"])
+        hole = _mm(item["hex"]) + _mm(item["clearance"]) if hexagonal else _mm(item.get("bore", "0.196 in"))
+        count = int(item.get("quantity", 1))
+        wall = od / 2 - hole / (math.sqrt(3) if hexagonal else 2)  # at the corners of the hexagon
+        if min(length, hole) <= 0 or count < 1 or wall <= 0:
+            raise ValueError(f"spacer {n}: the hole must fit in the outside diameter, and sizes must be positive")
+        if wall < SPACER_WALL - 0.01:
+            warnings.append(f'Espaçador {n}: parede de {wall:.2f} mm, menos que 1/16".')
+        if hexagonal and _mm(item["clearance"]) < SLIDE - 0.001:
+            warnings.append(f'Espaçador {n}: folga menor que 0,005", o eixo pode não entrar.')
+        y += od / 2 if n > 1 else 0.0
+        entities, constraints, circles, first = [], [], [], ""
+        for i in range(count):
+            center = (i * (od + 5), y)
+            circles.append((f"fora{i}", _text(od)))
+            entities.append({"id": f"fora{i}", "type": "circle", "center": list(center), "radius": od / 2})
+            if hexagonal:
+                e, c = _hexagon(f"hex{i}", center, hole, first)
+                first = first or "hex0"
+                c.append(_pair("CONCENTRIC", f"hex{i}_guia", f"fora{i}"))
+            else:
+                circles.append((f"furo{i}", _text(hole)))
+                e = [{"id": f"furo{i}", "type": "circle", "center": list(center), "radius": hole / 2}]
+                c = [_pair("CONCENTRIC", f"furo{i}", f"fora{i}")]
+            ge, gc = _place(f"fora{i}.center", center, "ext:origin", (0.0, 0.0))
+            entities += e + ge
+            constraints += c + gc
+        area = math.pi * od * od / 4 - (hole * hole * math.sqrt(3) / 2 if hexagonal else math.pi * hole * hole / 4)
+        total += area * length * count
+        parts.append({"quantity": count, "od_mm": round(od, 3), "hex_mm" if hexagonal else "bore_mm": round(hole, 3),
+                      "length_mm": round(length, 3), "volume_mm3_each": round(area * length, 1)})
+        title = f"{name} {n}" if len(items) > 1 else name
+        steps += [{"key": f"sketch_{n}", "name": f"{title}: perfil", "plane": "Top",
+                   "sketch": (entities, _sized("DIAMETER", circles) + constraints)},
+                  {"key": f"spacer_{n}", "name": title, "extrude": f"sketch_{n}", "depth": _text(length)}]
+        drawn.append((od, hole, hexagonal, length, count))
+        y += od / 2 + 5
+    report = {"volume_mm3": round(total, 1), "spacers": parts, "warnings": warnings, "not_checked": "strength, loads, fit on the shaft"}
+    if material:
+        label, density = MATERIALS[str(material).lower()]
+        report.update(mass_g=round(total * density / 1000, 1), material=label)
+    return {"steps": steps, "png": _draw_spacers(drawn), "report": report}
+
+
+def _draw_spacers(items: List[Tuple[float, float, bool, float, int]]) -> bytes:
+    """Top and side view of each kind, on the same scale."""
+    pad = 40
+    scale = min(16.0, 1000 / max(od + length for od, _, _, length, _ in items))
+    tops = [pad]
+    for od, *_ in items:
+        tops.append(tops[-1] + int(od * scale) + pad)
+    image = Image.new("RGB", (1400, tops[-1]), "white")
+    pen, font = ImageDraw.Draw(image), ImageFont.load_default(18)
+    for n, ((od, hole, hexagonal, length, count), top) in enumerate(zip(items, tops), 1):
+        r, h, left = od * scale / 2, hole * scale / 2, 2 * pad + od * scale
+        cx, cy = pad + r, top + r
+        pen.text((pad, top - 24), f"{n}: {count}x  fora {od:.3f}  {'sextavado' if hexagonal else 'furo'} {hole:.3f}  comprimento {length:.3f} mm",
+                 fill="#b91c1c", font=font)
+        pen.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#c9d3e0", outline="#1f2937", width=2)
+        if hexagonal:
+            pen.regular_polygon((cx, cy, h * 2 / math.sqrt(3)), 6, fill="white", outline="#1f2937")
+        else:
+            pen.ellipse([cx - h, cy - h, cx + h, cy + h], fill="white", outline="#1f2937", width=2)
+        pen.rectangle([left, top, left + length * scale, top + 2 * r], fill="#c9d3e0", outline="#1f2937", width=2)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
 
 
 def _draw(width: float, height: float, wall: float, length: float, holes: Dict[str, list]) -> bytes:

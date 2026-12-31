@@ -117,7 +117,7 @@ call.
 
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
-- generate_tube — drilled rectangular tube, same way: the plan is free, native sketches in 6 to 8 calls.
+- generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -2750,12 +2750,13 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="generate_tube",
             description=(
-                "Design a drilled rectangular tube. WITHOUT documentId it sends NOTHING to Onshape: it "
+                "Design a drilled rectangular tube, or round spacers (pass `spacers` and no tube size). WITHOUT documentId it sends NOTHING to Onshape: it "
                 "returns a drawing, weight and warnings, for the plan the user approves. WITH documentId, "
                 "workspaceId and elementId (only after approval) it creates native, editable features: a "
                 "sketch of the section and its extrude, then a sketch and a cut for each drilled direction, "
                 "in 4 calls plus 2 per direction. The tube runs along X from the origin, width along Y, "
-                "height along Z.\n\n"
+                "height along Z. Each kind of spacer is a sketch and an extrude: 2 calls, plus 2 for the check; "
+                "equal ones share them.\n\n"
                 "Bare numbers are mm; \"0.25 in\" also works. Ask the user which tube the team uses: there is "
                 "no default section. Every hole goes through both walls. In a grid, one dimension drives the "
                 "pitch, but a longer tube does not gain holes: generate it again. A tube bought drilled comes "
@@ -2786,12 +2787,27 @@ async def list_tools() -> list[Tool]:
                             },
                         },
                     },
-                    "material": {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"},
+                    "spacers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "length": {"type": ["number", "string"]},
+                                "od": {"type": ["number", "string"], "description": "Default 0.375 in; required with `hex`"},
+                                "bore": {"type": ["number", "string"], "description": "Round hole. Default 0.196 in"},
+                                "hex": {"type": ["number", "string"], "description": "Shaft across the flats, for a hexagonal hole"},
+                                "clearance": {"type": ["number", "string"], "description": "Added to `hex`. 0.005 to 0.010 in for a printed one that slides"},
+                                "quantity": {"type": "integer", "description": "Default 1"},
+                            },
+                            "required": ["length"],
+                        },
+                    },
+                    "material": {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Tube default 6061; spacers have no default"},
                     "documentId": {"type": "string"},
                     "workspaceId": {"type": "string"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["name", "width", "height", "wall", "length"],
+                "required": ["name"],
             },
         ),
         Tool(

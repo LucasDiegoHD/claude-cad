@@ -227,7 +227,8 @@ Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 - Tubo furado sai de `generate_tube`: o desenho do plano não gasta chamada. Ele
   não tem seção padrão: pergunte a medida do tubo da equipe. O primeiro furo
   fica a um passo da ponta. [critério]
-- Espaçador entre chapas: OD 3/8". [FD 1b/exercise3]
+- Espaçador entre chapas: OD 3/8". [FD 1b/exercise3] Também sai de
+  `generate_tube`, em `spacers`, com furo redondo ou sextavado.
 - Confira o furo de rolamento com uma peça de teste na máquina da equipe: o
   ajuste depende da fresa ou do laser. [critério]
 

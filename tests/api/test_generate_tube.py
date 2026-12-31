@@ -1,4 +1,4 @@
-"""generate_tube: the plan is free, and the sketches are fully dimensioned."""
+"""generate_tube, tubes and spacers: the plan is free, and the sketches are fully dimensioned."""
 
 import json
 import math
@@ -20,6 +20,8 @@ UNKNOWNS = {"line": 4, "circle": 3}
 def freedoms(entities, constraints):
     """`tube_...` lines touch the origin by their side: one equation instead of 2."""
     on_side = [c for c in constraints if c["type"] == "COINCIDENT" and any(e.startswith("tube_") and "." not in e for e in c["entities"])]
+    on_side += [c for c in constraints if c["type"] == "COINCIDENT" and c["entities"][1].endswith("_guia")]
+    constraints = constraints + [c for c in constraints if c["type"] == "CONCENTRIC"]  # 2 equations each
     return (sum(UNKNOWNS[e["type"]] for e in entities)
             - sum(2 if c["type"] == "COINCIDENT" else 1 for c in constraints) + len(on_side))
 
@@ -65,6 +67,45 @@ def test_warnings(extra, warned):
 def test_bad_input(extra):
     with pytest.raises(ValueError):
         generate_tube({**TUBE, **extra})
+
+
+SPACERS = [{"length": "1 in", "quantity": 4}, {"length": 20, "od": "0.75 in", "hex": "0.5 in", "clearance": "0.008 in", "quantity": 2}]
+
+
+def test_spacers():
+    plan = generate_tube({"name": "E", "spacers": SPACERS, "material": "6061"})
+    assert [freedoms(*s["sketch"]) for s in plan["steps"] if "sketch" in s] == [0, 0]
+    flats = 0.508 * 25.4
+    each = [math.pi / 4 * (9.525**2 - 4.9784**2) * 25.4, (math.pi / 4 * 19.05**2 - math.sqrt(3) / 2 * flats**2) * 20]
+    assert [p["volume_mm3_each"] for p in plan["report"]["spacers"]] == pytest.approx(each, abs=0.1)
+    assert plan["report"]["volume_mm3"] == pytest.approx(4 * each[0] + 2 * each[1], abs=0.1)
+    assert plan["report"]["warnings"] == [] and "mass_g" not in generate_tube({"name": "E", "spacers": SPACERS})["report"]
+
+
+@pytest.mark.parametrize("spacer, warned", [({"od": 7}, "parede"), ({"od": 20, "hex": 10, "clearance": 0}, "folga")])
+def test_spacer_warnings(spacer, warned):
+    warnings = generate_tube({"name": "E", "spacers": [{"length": 10, **spacer}]})["report"]["warnings"]
+    assert len(warnings) == 1 and warned in warnings[0]
+
+
+@pytest.mark.parametrize("spacer", [{"od": 4}, {"quantity": 0}, {"length": 0}, {"hex": 10, "od": 20}, {"od": 11, "hex": 10, "clearance": 0.2}])
+def test_bad_spacers(spacer):
+    with pytest.raises(ValueError):
+        generate_tube({"name": "E", "spacers": [{"length": 10, **spacer}]})
+
+
+@pytest.mark.parametrize("spec", [{"name": "E"}, {**TUBE, "spacers": SPACERS}])
+def test_needs_a_tube_or_spacers(spec):
+    with pytest.raises(ValueError):
+        generate_tube(spec)
+
+
+@pytest.mark.asyncio
+async def test_two_kinds_of_spacer_cost_six_calls(onshape):  # noqa: F811
+    out = await server.call_tool("generate_tube", {"name": "E", "spacers": SPACERS, **WHERE})
+    payload = json.loads(out[0].text)
+    assert payload["ok"], payload
+    assert list(payload["features"]) == ["sketch_1", "spacer_1", "sketch_2", "spacer_2"] and len(onshape.requests) == 6
 
 
 @pytest.mark.asyncio
