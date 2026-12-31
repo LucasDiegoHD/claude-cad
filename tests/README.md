@@ -224,7 +224,8 @@ When adding new functionality:
 
 1. Write tests first (TDD approach)
 2. Create test file matching module name: `test_<module>.py`
-3. Add fixtures to `conftest.py` if reusable
+3. Add fixtures to `conftest.py` if reusable. For a tool that takes several calls, use `OnshapeSim` of `onshape_sim.py`:
+   it keeps instances, mates and limits, and answers 501 to what it does not know
 4. Update this README with new test information
 5. Ensure coverage stays above 80%
 
