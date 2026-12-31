@@ -1,6 +1,7 @@
 """Cost and behaviour of write_featurescript_feature, against a fake Onshape."""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from onshape_mcp import server
 from onshape_mcp.api import client as client_module
 from onshape_mcp.api.client import OnshapeCredentials, OnshapeClient
-from onshape_mcp.api.custom_features import CustomFeatureManager
+from onshape_mcp.api.custom_features import _CHECK_FS, CustomFeatureManager
 from onshape_mcp.api.measurements import MeasurementManager
 from onshape_mcp.api.partstudio import PartStudioManager
 from onshape_mcp.api.rendering import ShadedViewManager
@@ -173,3 +174,8 @@ async def test_featurescript_limit_still_gives_volume_and_image(onshape):
     assert payload["ok"] and "429" in payload["check_error"]
     assert payload["mass_properties"]["bodies"]["-all-"]["volume"] == [1, 1, 1]
     assert len(images) == 1
+
+
+def test_check_script_has_no_reserved_name():
+    # Onshape answered `mismatched input 'box' expecting ID`: `box` is a keyword of FeatureScript
+    assert not re.search(r"\b(const|var) (box|function|operator|new|is|as|in)\b", _CHECK_FS)

@@ -66,7 +66,7 @@ _ONSHAPE_STD_DID = "12312312345abcabcabcdeff"
 _CHECK_FS = """function(context is Context, queries) {
     var parts = [];
     for (var body in evaluateQuery(context, qAllModifiableSolidBodies())) {
-        const box = evBox3d(context, { "topology" : body, "tight" : true });
+        const bounds = evBox3d(context, { "topology" : body, "tight" : true });
         var circles = {};
         for (var edge in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.EDGE), GeometryType.CIRCLE))) {
             const d = roundToPrecision(2 * evCurveDefinition(context, { "edge" : edge }).radius / millimeter, 3);
@@ -78,8 +78,8 @@ _CHECK_FS = """function(context is Context, queries) {
         parts = append(parts, {
             "volume_mm3" : evVolume(context, { "entities" : body }) / millimeter ^ 3,
             "area_mm2" : evArea(context, { "entities" : qOwnedByBody(body, EntityType.FACE) }) / millimeter ^ 2,
-            "min_mm" : [box.minCorner[0] / millimeter, box.minCorner[1] / millimeter, box.minCorner[2] / millimeter],
-            "max_mm" : [box.maxCorner[0] / millimeter, box.maxCorner[1] / millimeter, box.maxCorner[2] / millimeter],
+            "min_mm" : [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],
+            "max_mm" : [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter],
             "circles_diameter_count" : list
         });
     }
