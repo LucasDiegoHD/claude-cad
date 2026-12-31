@@ -37,6 +37,7 @@ from .builders.components import BUILT_IN
 from .builders.part_lighten import build_part_lighten
 from .builders.relief_layout import generate_relief
 from .builders.transmission import plan_transmission
+from .builders.belts import generate_belts
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .builders.tube_converter import build_tube_converter
@@ -129,6 +130,7 @@ and what was learned about Onshape.
 
 ### Sketching
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
+- generate_belts — belts and chains as smooth loops, from the centers and teeth. The plan is free, 2 calls for each height.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
 - generate_layout — layout (master sketch) of the robot or mechanism, one small sketch for each subject. The plan is free, 1 call for each sketch. Before generate_set.
 - generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
@@ -246,7 +248,7 @@ _MATE_OPTIONS = {
 }
 _LENGTH = {"type": ["number", "string"]}
 _GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set, "generate_layout": generate_layout,
-               "generate_chassis_plate": generate_chassis_plate}
+               "generate_chassis_plate": generate_chassis_plate, "generate_belts": generate_belts}
 _READ_PLATES: dict[tuple, tuple[str, dict]] = {}  # Part Studio -> input and plate of the last lighten_plate plan
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
 _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
@@ -1115,9 +1117,9 @@ async def list_tools() -> list[Tool]:
             inputSchema=_element_schema("Assembly", {
                 "position": {"type": "object", "additionalProperties": _LENGTH,
                              "description": 'Mate name or ID -> value, e.g. {"Stage 1": "385 mm"} or {"Arm": "90 deg"}. Bare = mm for a slider, degrees for a revolute.'},
+                "view": {"type": "string", "description": "Image after the move: iso, right, front... 1 more call."},
             }, ["position"]),
         ),
-                "view": {"type": "string", "description": "Image after the move: iso, right, front... 1 more call."},
         Tool(
             name="check_motion",
             description=(
@@ -1130,10 +1132,10 @@ async def list_tools() -> list[Tool]:
                               "items": {"type": "object", "additionalProperties": _LENGTH},
                               "description": "Each item as in move_mates"},
                 "toleranceMm": {"type": "number", "description": "Overlap to ignore. Default 0.1."},
-            }, ["positions"]),
-        ),
                 "view": {"type": "string", "description": "Image at each position: iso, right, front... 1 more call for each."},
                 "overlaps": {"type": "boolean", "description": "false: only move, and take the images. 4 calls (6 with limits), and 2 for each position. Default true, which also reads the solid of every part."},
+            }, ["positions"]),
+        ),
         Tool(
             name="get_assembly_report",
             description="Mass, center of mass, part list with quantities, parts without mass and mates not OK, at any depth.",
@@ -2819,6 +2821,45 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="generate_belts",
+            description=(
+                "Belts (HTD 5 mm) and chains (#25, #35) as smooth loops around 2 wheels each, without teeth or links, to show the path and "
+                "what it would hit. WITHOUT documentId it sends NOTHING: it returns a drawing, the teeth or links of each loop, and a warning "
+                "when the centers do not fit it. WITH documentId, workspaceId and elementId (only after approval) it creates native sketches "
+                "and extrudes: 1 call for each group of loops with the same heights and width, 1 for each height, 2 for the check. With `assembly` it also "
+                "inserts them there, loose, for 3 more: put each one in the group it moves with. Use the centers that plan_transmission returns."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "plane": {"type": "string", "enum": ["Top", "Right"], "description": "Plane of the wheels. Default Top"},
+                    "loops": {"type": "array", "minItems": 1, "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "type": {"type": "string", "enum": ["belt", "chain"]},
+                            "size": {"type": "string", "enum": ["25", "35"], "description": "Of a chain. Default 25"},
+                            "wheels": {"type": "array", "minItems": 2, "maxItems": 2, "items": {
+                                "type": "object",
+                                "properties": {"at": {"type": "array", "minItems": 2, "maxItems": 2, "items": _LENGTH}, "teeth": {"type": "integer"}},
+                                "required": ["at", "teeth"]}},
+                            "loop": {"type": "integer", "description": "Teeth of the belt or links. Default: the nearest to the centers"},
+                            "width": {**_LENGTH, "description": "Default 9 mm for a belt, and the real one for a chain"},
+                            "z": _HEIGHTS,
+                        },
+                        "required": ["type", "wheels"]}},
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio"},
+                    "existingParts": {"type": "integer", "description": "Parts the Part Studio has before this. Needed with `assembly`"},
+                    "assembly": {"type": "string", "description": "Assembly element ID to insert the loops in"},
+                    "resume": {"type": "object", "description": "`features` of a call that stopped, to go on from there"},
+                },
+                "required": ["name", "loops"],
+            },
+        ),
+        Tool(
             name="generate_tube",
             description=(
                 "Design a drilled rectangular tube, or round spacers (pass `spacers` and no tube size). WITHOUT documentId it sends NOTHING to Onshape: it "
@@ -3585,7 +3626,7 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     return images
 
 
-async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int, components: list[dict], existing: int = 0) -> None:
+async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodies: int, components: list[dict], existing: int = 0, fix: bool = True) -> None:
     """Put every part of a Part Studio in a new assembly, where they are, and the components, locked in one group. 5 calls."""
     document_id, workspace_id, part_studio = where
     done = payload["features"]
@@ -3599,7 +3640,7 @@ async def _assemble(payload: dict, where: tuple[str, str, str], name: str, bodie
         target = (document_id, workspace_id, done["assembly"])
         if "instances" not in done:
             rows = await _add_instances(assembly_manager, *target, [
-                {"partStudioElementId": part_studio, "partId": p["partId"], "fixed": i == 0} for i, p in enumerate(parts)] + components)
+                {"partStudioElementId": part_studio, "partId": p["partId"], "fixed": fix and i == 0} for i, p in enumerate(parts)] + components)
             done["instances"] = [r["instance_id"] for r in rows]
         if "group" not in done:
             result = await apply_assembly_feature_and_check(client, *target, build_mate_group(done["instances"], name))
@@ -6546,6 +6587,9 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     if not resume["layout"]:
                         raise ValueError("`layout` needs `feature`, the id of its sketch. Nothing was sent")
                 images = await _create_features(payload, where, steps, resume, check=name != "generate_layout") or images
+                if name == "generate_belts" and payload["ok"] and arguments.get("assembly"):
+                    payload["features"].update(assembly=arguments["assembly"], group=None)
+                    await _assemble(payload, where, arguments["name"], part["bodies"], [], int(arguments.get("existingParts") or 0), fix=False)
                 if name == "generate_set" and payload["ok"]:
                     await _assemble(payload, where, arguments["name"], part["bodies"], part["components"], int(arguments.get("existingParts") or 0))
             payload["calls_spent"] = client.sent - calls_before
