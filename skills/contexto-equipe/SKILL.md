@@ -46,11 +46,12 @@ da pessoa vence qualquer preferência abaixo.
 | Tubo furado nas duas direções | `generate_tube` com `converter` (Tube Converter) | 5 |
 | Tubo com furo solto, trecho sem furo ou uma direção só | `generate_tube` com `holes` | 4, mais 2 por direção furada |
 | Espaçador | `generate_tube` com `spacers` | 4 |
+| Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
 | Peças que se encaixam | `generate_set` | o plano informa em `calls` |
 | Peça que não cabe nesses | `write_featurescript_feature` | 6 |
 | Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
 
-O plano dos três geradores não gasta nada: refaça quantas vezes precisar. Olhe
+O plano dos geradores não gasta nada: refaça quantas vezes precisar. Olhe
 o desenho antes de mostrar, e leia os avisos.
 
 Peça o link da aba do Part Studio: o endereço já traz os três ids, e achar a
@@ -86,7 +87,7 @@ aba pela API custa uma chamada.
 - `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
   assembly acompanhando o Master Sketch.
 
-Só com testes no computador: espaçador de furo redondo avulso, tubo em pé ou ao
+Só com testes no computador: `generate_chassis_plate`, espaçador de furo redondo avulso, tubo em pé ou ao
 longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
 próprio. Avise a pessoa ao usar um desses pela primeira vez.
 

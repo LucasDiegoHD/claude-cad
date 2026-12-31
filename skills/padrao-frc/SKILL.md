@@ -403,8 +403,12 @@ partida.
   grade. A descrição não diz que componente vai em cada um: pergunte.
 - Não deduza da chapa: altura e parede dos tubos, material, chapas de
   cima, bumper e posição da bateria.
-- `generate_plate` desenha esta chapa sem gastar chamada, mas cota cada furo:
-  são centenas de restrições em um sketch. Ainda não foi criada no Onshape.
+- A chapa sai de `generate_chassis_plate`: o plano não gasta chamada, e cada
+  fileira é um furo com repetição. Ao mudar o quadro, troque também a quantidade
+  em cada repetição: mais 2 furos por polegada.
+- O tubo atravessado precisa ter furos nas fileiras da chapa. Para as fileiras
+  padrão do gerador, ±0.5", use `converter` com `wideFace: CITRUS` no
+  `generate_tube`.
 
 ## 10. No plano
 

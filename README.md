@@ -159,6 +159,7 @@ Roughly 60 tools across these groups:
 | Document | `create_document`, `find_part_studios`, `get_elements` |
 | Plate | `generate_plate` (holes and ribs in, native sketches out; the drawing costs no calls) |
 | Tube | `generate_tube` (section, length and hole grids in, or spacers; native sketches out; the drawing costs no calls) |
+| Swerve chassis plate | `generate_chassis_plate` (frame size, thickness, cross tubes and middle holes in; MK4i corners; the plan costs no calls) |
 | Set | `generate_set` (plates, tubes and spacers from one master sketch, plus the assembly; the plan costs no calls) |
 | Sketch | `create_sketch` (multi-entity), plus rectangle / circle / line / arc / rounded rect primitives |
 | Feature | `create_extrude`, `create_revolve`, `create_thicken`, `create_fillet`, `create_chamfer`, `create_boolean`, `create_linear_pattern`, `create_circular_pattern` |

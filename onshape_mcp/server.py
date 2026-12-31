@@ -31,6 +31,7 @@ from .builders.sketch import SketchBuilder, SketchPlane
 from .builders.plate import expand_plate
 from .builders.plate_layout import generate_plate, plate_steps
 from .builders.set_layout import generate_set
+from .builders.chassis_layout import generate_chassis_plate
 from .builders.tube_layout import generate_tube
 from .builders.tube import expand_tube
 from .builders.tube_converter import build_tube_converter
@@ -124,6 +125,7 @@ and what was learned about Onshape.
 - generate_plate — plate with lightening pockets from holes and ribs. Plan and drawing cost no calls; creates native sketches in 6.
 - generate_tube — drilled rectangular tube, or spacers, same way: the plan is free, native sketches in 4 to 8 calls.
 - generate_set — plates, tubes and spacers that fit together, from one master sketch, with the assembly. The plan is free.
+- generate_chassis_plate — bottom plate of a square MK4i swerve chassis. The plan is free, native features in 10 to 16 calls.
 - create_sketch — multi-primitive sketch. Two modes:
   * coordinate-first (no `id` on entities) — hand-compute positions, fast for 1-3 obvious primitives
   * constraint-first (each entity has an `id`, plus top-level `constraints[]`) — solver-driven, for drawings with tangencies / dimensions / concentricities. 14 constraint types supported.
@@ -234,7 +236,8 @@ _MATE_OPTIONS = {
     "flip": {"type": "boolean", "description": "Inverts the Z axis of the first connector. Use it when the part comes out upside down."},
 }
 _LENGTH = {"type": ["number", "string"]}
-_GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set}
+_GENERATORS = {"generate_plate": generate_plate, "generate_tube": generate_tube, "generate_set": generate_set,
+               "generate_chassis_plate": generate_chassis_plate}
 _GROUPS = {"type": "array", "items": {"type": "string"}, "description": "Ids of the groups of holes it has"}
 _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its bottom. A list makes one copy at each. Default 0"}
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
@@ -2836,6 +2839,52 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="generate_chassis_plate",
+            description=(
+                "Design the bottom plate of a square swerve chassis with SDS MK4i modules: outline with the corner cuts, rows of "
+                "holes on the 4 frame tubes, rows on cross tubes, and the holes of the middle. WITHOUT documentId it sends NOTHING to "
+                "Onshape: it returns a drawing, weight, warnings and `calls`, for the plan the user approves. WITH documentId, "
+                "workspaceId and elementId (only after approval) it creates native, editable features in 10 calls, plus 3 for each "
+                "direction with cross tubes. If it stops midway, call it again with the same input and `resume`.\n\n"
+                "ASK the user in every robot: frame size, thickness, cross tubes (position, width, rows) and what goes in the "
+                "middle, with its holes. Bare numbers are mm; \"0.25 in\" also works. The robot center is on the origin. Changing the "
+                "frame dimension moves the outline and the rows, but the number of holes is the count of each pattern: +2 for each "
+                "inch of frame. Always aluminum. No slots, pockets, frame tubes or other modules."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name of the plate, used in the features"},
+                    "frame": {**_LENGTH, "description": "Outside of the square frame, such as \"27 in\""},
+                    "thickness": _LENGTH,
+                    "tubes": {
+                        "type": "array",
+                        "description": "Cross tubes that lie on the plate, between the frame tubes",
+                        "items": {"type": "object", "required": ["at", "width"], "properties": {
+                            "along": {"type": "string", "enum": ["x", "y"], "description": "Default x"},
+                            "at": {**_LENGTH, "description": "Middle of the tube, from the robot center"},
+                            "width": _LENGTH,
+                            "rows": {"type": "array", "description": "Rows from the middle of the tube. Default: 0 for 1 in wide, -0.5 and 0.5 in for 2 in wide"},
+                        }},
+                    },
+                    "holes": {
+                        "type": "array",
+                        "description": "Holes of the middle, in groups of equal ones. The first of a group is placed from the origin, the others from it.",
+                        "items": {"type": "object", "required": ["id", "diameter", "at"], "properties": {
+                            "id": {"type": "string", "description": "Capital letters only, such as A. Its holes are A1, A2..."},
+                            "diameter": _LENGTH,
+                            "at": {"type": "array", "minItems": 1, "description": "[[x, y], ...]", "items": {"type": "array"}},
+                        }},
+                    },
+                    "resume": {"type": "object", "description": "`features` of an answer that stopped midway"},
+                    "documentId": {"type": "string"},
+                    "workspaceId": {"type": "string"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                },
+                "required": ["name", "frame", "thickness"],
+            },
+        ),
+        Tool(
             name="generate_set",
             description=(
                 "Design plates, tubes and spacers that fit together, from one master sketch on the Top plane. WITHOUT documentId it "
@@ -3307,8 +3356,9 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
 
     A step is a sketch ({key, name, plane, sketch: (entities, constraints)}) or an extrude
     ({key, name, extrude: key of its sketch} with `depth` for a new body, or `cut`: keys of the
-    bodies to cut, all through or by `depth`; `start` is mm above the sketch), or the Tube Converter
-    ({key, name, convert: key of the bar, options, volume: mm3 of the finished tube}). The keys in
+    bodies to cut, all through or by `depth`; `start` is mm above the sketch), a linear pattern
+    ({key, name, pattern: key of the feature, direction, distance, count}), or the Tube Converter
+    ({key, name, convert: key of the bar, options}). A step with `volume` (mm3) must leave a part with it. The keys in
     `resume` exist already. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = dict(resume or {})
@@ -3329,6 +3379,9 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             definition = builder.build()
         elif "convert" in step:
             definition = build_tube_converter(step["name"], done[step["convert"]], step["options"])
+        elif "pattern" in step:
+            direction = re.sub(r"^ext:(\w+)/", lambda m: f"ext:{done[m[1]]}/", step["direction"])
+            definition = LinearPatternBuilder(step["name"], step["distance"], step["count"], direction).add_feature(done[step["pattern"]]).build()
         else:
             cut = {"operation_type": ExtrudeType.REMOVE, "target_feature_ids": [done[k] for k in step["cut"]]} if "cut" in step else {}
             if cut and "depth" not in step:
@@ -3348,11 +3401,11 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
             return []
     images = await _measures_and_image(payload, where)
     measures = payload.get("measures")
-    for step in steps:  # the converter stays green when it finds no bar to convert
-        if "convert" in step and isinstance(measures, list) and not any(
-                abs(m["volume_mm3"] / step["volume"] - 1) < 0.01 for m in measures):
+    for step in steps:  # the converter stays green when it finds no bar, and a pattern can run the wrong way
+        if "volume" in step and isinstance(measures, list) and not any(
+                abs(m["volume_mm3"] / step["volume"] - 1) < 0.001 for m in measures):
             payload.update(ok=False, failed=step["key"],
-                           error_message=f"no part has the volume of the plan, {step['volume']:.0f} mm3: the bar may not be converted")
+                           error_message=f"no part has the volume of the plan, {step['volume']:.0f} mm3: look at the image and at this feature")
     return images
 
 
