@@ -288,9 +288,9 @@ impacto fica cheio. [critério, apoiado em FD 2c/robustness]
 - Raio de canto: 0.15" por padrão. Aceita até 3/32", só com fresa de até 3/16":
   pergunte o diâmetro da fresa. [FD 1b/exercise3, 2C; 2813]
 - Bolsos triangulares: nervuras ligam furo a furo, no caminho da carga.
+  [critério]
 - Furos simétricos pedem nervuras simétricas; assimetria só com motivo escrito no
   plano. `generate_plate` avisa. [equipe, 2026-12-31]
-  [critério]
 - Não alivie a chapa presa contra o tubo, ou deixe 1/16" de material do lado
   do tubo. [FD learning-course/stage1/1c/exercise4]
 - O raio do canto deve ser maior que o raio da fresa. Os exemplos usam
