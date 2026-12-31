@@ -27,7 +27,7 @@ geometria segue a original, a organização da árvore segue o padrão.
   Na dúvida, pergunte.
 - Peça repetida é modelada uma vez. As cópias vão para a Assembly.
 - Uma feature por vez. Depois de cada uma, confira com describe_part_studio
-  (ou com o bloco `changes` da própria resposta) antes da próxima.
+  (ou com `trackChanges: true` na própria chamada) antes da próxima.
 - Medidas que a equipe vai querer mudar viram variáveis numa Variable Studio.
   Não deixe número solto em sketch ou extrude quando ele for uma medida de
   projeto.

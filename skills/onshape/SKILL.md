@@ -303,11 +303,15 @@ After it, do not call `describe_part_studio`, `set_part_properties` or `get_feat
 
 The server stops after 20 calls per run (`ONSHAPE_API_LIMITE`). Only a person raises or resets it. When it stops, report what was spent.
 
-- A tracked feature costs 3 to 5 calls. A sketch costs 1. A view costs 1.
+- A sketch, an extrude or a mirror costs 1 call. `trackChanges: true` adds 2 to
+  4: use it only to find a problem. A view costs 1.
+- Do not make a plane and a sketch for each height. Draw the contours in one
+  or two sketches; `create_extrude` picks one with `regionPoints`, starts it
+  with `startOffset`, and cuts with `THROUGH_ALL` and `targetFeatureIds`.
+- Check once, at the end, with `check_part_studio` (5 calls).
 - Put all the geometry of a sketch in one `create_sketch`.
 - Insert parts with one `add_assembly_instances` (2 calls for any number).
-- Render at milestones, not after each feature. `changes` already shows the
-  volume and faces that moved.
+- Render once, at the end, not after each feature.
 - Read a public library only for the parts you need. Onshape forbids
   automated data gathering from public documents.
 

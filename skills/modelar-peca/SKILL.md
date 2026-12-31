@@ -13,6 +13,11 @@ requisições à API e informe o total no fim. Carregue também a skill
 `onshape`: ela tem as convenções de unidades, planos e verificação. Se a peça
 é de robô FRC, carregue `padrao-frc` antes das perguntas e siga-a no plano.
 
+O caminho padrão é o **modo econômico** (seção 0 de `padrao-frc`): a peça inteira em
+um `write_featurescript_feature`, com as medidas principais como campos. A
+etapa 4 abaixo descreve o **modo completo**, com features nativas, usado só
+quando o usuário pedir.
+
 ## Regras fixas
 
 - **A aprovação explícita do plano de cada peça é obrigatória, mesmo em
@@ -26,9 +31,10 @@ requisições à API e informe o total no fim. Carregue também a skill
 - Peças COTS (parafusos, porcas, rolamentos, motores, perfis de catálogo)
   não são modeladas, só listadas.
 - Medidas que a equipe vai querer mudar viram variáveis numa Variable
-  Studio. Não deixe número solto de projeto em sketch ou extrude.
+  Studio. Não deixe número solto de projeto em sketch ou extrude. No modo
+  econômico, viram campos da feature.
 - Peça repetida é modelada uma vez. As cópias vão para a Assembly.
-- Uma feature por vez, conferida antes da próxima.
+- No modo completo, uma feature por vez, com status OK antes da próxima.
 - Antes da primeira chamada real à API, avise o usuário se ele pediu isso.
 
 ## 1. Entrada
@@ -67,13 +73,20 @@ Apresente:
   qual variável cada medida usa.
 - O que fica de fora (COTS, detalhes cosméticos) e os valores assumidos.
 - Para peça FRC, os itens da seção 10 de `padrao-frc`.
-- Estimativa de requisições (sketch ~3, feature ~5, describe ~6).
+- Modo e estimativa de requisições: econômico, 6 por envio; completo, 1 por
+  sketch ou extrude, 6 para nomes e materiais, 5 para a conferência final.
 - Nome do documento e o texto de registro da etapa 5.
 
 Pergunte: "Aprova este plano para a peça <nome>?" e **pare**. Se o usuário
 pedir mudanças, refaça o plano e pergunte de novo.
 
 ## 4. Modelagem
+
+No modo econômico: confira as contas no computador, escreva o FeatureScript com
+nome, material e origem, envie uma vez e compare `measures` com o plano. Para
+corrigir, envie de novo com o mesmo `fsElementId` e `featureId`.
+
+No modo completo:
 
 1. Se o documento é novo: `create_document` com o nome e a descrição de
    registro. Se já existe: grave o registro com `editar_documento`
@@ -82,8 +95,8 @@ pedir mudanças, refaça o plano e pergunte de novo.
    `get_variables` para conferir.
 3. Para cada feature do plano aprovado:
    - crie a feature;
-   - confira o status OK e o efeito esperado (corpos, volume, faces) no bloco
-     `changes` ou com `describe_part_studio`;
+   - confira o status OK na resposta. As medidas ficam para a conferência
+     única do final; `trackChanges: true` só para achar um problema;
    - se der ERROR ou WARNING, pare e corrija a mesma feature
      (`update_feature` ou `edit_sketch`). Não empilhe features de correção.
      Com `rolled_back: true`, o sketch já foi desfeito: corrija a causa e
@@ -103,14 +116,14 @@ pedir mudanças, refaça o plano e pergunte de novo.
 
 ## 5. Entrega
 
-- `describe_part_studio` com `views: ["iso", "top"]` (ou a vista que mostre
-  melhor a peça). Mostre as imagens.
+- No modo completo, `check_part_studio`: medidas, nomes, materiais e uma imagem.
+  No econômico, a resposta do envio já traz as medidas e a imagem.
 - Tabela de medidas, com tolerância de 0,01 mm:
 
 | Medida | Pedida | Obtida | Diferença |
 |--------|--------|--------|-----------|
 
-  Itens mínimos: caixa envolvente (x, y, z) por `get_bounding_box`, volume,
+  Itens mínimos: caixa envolvente (x, y, z) por `measures`, volume,
   número e diâmetro dos furos, posição dos furos.
 - Para peça FRC, o checklist da seção 11 de `padrao-frc`, item a item.
 - Lista de diferenças e do que ficou de fora.

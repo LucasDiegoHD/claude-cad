@@ -9,6 +9,7 @@ from onshape_mcp import server
 from onshape_mcp.api import client as client_module
 from onshape_mcp.api.client import OnshapeCredentials, OnshapeClient
 from onshape_mcp.api.custom_features import CustomFeatureManager
+from onshape_mcp.api.partstudio import PartStudioManager
 from onshape_mcp.api.rendering import ShadedViewManager
 
 SOURCE = "// Peça\nFeatureScript 2931;\nexport const placa = defineFeature(function(context, id, definition) {});"
@@ -45,6 +46,10 @@ def onshape(monkeypatch):
                 {"key": {"btType": "BTFSValueString", "value": "volume_mm3"}, "value": number(20897)}]}]}}
         elif end == "shadedviews":
             out = {"images": ["iVBORw0KGgo="]}
+        elif end == "bodydetails":
+            out = {"bodies": []}
+        elif "/parts/" in r.url.path:
+            out = []
         elif r.method == "GET":
             out = {"features": [fake.stored]}
         elif "feature" in body:
@@ -56,6 +61,7 @@ def onshape(monkeypatch):
     c = OnshapeClient(OnshapeCredentials(access_key="k", secret_key="s", base_url="https://x"))
     c._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
     monkeypatch.setattr(server, "client", c)
+    monkeypatch.setattr(server, "partstudio_manager", PartStudioManager(c))
     monkeypatch.setattr(server, "custom_feature_manager", CustomFeatureManager(c))
     monkeypatch.setattr(server, "shaded_view_manager", ShadedViewManager(c))
     fake.client = c
@@ -71,7 +77,7 @@ async def call(**extra):
 async def test_create_costs_six_calls_with_check_and_image(onshape):
     payload, images = await call()
     assert payload["ok"] and payload["fs_element_id"] == "FS" and payload["feature_id"] == "F"
-    assert payload["parts"] == [{"volume_mm3": 20897}]
+    assert payload["measures"] == [{"volume_mm3": 20897}]
     assert len(images) == 1
     assert payload["calls_spent"] == len(onshape.requests) == 6
 
@@ -123,3 +129,30 @@ async def test_limit_stops_the_run(onshape, monkeypatch):
 def test_limit_is_20_unless_a_person_changes_it(monkeypatch):
     monkeypatch.delenv("ONSHAPE_API_LIMITE", raising=False)
     assert client_module.api_budget() == 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [
+    {"depth": 5, "startOffset": 20, "regionPoints": [[1, 1, 0]]},
+    {"endType": "THROUGH_ALL", "operationType": "REMOVE", "targetFeatureIds": ["EX"]},
+])
+async def test_extrude_from_the_master_sketch_costs_one_call(onshape, extra):
+    where = {k: ARGS[k] for k in ("documentId", "workspaceId", "elementId")}
+    out = await server.call_tool("create_extrude", {**where, "sketchFeatureId": "SK", **extra})
+    assert json.loads(out[0].text)["ok"], out[0].text
+    assert len(onshape.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_extrude_without_depth_costs_nothing(onshape):
+    where = {k: ARGS[k] for k in ("documentId", "workspaceId", "elementId")}
+    out = await server.call_tool("create_extrude", {**where, "sketchFeatureId": "SK"})
+    assert "depth is required" in out[0].text and onshape.requests == []
+
+
+@pytest.mark.asyncio
+async def test_final_check_costs_five_calls(onshape):
+    where = {k: ARGS[k] for k in ("documentId", "workspaceId", "elementId")}
+    out = await server.call_tool("check_part_studio", where)
+    assert json.loads(out[0].text)["measures"] == [{"volume_mm3": 20897}]
+    assert len(out) == 2 and len(onshape.requests) == 5

@@ -18,6 +18,36 @@ Cada regra traz a fonte entre colchetes:
 - [Simplex]: robô nacional do time, documento `b58468f70741a060a078afef`.
 - [critério]: escolha nossa, sem fonte externa. A equipe pode mudar.
 
+## 0. Modo econômico e modo completo
+
+As chamadas à API têm cota anual. [equipe, 2026-12-30]
+
+- **Econômico, o padrão:** a peça ou o conjunto inteiro sai em um FeatureScript,
+  com `write_featurescript_feature`. O usuário edita pelos campos. Não crie
+  sketch, plano nem variável no Onshape: limites e vizinhos vão no desenho do
+  plano, e as regras de `Master Sketch` abaixo não se aplicam.
+- **Completo, só quando o usuário pedir:** sketches e extrudes nativos, para
+  quem vai estudar ou editar a peça à mão.
+
+Diga no plano qual modo será usado. As regras de engenharia (furos, bordas,
+raios, espessura, alívio) valem nos dois.
+
+No modo completo:
+
+- **Até 2 sketches por conjunto**, um por vista, com limites, vizinhos e todos
+  os contornos de peça. Contornos que se cruzam dividem as regiões: evite, ou
+  marque um ponto em cada pedaço.
+- **Nenhum plano extra.** A altura vem de `startOffset`; o contorno, de
+  `regionPoints`. Sketch ou plano a mais só com o motivo escrito no plano.
+- Corte com `THROUGH_ALL` leva sempre `targetFeatureIds`, para não furar a peça
+  vizinha.
+- O que é igual ou simétrico é feito uma vez e espelhado.
+- Confira posições, folgas e regiões no papel antes de enviar. Apagar e
+  refazer foi o que mais gastou.
+- Nome e material de todas as peças vão num FeatureScript só, no fim, com
+  `setProperty` e `qCreatedBy(makeId("<id do extrude>"), EntityType.BODY)`.
+- Uma conferência no final, com `check_part_studio`.
+
 ## 1. Uma peça, um corpo
 
 Esta é a regra mais importante.
@@ -64,10 +94,10 @@ plano, responda; se não souber, pergunte ao usuário:
    deslocamento lateral) e mostre os números no plano, para o usuário
    confirmar. Sem essa medida, pergunte; não centralize por falta de dado.
    [equipe, 2026-12-30]
-2. `Master Sketch`, **sempre, mesmo para uma peça só** [equipe, 2026-12-30]:
-   um conjunto de sketches, descrito em "Como montar o Master Sketch".
-3. Um sketch mestre por peça, com um extrude. Os exemplos fazem assim: um
-   sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
+2. `Master Sketch`, no modo completo, mesmo para uma peça só: até 2 sketches,
+   descritos em "Como montar o Master Sketch". [equipe, 2026-12-30]
+3. Um extrude por peça, a partir do `Master Sketch`. Os exemplos fazem
+   parecido: um sketch rico, uma feature. [2A "Plate Main Sketch", 2C "Main Plate Master"]
 4. Peças que dependem da primeira: segunda chapa, gusset, espaçador "até a
    face". [2C]
 5. Alívio de peso e fillets por último. [2C]
@@ -78,11 +108,12 @@ Fontes [Simplex]: Part Studios "PS DriveTrain Nacional", "PS SuperEstrutura
 Nacional" e "PS Shooter" do time. Esse robô cabe em 360 mm: copie o método,
 não as medidas.
 
-- **Vários sketches, um por assunto**, com nome e pasta. Nunca um sketch só
-  com tudo. [FD best-practices/master-sketch-setup] [Simplex]
-- Ordem:
+- **Até 2 sketches, um por vista**, com nome. [equipe, 2026-12-30] O FRCDesign
+  e o Simplex separam um sketch por assunto; a equipe junta por causa da cota.
+- O que entra, nesta ordem, só o que a peça precisa:
   1. Limites, só com linhas de construção, em **três vistas**: base (Top),
-     longitudinal (Right) e transversal (Front), centrados na origem.
+     longitudinal (Right) e transversal (Front), centrados na origem. No
+     sketch, use as vistas escolhidas; mostre a terceira no plano.
      [Simplex "Limite Base", "Limite Longitudinal", "Limite Transversal"]
      Inclua configuração inicial, altura e extensão. [FD best-practices/master-sketch-setup]
   2. Drivetrain, lateral e de cima: tubos, rodas, bumper.
@@ -98,7 +129,7 @@ não as medidas.
   estendida, lateral recolhida e frontal com todos os tubos.
   [FD stage2/2d/layout-sketch] Pivô: círculo de construção com o alcance.
   [FD best-practices/master-sketch-setup]
-- **Cada sketch se prende ao anterior por constraint**, não por número
+- **Cada parte se prende à anterior por constraint**, não por número
   repetido: limites na origem, drivetrain nos limites, caminho no
   drivetrain, chapa no mecanismo. Assim, mudar um limite move tudo.
   [Simplex] Use as referências `ext:origin` e
@@ -109,8 +140,9 @@ não as medidas.
 - Sketch totalmente definido. [FD stage1/1d/layout-sketch]
 - Leia as medidas do CAD do robô; o que não existir lá, pergunte. Limites de
   regra são da temporada: confirme com o usuário e use variável.
-- Sem contorno de chapa, gusset ou furo de fixação.
-  [FD best-practices/master-sketch-setup]
+- Contornos de chapa, gusset e furos entram no mesmo sketch. Limites e
+  vizinhos ficam em linha de construção, para não criar regiões.
+  [equipe, 2026-12-30]
 - Peça isolada: limites, drivetrain e o mecanismo onde ela prende bastam.
   [critério] Se o mecanismo se move, mostre os dois extremos.
 
@@ -252,7 +284,8 @@ Acrescente ao plano da peça:
 - Função em uma frase e as respostas da seção 2.
 - Posição do mecanismo no robô, com os números e de onde vieram.
 - Que outras peças vão nesse Part Studio, agora ou depois.
-- Quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
+- O modo (econômico ou completo) e quantas chamadas deve gastar.
+- No modo completo, quais sketches formam o `Master Sketch`, o que cada um mostra e de onde veio cada limite.
 - Bolsos de alívio: quantos, onde, nervura, raio e massa antes e depois.
 - Peças distintas e quantidade de cada uma.
 - Processo, material e espessura.
@@ -263,17 +296,19 @@ Acrescente ao plano da peça:
 
 Confira no modelo, não de memória. Comece por `check_part_studio`, que confere
 sozinho nomes, status, material, número de peças e diâmetros. O resto é com
-você. Mostre o resultado item a item:
+você. Mostre o resultado item a item. No modo econômico, pule os itens de
+sketch e de `test_variable`:
 
 - [ ] Corpos no Part Studio = peças distintas + espelhadas
-      (`describe_part_studio`, seção BODIES).
+      (`check_part_studio`).
 - [ ] Nenhum sketch ou feature com ERROR ou WARNING.
 - [ ] Nenhuma feature com nome padrão; nenhum corpo ou sketch de teste.
 - [ ] Todo furo está na tabela da seção 5 ou justificado no plano.
 - [ ] Material além da borda de cada furo #10 ≥ 0.25".
 - [ ] Contorno externo sem canto vivo.
-- [ ] Os sketches do `Master Sketch` vêm antes das peças: limites nas três
-      vistas, drivetrain e mecanismo, com os extremos do movimento.
+- [ ] No máximo 2 sketches e nenhum plano extra, ou o motivo está no plano.
+- [ ] O `Master Sketch` vem antes das peças e mostra limites, drivetrain e
+      mecanismo, com os extremos do movimento.
 - [ ] A peça está na posição que ocupa no robô.
 - [ ] `test_variable` feito nas variáveis de posição e de tamanho, com um
       valor de cada lado do atual. A que só move a peça dá `same_shape: true`.

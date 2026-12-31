@@ -349,7 +349,11 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="create_extrude",
-            description="Create an extrude feature from a sketch",
+            description=(
+                "Extrude a sketch, or only some of its regions. One master sketch can feed many "
+                "parts and heights: pick the contour with `regionPoints` and the height with "
+                "`startOffset`, instead of a new plane and a new sketch. Costs 1 call."
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -396,18 +400,38 @@ async def list_tools() -> list[Tool]:
                     },
                     "endType": {
                         "type": "string",
-                        "enum": ["BLIND", "SYMMETRIC"],
+                        "enum": ["BLIND", "SYMMETRIC", "THROUGH_ALL"],
                         "description": (
                             "End condition. BLIND: extrude one direction, `depth` is the "
                             "length. SYMMETRIC: extrude both sides of the sketch plane, "
                             "`depth` is the TOTAL length (depth/2 each side). Use SYMMETRIC "
                             "to avoid building two mirrored BLIND extrudes for features that "
-                            "should straddle their sketch plane."
+                            "should straddle their sketch plane. THROUGH_ALL: both sides without end, "
+                            "for cuts; `depth` is not used. It cuts every body in the way: with more "
+                            "than one part, pass targetFeatureIds."
                         ),
                         "default": "BLIND",
                     },
+                    "startOffset": {
+                        "type": ["number", "string"],
+                        "description": "Distance from the sketch plane to where the extrude starts. Replaces an offset plane. Measured along the sketch normal, even with oppositeDirection; negative goes the other way. Same units as depth.",
+                    },
+                    "regionPoints": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                        "description": "World points [x, y, z] in mm, on the sketch plane, one inside each region to extrude. Sketch (u, v) is [u, v, 0] on Top, [u, 0, v] on Front, [0, u, v] on Right. Lines that cross split a region: give a point for each piece. Default: all regions.",
+                    },
+                    "targetFeatureIds": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "For ADD, REMOVE and INTERSECT: touch only the bodies made by these features. Default: every body.",
+                    },
+                    "trackChanges": {
+                        "type": "boolean",
+                        "description": "Also return volume and faces that moved. 2 to 4 calls more. Default false: check once at the end with check_part_studio.",
+                    },
                 },
-                "required": ["documentId", "workspaceId", "elementId", "sketchFeatureId", "depth"],
+                "required": ["documentId", "workspaceId", "elementId", "sketchFeatureId"],
             },
         ),
         Tool(
@@ -1141,7 +1165,9 @@ async def list_tools() -> list[Tool]:
             description=(
                 "Delivery check of a Part Studio: features not OK, default or test names, "
                 "suppressed features, number of parts, part names, materials, and hole "
-                "diameters against the FRC table. Run it before you call a part done."
+                "diameters against the FRC table. Also returns volume, area and box of each part "
+                "and one iso image. Run it once, at the end, instead of a check after each "
+                "feature. 5 calls."
             ),
             inputSchema={
                 "type": "object",
@@ -3031,6 +3057,18 @@ def _feature_apply_json(
 _STANDARD_PLANE_IDS = frozenset({"JCC", "JDC", "JEC"})
 
 
+async def _measures_and_image(payload: dict, where: tuple[str, str, str]) -> list[ImageContent]:
+    """Put the measures of each body in `payload` and return one iso image. 2 calls."""
+    try:
+        payload["measures"] = await custom_feature_manager.check(*where)
+        view = (await shaded_view_manager.render_part_studio_views(*where, views=["iso"]))[0]
+        return [ImageContent(type="image", mimeType="image/png",
+                             data=base64.b64encode(get_image(view.image_id)).decode("ascii"))]
+    except Exception as e:  # the model is already changed or checked: keep the rest of the answer
+        payload["check_error"] = str(e)
+        return []
+
+
 async def _sketch_is_on_face(
     document_id: str,
     workspace_id: str,
@@ -3446,7 +3484,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             except KeyError:
                 return [TextContent(type="text", text=_exception_json(
                     ValueError(
-                        f"Invalid endType {raw_end!r}; must be BLIND | SYMMETRIC"
+                        f"Invalid endType {raw_end!r}; must be BLIND | SYMMETRIC | THROUGH_ALL"
                     ),
                     tool_name=name,
                 ))]
@@ -3471,7 +3509,11 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             force_flag = arguments.get("forceOppositeDirection")  # explicit override
             opp = bool(opp_raw) if opp_raw is not None else False
             notes: list[str] = []
-            if op_type == ExtrudeType.REMOVE and force_flag is None:
+            if end_type != ExtrudeEndType.THROUGH_ALL and "depth" not in arguments:
+                return [TextContent(type="text", text=_exception_json(
+                    ValueError("depth is required unless endType is THROUGH_ALL"), tool_name=name))]
+            # A cut to both sides has no wrong direction, so it skips the lookup, which costs a call.
+            if op_type == ExtrudeType.REMOVE and force_flag is None and end_type == ExtrudeEndType.BLIND:
                 on_face = await _sketch_is_on_face(
                     arguments["documentId"],
                     arguments["workspaceId"],
@@ -3502,8 +3544,11 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 operation_type=op_type,
                 opposite_direction=opp,
                 end_type=end_type,
+                start_offset=arguments.get("startOffset"),
+                region_points=arguments.get("regionPoints"),
+                target_feature_ids=arguments.get("targetFeatureIds"),
             )
-            extrude.set_depth(arguments["depth"], variable_name=arguments.get("variableDepth"))
+            extrude.set_depth(arguments.get("depth", 1), variable_name=arguments.get("variableDepth"))
 
             result = await apply_feature_and_check(
                 client,
@@ -3511,7 +3556,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["workspaceId"],
                 arguments["elementId"],
                 extrude.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(
                 result, tool_name=name, notes=notes,
@@ -3547,7 +3592,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 arguments["workspaceId"],
                 arguments["elementId"],
                 {"feature": thicken.build()},
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except KeyError:
@@ -4499,7 +4544,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                                      feature_ids=arguments.get("featureIds"),
                                      operation=arguments.get("operationType", "NEW"),
                                      name=arguments.get("name") or "Mirror"),
-                        track_changes=True)
+                        track_changes=bool(arguments.get("trackChanges", False)))
                 return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
             if name == "get_mate_values":
                 payload["mates"] = values_for_reading(await MateDriver(client, where).read())
@@ -4543,10 +4588,10 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     arguments["elementId"], arguments["instances"],
                 )
             elif name == "check_part_studio":
-                payload.update(await _check_part_studio(
-                    client, arguments["documentId"], arguments["workspaceId"],
-                    arguments["elementId"], arguments.get("expectedParts"),
-                ))
+                where = (arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
+                payload.update(await _check_part_studio(client, *where, arguments.get("expectedParts")))
+                images = await _measures_and_image(payload, where)
+                return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
             else:
                 await assembly_manager.delete_instance(
                     arguments["documentId"], arguments["workspaceId"],
@@ -4988,7 +5033,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 fillet.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except httpx.HTTPStatusError as e:
@@ -5009,7 +5054,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 chamfer.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except KeyError:
@@ -5040,7 +5085,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 shell.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except httpx.HTTPStatusError as e:
@@ -5102,7 +5147,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 revolve.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except KeyError:
@@ -5135,7 +5180,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 pattern.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except httpx.HTTPStatusError as e:
@@ -5158,7 +5203,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 pattern.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except httpx.HTTPStatusError as e:
@@ -5179,7 +5224,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                 client,
                 arguments["documentId"], arguments["workspaceId"], arguments["elementId"],
                 boolean.build(),
-                track_changes=bool(arguments.get("trackChanges", True)),
+                track_changes=bool(arguments.get("trackChanges", False)),
             )
             return [TextContent(type="text", text=_feature_apply_json(result, tool_name=name))]
         except KeyError:
@@ -5910,14 +5955,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             images = []
             if apply.ok and arguments.get("check", True):
                 where = (arguments["documentId"], arguments["workspaceId"], arguments["elementId"])
-                try:
-                    payload["parts"] = await custom_feature_manager.check(*where)
-                    view = (await shaded_view_manager.render_part_studio_views(*where, views=["iso"]))[0]
-                    images.append(ImageContent(
-                        type="image", mimeType="image/png",
-                        data=base64.b64encode(get_image(view.image_id)).decode("ascii")))
-                except Exception as e:  # the feature is already in the model: keep its ids in the answer
-                    payload["check_error"] = str(e)
+                images = await _measures_and_image(payload, where)
             payload["calls_spent"] = client.sent - calls_before
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str)), *images]
         except httpx.HTTPStatusError as e:

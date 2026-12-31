@@ -322,3 +322,44 @@ class TestExtrudeBuilder:
         # -5 mm = -0.005 m
         assert depth_param["value"] == pytest.approx(-0.005)
         assert depth_param["expression"] == "-5 mm"
+
+
+class TestOneSketchManyParts:
+    """One master sketch feeds many parts: region, start and scope of each extrude."""
+
+    @staticmethod
+    def _params(**kwargs):
+        built = ExtrudeBuilder(sketch_feature_id="SK", **kwargs).build()
+        return {p["parameterId"]: p for p in built["feature"]["parameters"]}
+
+    def test_plain_extrude_sends_nothing_new(self):
+        assert set(self._params()) == {"entities", "operationType", "depth", "oppositeDirection", "symmetric"}
+
+    def test_start_offset_keeps_sign_and_unit(self):
+        p = self._params(start_offset="-0.5 in")
+        assert p["startOffset"]["value"] is True and p["startOffsetBound"]["value"] == "BLIND"
+        assert p["startOffsetDistance"]["expression"] == "-0.5 in"
+        assert p["startOffsetDistance"]["value"] == pytest.approx(-0.0127)
+
+    def test_start_offset_zero_is_sent(self):
+        assert "startOffset" in self._params(start_offset=0)
+
+    def test_region_points_pick_regions(self):
+        query = self._params(region_points=[[1, 2, 0], [3.5, 0, 0]])["entities"]["queries"][0]["queryString"]
+        region = 'qSketchRegion(makeId("SK"), false)'
+        assert query == (f"query = qUnion([qContainsPoint({region}, vector(1.0, 2.0, 0.0) * millimeter), "
+                         f"qContainsPoint({region}, vector(3.5, 0.0, 0.0) * millimeter)]);")
+        with pytest.raises(ValueError, match="x, y, z"):
+            self._params(region_points=[[1, 2]])
+
+    def test_through_all_cuts_both_sides_of_the_target_only(self):
+        p = self._params(end_type=ExtrudeEndType.THROUGH_ALL, operation_type=ExtrudeType.REMOVE,
+                         target_feature_ids=["EX"])
+        assert p["endBound"]["value"] == "THROUGH_ALL" and p["symmetric"]["value"] is True
+        assert p["defaultScope"]["value"] is False
+        assert p["booleanScope"]["queries"][0]["queryString"] == (
+            'query = qUnion([qCreatedBy(makeId("EX"), EntityType.BODY)]);')
+
+    def test_target_needs_a_boolean_operation(self):
+        with pytest.raises(ValueError, match="ADD, REMOVE"):
+            self._params(target_feature_ids=["EX"])
