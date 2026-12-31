@@ -1,12 +1,11 @@
 {
   "name": "jarvis-onshape-mcp",
-  "version": "1.3.0",
-  "description": "Jarvis Onshape MCP \u2014 let Claude drive real Onshape CAD. Sketches, extrudes, fillets, mates, parametric iteration, FeatureScript custom features. Includes the vision-decomposition skill (zoom-and-describe a reference image into a structured feature tree before building) and side-by-side reference comparison tool. Structured truth-telling on every mutation.",
+  "description": "Jarvis Onshape MCP — let Claude drive real Onshape CAD. Sketches, extrudes, fillets, mates, parametric iteration, FeatureScript custom features. Includes the vision-decomposition skill (zoom-and-describe a reference image into a structured feature tree before building) and side-by-side reference comparison tool. Structured truth-telling on every mutation.",
   "author": {
     "name": "Reshef Elisha",
     "url": "https://github.com/ReshefElisha"
   },
-  "repository": "https://github.com/ReshefElisha/jarvis-onshape-mcp",
+  "repository": "https://github.com/LucasDiegoHD/claude-cad",
   "license": "MIT",
   "keywords": [
     "jarvis",
@@ -23,15 +22,21 @@
   "userConfig": {
     "ONSHAPE_API_KEY": {
       "type": "string",
-      "title": "Onshape API Key",
-      "description": "Onshape API access key. Get one at https://dev-portal.onshape.com/ (the 'Access Key' value when you create an API key pair).",
+      "title": "Onshape: Access Key",
+      "description": "Chave de acesso criada em https://dev-portal.onshape.com/. Cada pessoa usa a sua. Pode ficar vazia para usar só os planos e desenhos.",
       "sensitive": true
     },
     "ONSHAPE_API_SECRET": {
       "type": "string",
-      "title": "Onshape API Secret",
-      "description": "Onshape API secret key (the 'Secret Key' shown once when you create the API key pair).",
+      "title": "Onshape: Secret Key",
+      "description": "Chave secreta, mostrada uma única vez ao criar o par.",
       "sensitive": true
+    },
+    "LIGAR_API": {
+      "type": "boolean",
+      "title": "Ligar a API do Onshape",
+      "description": "Ligada, o Claude cria peças no Onshape depois da sua aprovação e gasta a cota anual da sua conta. Desligada, só faz planos e desenhos.",
+      "default": false
     }
   },
   "mcpServers": {
@@ -45,7 +50,8 @@
       ],
       "env": {
         "ONSHAPE_API_KEY": "${user_config.ONSHAPE_API_KEY}",
-        "ONSHAPE_API_SECRET": "${user_config.ONSHAPE_API_SECRET}"
+        "ONSHAPE_API_SECRET": "${user_config.ONSHAPE_API_SECRET}",
+        "ONSHAPE_API_OPCAO": "${user_config.LIGAR_API}"
       }
     }
   }

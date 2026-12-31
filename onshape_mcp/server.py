@@ -106,6 +106,9 @@ ToolSearch before calling). Use `describe_part_studio` as your verification
 loop after every mutation — it returns topology + multi-view renders in one
 call.
 
+FRC robot work: load the skill `contexto-equipe` first. It has what the team decided
+and what was learned about Onshape.
+
 ## Tool index
 
 ### Documents

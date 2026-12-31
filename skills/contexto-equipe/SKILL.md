@@ -1,0 +1,97 @@
+---
+name: contexto-equipe
+description: O que o Claude já aprendeu modelando com a equipe no Onshape. Preferências decididas pelo mentor, forma de trabalhar, qual gerador usar e quanto custa, limites e erros conhecidos da API do Onshape e o que foi ou não testado de verdade. Carregue no início de qualquer trabalho de CAD da equipe, antes de padrao-frc, modelar-peca ou recriar-peca.
+---
+
+# Contexto da equipe
+
+Regras de engenharia e suas fontes ficam em `padrao-frc`; convenções do
+Onshape, em `onshape`. Aqui fica o que veio do trabalho com a equipe. O pedido
+da pessoa vence qualquer preferência abaixo.
+
+## Como trabalhar
+
+- Mostre o plano de cada peça ou conjunto e espere a aprovação explícita. Vale
+  também em execução sem acompanhamento.
+- Fale em português simples: quem pede pode não programar. Diga onde clicar.
+- Antes de gastar, diga quantas chamadas vai usar. Depois, quantas usou.
+- Não automatize o navegador nem a sessão do Onshape. Não apague nem
+  compartilhe documentos. Não ligue a API nem aumente o limite de chamadas.
+- Chaves nunca vão no chat nem no código.
+- Peça vinda de outra equipe: registre a equipe e o link de origem. Aprenda o
+  estilo e as medidas; não copie a peça.
+- Separe o que foi testado do que não foi, e diga o que a descrição não
+  permite saber.
+
+## Preferências
+
+- Peça que a equipe vai editar, e todo conjunto, tem sketches nativos. Sketch
+  preto (totalmente definido), com cotas que movem o resto.
+- Conjunto nasce de um Master Sketch.
+- Só furo passante. Não proponha escareado.
+- Alívio de peso em toda chapa de alumínio, simétrico quando os furos são
+  simétricos. Ofereça as três larguras de nervura no plano.
+- Espaçador avulso: um de cada medida, e as cópias no assembly. Em conjunto do
+  `generate_set`: um em cada furo.
+- Tubo: pergunte a especificação antes do plano.
+- Motor, rolamento, bloco e engrenagem vêm da biblioteca do FRCDesign.
+- O diâmetro da fresa ainda não foi definido: o raio de canto fica em 0.15".
+
+## Qual ferramenta usar
+
+| Pedido | Ferramenta | Chamadas para criar |
+|---|---|---|
+| Chapa, gusset, suporte plano | `generate_plate` | 6 |
+| Tubo furado | `generate_tube` | 4, mais 2 por direção furada |
+| Espaçador | `generate_tube` com `spacers` | 4 |
+| Peças que se encaixam | `generate_set` | o plano informa em `calls` |
+| Peça que não cabe nesses | `write_featurescript_feature` | 6 |
+| Peça de CAD público, sem API | `docs/peca-publica-passo-a-passo.md` | 0 |
+
+O plano dos três geradores não gasta nada: refaça quantas vezes precisar. Olhe
+o desenho antes de mostrar, e leia os avisos.
+
+Peça o link da aba do Part Studio: o endereço já traz os três ids, e achar a
+aba pela API custa uma chamada.
+
+## Onshape: o que já deu errado
+
+- **`429 Too Many Requests`** não é a cota anual: é um limite por tempo, e a
+  mensagem diz quantos minutos esperar. Chamada recusada não conta na cota.
+  Não insista antes do prazo. É comum na leitura de medidas que os geradores
+  fazem no fim; nesse caso eles conferem pelo volume.
+- **Totalmente definido** não aparece na resposta. Peça à pessoa que abra os
+  sketches e diga se as linhas estão pretas.
+- **Parou no meio:** mande `resume` ao `generate_set`. Se uma feature ficou
+  vermelha, a pessoa a apaga antes, e ela sai do `resume`.
+- **Parâmetro novo de feature nativa:** confira no código-fonte padrão do
+  Onshape se ele tem valor inicial. `startOffset` falhou, sem mensagem, por
+  faltar `startOffsetOppositeDirection`.
+- **FeatureScript:** use só letras sem acento nos nomes de funções e campos. Um
+  `ç` impediu a feature de aparecer.
+- **Variável:** o Variable Studio precisa ser inserido no Part Studio, acima da
+  feature, para `#nome` funcionar.
+- **Depois de atualizar o plugin,** a pessoa roda `/reload-plugins` e, se a
+  ferramenta nova não aparecer, `/mcp`.
+
+## Testado de verdade no Onshape (2026-12-31)
+
+- `generate_plate`: placa com alívio, bolsos acompanhando o furo movido.
+- `generate_tube`: tubo 2" x 1" com 78 furos e espaçador sextavado.
+- `generate_set`: duas placas, um tubo ao longo de X e quatro espaçadores, com
+  assembly acompanhando o Master Sketch.
+
+Só com testes no computador: espaçador de furo redondo avulso, tubo em pé ou ao
+longo de Y, espaçador sextavado em conjunto e placa de conjunto com contorno
+próprio. Avise a pessoa ao usar um desses pela primeira vez.
+
+Nenhum gerador calcula resistência.
+
+## Quando a pessoa corrigir algo
+
+Se a correção vale para a equipe toda, e não só para esta peça, escreva a regra
+em uma ou duas linhas, com a data, e ofereça para acrescentar aqui ou em
+`padrao-frc`. A pasta do plugin instalado é trocada a cada atualização: a regra
+só chega aos outros mentores pelo repositório. Sem acesso a ele, entregue o
+texto pronto para mandar a quem cuida do plugin. Nunca inclua nome, e-mail,
+chave ou link particular.

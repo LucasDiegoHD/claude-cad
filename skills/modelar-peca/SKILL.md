@@ -11,7 +11,7 @@ Entrada: a descrição da peça, em texto, e o documento de destino. O fluxo
 tem cinco etapas e uma parada obrigatória para aprovação. Conte as
 requisições à API e informe o total no fim. Carregue também a skill
 `onshape`: ela tem as convenções de unidades, planos e verificação. Se a peça
-é de robô FRC, carregue `padrao-frc` antes das perguntas e siga-a no plano.
+é de robô FRC, carregue `contexto-equipe` e `padrao-frc` antes das perguntas e siga-as no plano.
 
 Chapa, gusset e suporte plano saem de `generate_plate`: o desenho do plano não gasta
 chamada, e a peça nasce com sketches nativos. Tubo furado e espaçador saem de `generate_tube`, do mesmo jeito. Placas, tubos e espaçadores que se encaixam saem juntos de `generate_set`, com o assembly. Para o resto, o caminho padrão é o **modo econômico** (seção 0 de `padrao-frc`): a peça inteira em

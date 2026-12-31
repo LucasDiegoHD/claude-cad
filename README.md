@@ -55,17 +55,20 @@ benchmark data behind that workflow.
 
 ## Install
 
+**Mentores: sigam o [INSTALAR.md](INSTALAR.md), passo a passo, em português.**
+
 ```
-/plugin install github:ReshefElisha/jarvis-onshape-mcp
+/plugin marketplace add LucasDiegoHD/claude-cad
+/plugin install jarvis-onshape-mcp@jarvis-onshape-mcp
 ```
 
-Claude Code will prompt you for:
+This is a fork of [ReshefElisha/jarvis-onshape-mcp](https://github.com/ReshefElisha/jarvis-onshape-mcp).
+The original does not have the plate, tube and set generators.
 
-- `ONSHAPE_API_KEY` — the "Access Key" from the Onshape developer portal.
-- `ONSHAPE_API_SECRET` — the "Secret Key" shown once when you create the key pair.
-
-Get a key pair at [dev-portal.onshape.com](https://dev-portal.onshape.com/).
-Both values are stored in the OS keychain and never written to disk in plaintext.
+Claude Code asks for an Onshape key pair, from
+[dev-portal.onshape.com](https://dev-portal.onshape.com/), and keeps it in its
+credential store. The API starts off: plans and drawings work without it, and
+the option "Ligar a API do Onshape" turns it on.
 
 ### Requirements
 
@@ -110,6 +113,13 @@ Plugin skills auto-discovered by Claude Code:
 - `skills/modelar-peca/SKILL.md` — chat de modelagem: o mentor descreve uma
   peça e indica o documento; o Claude pergunta o que falta, mostra o plano,
   espera aprovação, modela e devolve imagens e medidas.
+
+- `skills/comecar/SKILL.md` — primeiro uso: confere a instalação sem gastar
+  chamadas e mostra uma placa de exemplo. `/jarvis-onshape-mcp:comecar`.
+
+- `skills/contexto-equipe/SKILL.md` — o que o Claude já aprendeu trabalhando
+  com a equipe: preferências, escolha da ferramenta, erros do Onshape e o que
+  foi testado de verdade.
 
 - `skills/padrao-frc/SKILL.md` — padrão de projeto FRC com regras numéricas e
   fonte de cada uma. `modelar-peca` e `recriar-peca` seguem esse padrão no

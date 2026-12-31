@@ -16,13 +16,16 @@ from .usage import record_call
 
 API_OFF = (
     "A API do Onshape está desligada: nada foi enviado. A cota é anual e a equipe trabalha pelo navegador, "
-    "com FeatureScript (docs/peca-publica-passo-a-passo.md). Só uma pessoa pode ligar, com a variável de "
-    "ambiente ONSHAPE_API=ligada na configuração do servidor."
+    "com FeatureScript (docs/peca-publica-passo-a-passo.md). Só uma pessoa pode ligar: em /plugin, na aba Installed, "
+    "abra o plugin, marque \"Ligar a API do Onshape\" e reconecte em /mcp. A variável de ambiente ONSHAPE_API=ligada "
+    "também liga."
 )
 
 
 def api_enabled() -> bool:
-    return os.environ.get("ONSHAPE_API", "").strip().lower() == "ligada"
+    """ONSHAPE_API wins; without it, the option of the plugin decides."""
+    switch = os.environ.get("ONSHAPE_API", "").strip().lower()
+    return switch == "ligada" if switch else os.environ.get("ONSHAPE_API_OPCAO", "").strip().lower() == "true"
 
 
 def api_budget() -> int:
