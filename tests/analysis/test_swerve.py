@@ -1,0 +1,63 @@
+"""What enters an MK4i is refused, and the frame tubes stop before it."""
+
+import json
+
+import pytest
+
+from onshape_mcp import server
+from onshape_mcp.analysis.collision import IDENTITY, MeshStore, overlap
+from onshape_mcp.analysis.plan_check import check_plan, prism
+from onshape_mcp.analysis.swerve import swerve_solids
+from onshape_mcp.builders.chassis_layout import _outline, generate_chassis_plate
+from onshape_mcp.builders.plate_layout import _polyline
+from onshape_mcp.builders.set_layout import generate_set
+from onshape_mcp.builders.tube_layout import odd_section
+
+FRAME = {"frame": "27 in"}
+BEAM = {"name": "Tubo", "width": "1 in", "height": "2 in", "wall": "0.125 in", "z": "1.75 in"}
+
+
+def _old_frame(**swerve):  # the tubes of the first robot: 25 in, from side to side
+    return {"name": "Q", "holes": [{"id": "A", "diameter": 5, "at": [[0, -330.2]]}], **swerve, "tubes": [
+        {**BEAM, "at": [-317.5, -342.9], "length": "25 in", "holes": ["A"]}, {**BEAM, "name": "Outro", "at": [-317.5, 317.5], "length": "25 in"}]}
+
+
+def test_a_tube_that_reaches_the_corner_is_refused():
+    assert not generate_set(_old_frame())["report"]["swerve_checked"]
+    with pytest.raises(ValueError, match="inside the swerve: Tubo entra no swerve trás .*giro da roda"):
+        generate_set(_old_frame(swerve=FRAME))
+
+
+@pytest.mark.parametrize("frame, length", [("27 in", 18.5), ("30 in", 21.5), ("24 in", 15.5)])
+def test_the_chassis_gives_tubes_that_fit_any_frame(frame, length):
+    out = generate_chassis_plate({"name": "Chapa", "frame": frame, "thickness": 4, "tubes": [{"at": 0, "width": "2 in"}]})["report"]
+    assert [(r["length_in"], r["quantity"]) for r in out["cut_list"]] == [(length, 4), (pytest.approx(length + 6.5), 1)]
+    made = generate_set(json.loads(json.dumps(out["tubes_set"])))["report"]
+    assert made["swerve_checked"] and made["bodies"] == 5
+
+
+@pytest.mark.parametrize("half", [254.0, 342.9, 400.0])
+def test_our_bottom_plate_clears_the_modules(half):
+    plate = prism(40.45, 44.45, _polyline(_outline(half)))
+    assert not any(overlap(plate, IDENTITY, m, IDENTITY, 1e-4)[0] for _, m in swerve_solids({"frame": 2 * half}))
+
+
+@pytest.mark.asyncio
+async def test_a_square_floor_plate_hits_the_four_wheels():
+    store = MeshStore(None, "d", "w")
+    floor = {"name": "Assoalho", "rect": [-330, -330, 330, 330], "z": [40, 44]}
+    out = await check_plan(store, None, {"solids": [floor], "swerve": FRAME})
+    assert sum("giro da roda" in o["b"] for o in out["overlaps"]) == 4
+    small = {**floor, "rect": [-150, -330, 150, 330]}
+    assert (await check_plan(store, None, {"solids": [small], "swerve": FRAME}))["clear"]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_answers_with_the_check():
+    args = {"solids": [{"name": "Assoalho", "rect": [-330, -330, 330, 330], "z": [40, 44]}], "swerve": FRAME}
+    assert "giro da roda" in (await server.dispatch("check_plan", args))[0].text
+
+
+def test_a_section_that_is_not_common_is_said():
+    assert odd_section(50.8, 25.4, 3.175) == [] and odd_section(25.4, 76.2, 1.5875) == []
+    assert "não é medida comum" in odd_section(45, 25.4, 3.175)[0] and odd_section(50.8, 25.4, 5)

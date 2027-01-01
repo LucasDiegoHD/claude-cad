@@ -70,6 +70,7 @@ da pessoa vence qualquer preferência abaixo.
 | Espaçador | `generate_tube` com `spacers` | 4 |
 | Correia ou corrente, sem dentes | `generate_belts` | 1 por grupo de mesma altura e largura, 1 por altura e 2 da conferência; 3 a mais para entrar na montagem |
 | Provar que o mecanismo se move, com imagem | `check_motion` com `view` e `overlaps: false` | 4, mais 2 com limites e 3 por posição |
+| Tubos do quadro swerve, no comprimento certo | `cut_list` e `tubes_set` de `generate_chassis_plate`, depois `generate_set` | o plano informa em `calls` |
 | Chapa de baixo do chassi swerve | `generate_chassis_plate` | 10, mais 3 por direção com tubo atravessado |
 | Alívio em chapa que já existe, ou refazer depois de mudar furos | `lighten_plate` | 7; 7 ou 8 para refazer |
 | Layout (Master Sketch) do robô ou mecanismo | `generate_layout` | 1 por sketch |

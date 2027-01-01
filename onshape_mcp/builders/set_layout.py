@@ -21,7 +21,7 @@ from .plate import _loop_corners, _pair, _sized
 from .plate_layout import (
     MATERIALS, ORIGIN, SCREW, Vec, _hole_places, _mm, _place, _polyline, _text, generate_plate, plate_steps,
 )
-from .tube_layout import CRUSH, _check_face, _spacer_size, _spacer_sketch
+from .tube_layout import CRUSH, _check_face, _spacer_size, _spacer_sketch, odd_section
 
 Poly = List[Vec]
 Shape = Tuple[List[Poly], List[Poly]]  # filled, then emptied
@@ -139,6 +139,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"{title}: sizes must be positive, and 2 walls must fit in the section")
         if along not in ("x", "y", "z") or along == "z" and own:
             raise ValueError(f"{title}: `along` is x, y or z, and a tube along z takes no `holes`: its walls are not in the master sketch")
+        warnings += [f"{title}: {w}" for w in odd_section(width, height, wall)]
         (x, y), key = (_mm(v) for v in item["at"]), f"t{n}_"
         w, h = {"x": (length, width), "y": (width, length), "z": (width, height)}[along]
         outer = _box(x, y, w, h)
@@ -228,6 +229,11 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     crossed, found = _check(parts, holes)
     if crossed:
         raise ValueError("parts in the same place: " + "; ".join(crossed))
+    if spec.get("swerve"):
+        from ..analysis.swerve import swerve_hits  # it imports the builders
+
+        if hits := swerve_hits(parts, plane, spec["swerve"]):
+            raise ValueError("parts inside the swerve: " + "; ".join(hits))
     warnings += found
     bolts, found = _bolts(parts, groups)
     warnings += found
@@ -250,6 +256,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         "report": {
             "parts": rows, "components": bought, "bodies": bodies, "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
             "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,
+            "swerve_checked": bool(spec.get("swerve")),
             # features, measures and image of the Part Studio, then the assembly
             # Part Lighten answers with a notice, and reading it is one more
             "calls": len(steps) + 2 + 5 + sum("lighten" in s for s in steps),

@@ -25,6 +25,15 @@ END, CRUSH = 0.25 * IN, 0.0625 * IN  # least from a hole to the tube end; wall t
 SPACER_WALL, SLIDE = 0.0625 * IN, 0.005 * IN  # least wall of a spacer; least play of a hex on its shaft
 
 
+def odd_section(width: float, height: float, wall: float) -> List[str]:
+    """Warning for a tube outside the sections common in FRC, in mm."""
+    small, big = sorted((width / IN, height / IN))
+    common = any(abs(small - a) < 0.01 and abs(big - b) < 0.01 for a, b in ((1, 1), (1, 2), (1, 3), (1.5, 1.5), (2, 2)))
+    if common and any(abs(wall / IN - w) < 0.004 for w in (0.0625, 0.09, 0.1, 0.125)):
+        return []
+    return [f'tubo de {small:.3g}" x {big:.3g}" com parede de {wall / IN:.3g}" não é medida comum em FRC. Confirme que a equipe tem esse tubo.']
+
+
 def _segment(r: float, d: float) -> float:
     """Area of a circle of radius r beyond a line at distance d from its center."""
     return 0.0 if d >= r else r * r * math.acos(d / r) - d * math.sqrt(r * r - d * d)
@@ -147,6 +156,7 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
         warnings += found
         # the converter drills only as deep as the wall
         removed += sum(math.pi * r * r for _, r in holes[face]) * 2 * wall if options else taken
+    warnings += odd_section(width, height, wall)
     if any(holes.values()) and wall <= CRUSH + 0.01:
         warnings.append('Parede de 1/16" ou menos: parafuso que atravessa o tubo pede crush block.')
     if any(abs(a[0] - b[0]) < r + q for a, r in holes["top"] for b, q in holes["side"]):

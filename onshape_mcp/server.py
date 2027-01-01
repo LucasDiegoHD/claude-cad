@@ -270,6 +270,10 @@ _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
 
 
+_SWERVE = {"type": "object", "required": ["frame"], "description": "Robot with SDS MK4i: refuses or reports what enters the swing of a wheel or a module. "
+           "Pass it for everything on a swerve robot. Needs the real position: robot center on the origin",
+           "properties": {"frame": {"type": ["number", "string"], "description": "Outside of the square frame, such as 27 in"},
+                          "ground": {"type": ["number", "string"], "description": "Height of the floor in the model. Default 0"}}}
 _PLACE = {
     **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},
     **{f"rotate{a}": {"type": "number"} for a in "XYZ"},
@@ -1364,6 +1368,7 @@ async def list_tools() -> list[Tool]:
                         "access": {"type": ["number", "string"], "description": "Free length for the tool above the head"},
                         "headDiameter": {"type": ["number", "string"], "description": "Default: socket cap"},
                         "headHeight": {"type": ["number", "string"]}}}},
+                    "swerve": _SWERVE,
                     "remove": _IDS, "ignore": _IDS,
                     "readMissing": {"type": "boolean", "description": "Spend the calls for what is not remembered. Default false"},
                     "toleranceMm": {"type": "number", "default": 0.1},
@@ -3147,7 +3152,8 @@ async def list_tools() -> list[Tool]:
                 "ASK the user in every robot: frame size, thickness, cross tubes (position, width, rows) and what goes in the "
                 "middle, with its holes. Bare numbers are mm; \"0.25 in\" also works. The robot center is on the origin. Changing the "
                 "frame dimension moves the outline and the rows, but the number of holes is the count of each pattern: +2 for each "
-                "inch of frame. Always aluminum. No slots, pockets, frame tubes or other modules."
+                "inch of frame. Always aluminum. No slots, pockets or other modules. `cut_list` has the length of each tube, which stops before "
+                "the corner where the wheel turns; never type these lengths by hand. `tubes_set` is the input of generate_set that draws the tubes."
             ),
             inputSchema={
                 "type": "object",
@@ -3155,6 +3161,7 @@ async def list_tools() -> list[Tool]:
                     "name": {"type": "string", "description": "Name of the plate, used in the features"},
                     "frame": {**_LENGTH, "description": "Outside of the square frame, such as \"27 in\""},
                     "thickness": _LENGTH,
+                    "wall": {**_LENGTH, "description": "Wall of the tubes, for `tubes_set`. Default 0.125 in"},
                     "tubes": {
                         "type": "array",
                         "description": "Cross tubes that lie on the plate, between the frame tubes",
@@ -3283,6 +3290,7 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "name": {"type": "string", "description": "Name of the set"},
                     "plane": {"type": "string", "enum": ["Top", "Right"], "description": "Right for side plates, such as of an intake, elevator or arm: x is forward, y is up, z is to the right, so the plates go at both sides of z = 0. Default Top"},
+                    "swerve": _SWERVE,
                     "layout": {"type": "object", "required": ["holes"], "description": "Ties holes to the layout of generate_layout, in the same Part Studio", "properties": {
                         "feature": {"type": "string", "description": "Feature id of its sketch on the same plane. Required to create"},
                         "holes": {"type": "object", "description": "{hole: circle of the layout}, such as {\"R1\": \"rolo\"}. `at` of the hole must be the same place"}}},

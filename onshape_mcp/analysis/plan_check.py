@@ -288,7 +288,11 @@ async def check_plan(store: MeshStore, definition: Optional[Dict[str, Any]], spe
                 new.append(row)
             else:
                 old.append(row)
-    elif moves or away or ignored:
+    if spec.get("swerve"):
+        from .swerve import swerve_solids  # it imports this module
+
+        old += [{"name": name, "mesh": mesh, "at": IDENTITY, "group": "swerve"} for name, mesh in swerve_solids(spec["swerve"])]
+    if definition is None and (moves or away or ignored):
         raise ValueError("move, remove and ignore need the assembly")
     if not new and not missing and not unread:
         raise ValueError("nothing to check: pass set, belts, solids, insert, screws or move")

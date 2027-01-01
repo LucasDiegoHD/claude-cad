@@ -404,6 +404,18 @@ partida.
 - Quadro de outro tamanho: mantenha as medidas do canto e mude o meio. Da borda
   do quadro, o recorte começa a 8" e o último furo fica a 8.5". Do canto, o
   chanfro passa em x + y = 11". [conclusão]
+- **Nada entra no giro da roda.** No MK4i a roda gira num círculo de 2.1875" de raio,
+  com centro a 2.625" das duas bordas, do chão até 3.75". Esse círculo entra na faixa
+  do tubo de 1". [bloco MK4i do app do FRCDesign]
+- **Tubo do quadro não vai até o canto.** Ele começa a 4.25" da borda: comprimento =
+  quadro - 8.5". Quadro de 27" leva 4 tubos de 18.5". Travessa entre os tubos: quadro -
+  2". Não digite esses números: use `cut_list` de `generate_chassis_plate`, e
+  `tubes_set` para modelar. [conclusão; confira no CAD do módulo antes de cortar]
+- O primeiro robô saiu com tubos de 27" e 25", atravessando as rodas. [mentor da
+  equipe, 2027-01-01]
+- Em robô com swerve, toda peça passa por `swerve: {frame}`: em `generate_set`, ou em
+  `check_plan` com `solids` para chapa avulsa e FeatureScript. Sem essa conferência, não
+  mostre o plano.
 - MK4i, medido da borda de fora do quadro: centro da roda a 2.625", chapa
   principal até 6.69", módulo inteiro até 7.48". Distância entre rodas = quadro
   - 5.25". [desenho am-4756 da AndyMark]
@@ -533,6 +545,10 @@ sketch e de `test_variable`:
 - [ ] Lado oposto feito com espelho; outras cópias, na Assembly.
 - [ ] Antes de criar: `check_plan` com as peças do plano, os parafusos (com porca e
       `access`) e a montagem, incluindo os módulos do swerve. Não gasta chamada.
+- [ ] Robô com swerve: peça conferida com `swerve`, na posição real. Assoalho e tubo fora
+      do giro das rodas.
+- [ ] Comprimento de cada tubo com a conta escrita no plano (de onde até onde), e seção
+      que a equipe tem.
 - [ ] Mecanismo que se move ou sai do bumper: comparado com a seção 9.2.
 - [ ] `check_assembly_interference` com `clear: true`.
 - [ ] Mecanismo que se move: `check_motion` nos dois extremos e no meio, com

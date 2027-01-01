@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..analysis.swerve import TUBE_START, chassis_tubes, cut_list, _SWING, _WHEEL
 from .plate import _loop_corners, _pair, _sized, position
 from .plate_layout import (
     IN, MATERIALS, Vec, _distance, _entity, _hole_places, _inside, _joined, _mm, _place, _polyline, _text, area,
@@ -145,8 +146,9 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     rows: Dict[str, Dict[str, Any]] = {  # key: title, direction, holes on each side, seeds
         f"edge_{along}": {"title": title, "along": along, "each": reach(EDGE_END), "across": [LINE - half, half - LINE], "frame": True}
         for along, title in (("x", "bordas de cima e de baixo"), ("y", "bordas dos lados"))}
-    bands = [("tubo do quadro", (-half, y, half, y + TUBE)) for y in (-half, half - TUBE)]
-    bands += [("tubo do quadro", (x, -half, x + TUBE, half)) for x in (-half, half - TUBE)]
+    end = half - TUBE_START  # the wheel turns in the corner: no tube there
+    bands = [("tubo do quadro", (-end, y, end, y + TUBE)) for y in (-half, half - TUBE)]
+    bands += [("tubo do quadro", (x, -end, x + TUBE, end)) for x in (-half, half - TUBE)]
     for n, tube in enumerate(spec.get("tubes") or [], 1):
         along, at, width = tube.get("along", "x"), _mm(tube["at"]), _mm(tube["width"])
         if along not in ("x", "y"):
@@ -199,6 +201,7 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
     if len(rows) > 2:
         warnings.append("Os tubos atravessados precisam ter furos nas mesmas fileiras da chapa.")
 
+    frame_set = chassis_tubes(spec["frame"], spec.get("tubes") or [], spec.get("wall", "0.125 in"), f"{name}: tubos")
     volume = (area(edge) - sum(math.pi * r * r for _, _, r in holes)) * thickness
     steps: List[Dict[str, Any]] = [
         {"key": "base_sketch", "name": f"{name}: contorno e furos do meio", "plane": "Top", "sketch": _base_sketch(half, edge, center)},
@@ -220,6 +223,7 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
             "size_mm": [round(frame - 2 * GAP, 2)] * 2 + [round(thickness, 3)],
             "holes": {"center": len(center), **{r["title"]: len(r["across"]) * (2 * r["each"] + 1) for r in rows.values()}},
             "wheel_to_wheel_mm": round(frame - 2 * 2.625 * IN, 2), "calls": len(steps) + 2, "warnings": warnings,
+            "cut_list": cut_list(frame_set), "tubes_set": frame_set,
             "not_checked": "strength, tubes and their cut, bumper, what each hole of the middle holds",
         },
     }
@@ -237,12 +241,15 @@ def _draw(half: float, poly: List[Vec], holes: List[Tuple[str, Vec, float]], ban
     pen.polygon([px(p) for p in poly], fill="#c9d3e0", outline="#1f2937", width=2)
     for _, (x0, y0, x1, y1) in bands:
         pen.rectangle([*px((x0, y1)), *px((x1, y0))], outline="#d97706", width=2)
+    for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        (x, y), r = px((sx * (half - _WHEEL * IN), sy * (half - _WHEEL * IN))), _SWING * IN * scale
+        pen.ellipse([x - r, y - r, x + r, y + r], outline="#b91c1c", width=3)
     for what, p, r in holes:
         x, y = px(p)
         pen.ellipse([x - r * scale, y - r * scale, x + r * scale, y + r * scale], fill="white", outline="#1f2937", width=2)
         if re.fullmatch(r"[A-Z]+\d+", what):
             pen.text((x + r * scale + 3, y), what, fill="#b91c1c", font=font, anchor="lm")
-    pen.text((pad, 10), f"quadro {2 * half:.1f} mm; em laranja, os tubos", fill="#b91c1c", font=font)
+    pen.text((pad, 10), f"quadro {2 * half:.1f} mm; em laranja, os tubos; em vermelho, o giro das rodas", fill="#b91c1c", font=font)
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()
