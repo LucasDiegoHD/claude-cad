@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from ..builders.relief_layout import NAME
+from ..builders.relief_layout import NAMES
 from .client import OnshapeClient
 from .feature_apply import _unwrap_fsvalue
 from .featurescript import FeatureScriptManager
@@ -97,11 +97,11 @@ async def read_plate(client: OnshapeClient, document_id: str, workspace_id: str,
     where = (document_id, workspace_id, element_id)
     features = (await PartStudioManager(client).get_features(*where)).get("features") or []
     ids = [f.get("featureId") for f in features]
-    mine = [i for i, f in enumerate(features) if NAME in (f.get("name") or "")]
+    mine = [i for i, f in enumerate(features) if any(n in (f.get("name") or "") for n in NAMES)]
     sketches = [features[i] for i in mine if features[i].get("btType") == "BTMSketch-151"]
     cuts = [features[i] for i in mine if features[i] not in sketches]
     if len(cuts) > 1 or len(sketches) > 1 or cuts and not (sketches and cuts[0].get("featureType") == "lighteningGen"):
-        raise ValueError(f"the features named {NAME!r} are not one sketch and one Part Lighten: the user deletes them all and asks again")
+        raise ValueError(f"the features named {' or '.join(NAMES)!r} are not one sketch and one Part Lighten: the user deletes them all and asks again")
     below = [f for i, f in enumerate(features) if mine and i > mine[0] and i not in mine]
 
     async def look(rollback: int, others: List[str]) -> Dict[str, Any]:

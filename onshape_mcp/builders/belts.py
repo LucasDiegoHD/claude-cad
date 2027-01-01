@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List
 
+from ..lang import say
 from .plate import _loop, _pair
 from .plate_layout import IN, ORIGIN, Vec, _entity, _mm, _place, _polyline, _text
 from .set_layout import _check, _draw, _starts
@@ -77,7 +78,7 @@ def generate_belts(spec: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"{title}: use an even number of links")
         exact = _center(count * pitch, ra, rb)
         if abs(exact - far) > STRETCH[kind]:
-            warnings.append(f"{title}: com {count} {'elos' if kind == 'chain' else 'dentes'} a distância certa é {exact:.2f} mm, e a do desenho é {far:.2f} mm.")
+            warnings.append(say(f"{title}: with {count} {'links' if kind == 'chain' else 'teeth'} the right distance is {exact:.2f} mm, and the drawing has {far:.2f} mm.", f"{title}: com {count} {'elos' if kind == 'chain' else 'dentes'} a distância certa é {exact:.2f} mm, e a do desenho é {far:.2f} mm."))
         inner, outer = _ring(a, b, ra - below, rb - below), _ring(a, b, ra + above, rb + above)
         starts = _starts(item)
         loop = {"title": title, "inner": inner, "outer": outer}
@@ -93,7 +94,7 @@ def generate_belts(spec: Dict[str, Any]) -> Dict[str, Any]:
     steps: List[Dict[str, Any]] = []
     for g, ((starts, width), loops) in enumerate(groups.items(), 1):
         title = ", ".join(i["title"] for i in loops)
-        steps.append({"key": f"g{g}_sketch", "name": f"{title}: desenho", "plane": plane, "sketch": _sketch(loops)})
+        steps.append({"key": f"g{g}_sketch", "name": say(f"{title}: sketch", f"{title}: desenho"), "plane": plane, "sketch": _sketch(loops)})
         steps += [{"key": f"g{g}_loop_{i}", "name": title + (f" ({i})" if i > 1 else ""), "extrude": f"g{g}_sketch", "depth": width, "start": z}
                   for i, z in enumerate(starts, 1)]
     return {"steps": steps, "bodies": len(parts), "parts": parts, "plane": plane, "components": [], "png": _draw(parts, {}, plane), "report": {

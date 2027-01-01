@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 import anyio
 
+from ..lang import say
 from ..analysis.collision import MeshStore, check_collisions
 from ..builders._units import parse_angle, parse_length
 from ..builders.mate import build_mate_relation
@@ -171,7 +172,7 @@ async def run_positions(
 
     back_home = 2 + len(limited)
     client.require(len(limited) + len(positions) * (2 + bool(picture) + bool(check and overlaps)) + back_home,
-                   "Este teste de movimento")
+                   say("This motion test", "Este teste de movimento"))
     client.held = back_home  # reading shapes must not spend the calls that put the mechanism back
     results: List[Dict[str, Any]] = []
     not_restored: List[str] = []

@@ -1,5 +1,9 @@
 """Pytest configuration and shared fixtures."""
 
+import os
+
+os.environ["ONSHAPE_LANGUAGE"] = os.environ.get("ONSHAPE_LANGUAGE") or "pt"  # the tests compare the Portuguese messages
+
 import pytest
 from unittest.mock import Mock, AsyncMock
 from onshape_mcp.api.client import OnshapeClient, OnshapeCredentials

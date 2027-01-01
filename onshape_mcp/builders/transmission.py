@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Tuple
 
+from ..lang import say
 from .plate_layout import IN, _mm
 
 CHAIN = {"25": 0.25 * IN, "35": 0.375 * IN}
@@ -58,7 +59,7 @@ def plan_transmission(spec: Dict[str, Any]) -> Dict[str, Any]:
             driver, driven = pairs[0]
             extra["other_teeth"] = [list(p) for p in pairs[1:]]
             if abs(driven / driver / float(stage["ratio"]) - 1) > 0.05:
-                warnings.append(f"Etapa {n}: redução mais próxima é {driven / driver:.2f}, longe do pedido.")
+                warnings.append(say(f"Stage {n}: the closest reduction is {driven / driver:.2f}, far from the request.", f"Etapa {n}: redução mais próxima é {driven / driver:.2f}, longe do pedido."))
         else:
             driver, driven = int(stage["driver"]), int(stage["driven"])
         if min(driver, driven) < 6:
@@ -88,7 +89,7 @@ def plan_transmission(spec: Dict[str, Any]) -> Dict[str, Any]:
             extra["loop"] = count
             mesh = min(driver, driven) * (0.5 - math.asin(abs(b - a) / center) / math.pi)
             if mesh < IN_MESH:
-                warnings.append(f"Etapa {n}: só {mesh:.1f} dentes em contato na roda menor, o mínimo comum é {IN_MESH}.")
+                warnings.append(say(f"Stage {n}: only {mesh:.1f} teeth in mesh on the small wheel, the usual minimum is {IN_MESH}.", f"Etapa {n}: só {mesh:.1f} dentes em contato na roda menor, o mínimo comum é {IN_MESH}."))
             sizes_od = [2 * a, 2 * b]
         angle = math.radians(float(stage.get("angle", 0)))
         x, y = x + center * math.cos(angle), y + center * math.sin(angle)
@@ -103,11 +104,11 @@ def plan_transmission(spec: Dict[str, Any]) -> Dict[str, Any]:
         for j, q in enumerate(shafts[:i]):
             gap = math.dist(p, q) - bearing
             if gap < WALL - 0.01:
-                warnings.append(f"Eixos {j + 1} e {i + 1}: {gap:.1f} mm entre os furos de rolamento, menos que {WALL:.2f} mm.")
+                warnings.append(say(f"Shafts {j + 1} and {i + 1}: {gap:.1f} mm between the bearing holes, less than {WALL:.2f} mm.", f"Eixos {j + 1} e {i + 1}: {gap:.1f} mm entre os furos de rolamento, menos que {WALL:.2f} mm."))
     for n, teeth, own, od in wheels:
         for j, q in enumerate(shafts):
             if j not in (n - 1, n) and math.dist(shafts[own], q) < od / 2 + IN / 4:
-                warnings.append(f"Etapa {n}: a roda de {teeth} dentes bate no eixo {j + 1}, se ele passar por esse plano.")
+                warnings.append(say(f"Stage {n}: the wheel of {teeth} teeth hits shaft {j + 1}, if it crosses that plane.", f"Etapa {n}: a roda de {teeth} dentes bate no eixo {j + 1}, se ele passar por esse plano."))
     out = {"stages": rows, "ratio": round(total, 4), "shafts_mm": [[round(v, 3) for v in p] for p in shafts], "warnings": warnings,
            "not_checked": "tooth strength, torque, tension of belt or chain, stock of the vendor, wheels of 2 stages in the same plane"}
     if spec.get("rpm"):

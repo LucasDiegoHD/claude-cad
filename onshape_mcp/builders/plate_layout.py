@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..lang import say
 from ._units import parse_length
 from .plate import _loop, _pair, _sized, position
 
@@ -399,7 +400,7 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
             depth = (mouth - d) / 2 / math.tan(math.radians(float(g["countersink"].get("angle", 82)) / 2))
             if not 0 < depth < lengths["thickness"]:
                 raise ValueError(f"countersink of {gid} is {depth:.2f} mm deep; the plate has {lengths['thickness']:.2f} mm")
-            warnings.append(f"Escareado {gid} ({mouth:.2f} mm, {depth:.2f} mm de fundo): só reservado no desenho, falta cortar.")
+            warnings.append(say(f"Countersink {gid} ({mouth:.2f} mm, {depth:.2f} mm deep): only reserved in the drawing, it still has to be cut.", f"Escareado {gid} ({mouth:.2f} mm, {depth:.2f} mm de fundo): só reservado no desenho, falta cortar."))
         inner = (wall, wall_text)  # towards the pockets; `wall` is towards the outline
         if not in_set and d <= SCREW and not g.get("wall") and "wall" not in spec and "wall" not in names:
             inner = (SCREW_WALL, _text(SCREW_WALL))
@@ -428,7 +429,7 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
         if not _inside(poly, h["at"]) or gap <= 0:
             raise ValueError(f"hole {name} is outside the outline or crosses it")
         if gap < h["wall"] - 0.01:
-            warnings.append(f"Furo {name}: {gap:.2f} mm até a borda, menos que {h['wall']:.2f} mm.")
+            warnings.append(say(f"Hole {name}: {gap:.2f} mm to the edge, less than {h['wall']:.2f} mm.", f"Furo {name}: {gap:.2f} mm até a borda, menos que {h['wall']:.2f} mm."))
         for other in ids[:i]:
             if math.dist(h["at"], holes[other]["at"]) <= h["reach"] + holes[other]["reach"]:
                 raise ValueError(f"holes {name} and {other} touch each other")
@@ -450,24 +451,24 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
                            radius) if ribs else []
     corners = [_point(c, 0) for c in edge] if spec.get("outline") else []
     if ribs and _lopsided([(h["at"], h["d"]) for h in holes.values()], corners, [(at(a), at(b)) for a, b in ribs]):
-        warnings.append("Os furos são simétricos e as nervuras não: espelhe as nervuras ou diga o motivo no plano.")
+        warnings.append(say("The holes are symmetric and the ribs are not: mirror the ribs or give the reason in the plan.", "Os furos são simétricos e as nervuras não: espelhe as nervuras ou diga o motivo no plano."))
     big = [p for p in pockets if area([c for c, _ in p]) >= 2 * math.pi * radius**2]
     if in_set and len(big) < len(pockets):  # Part Lighten cuts them all
-        warnings.append(f"{len(pockets) - len(big)} bolso(s) muito pequeno(s): tire uma nervura perto deles.")
+        warnings.append(say(f"{len(pockets) - len(big)} very small pocket(s): remove a rib near them.", f"{len(pockets) - len(big)} bolso(s) muito pequeno(s): tire uma nervura perto deles."))
         big = pockets
     if len(big) < len(pockets):
-        warnings.append(f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios.")
+        warnings.append(say(f"{len(pockets) - len(big)} pocket(s) too small were left solid.", f"{len(pockets) - len(big)} bolso(s) pequeno(s) demais ficaram cheios."))
     pockets = big
     thin = thin_wall(pockets, min(lengths["ribWidth"], 0.15 * IN) - 0.01)
     if thin:
-        warnings.append(f'Parede fina entre bolsos perto de ({thin[0]:.1f}, {thin[1]:.1f}): ponha uma nervura ali.')
+        warnings.append(say(f'Thin wall between pockets near ({thin[0]:.1f}, {thin[1]:.1f}): put a rib there.', f'Parede fina entre bolsos perto de ({thin[0]:.1f}, {thin[1]:.1f}): ponha uma nervura ali.'))
     if not pockets:
-        warnings.append("Sem alívio de peso: a regra da equipe pede alívio em toda chapa de alumínio.")
+        warnings.append(say("No lightening: the rule of the team asks for it in every aluminum plate.", "Sem alívio de peso: a regra da equipe pede alívio em toda chapa de alumínio."))
     else:
         if lengths["ribWidth"] < 0.15 * IN - 0.01:
-            warnings.append('Nervura abaixo de 0,15", o mínimo do padrão.')
+            warnings.append(say('Rib below 0.15", the minimum of the standard.', 'Nervura abaixo de 0,15", o mínimo do padrão.'))
         if radius < 3 / 32 * IN - 0.01:
-            warnings.append('Raio de canto abaixo de 3/32", o mínimo do padrão.')
+            warnings.append(say('Corner radius below 3/32", the minimum of the standard.', 'Raio de canto abaixo de 3/32", o mínimo do padrão.'))
 
     anchor = (f"ext:master_sketch/{ids[0]}.center", holes[ids[0]]["at"]) if in_set else ORIGIN
     full = area(edge) - sum(math.pi * h["d"] ** 2 / 4 for h in holes.values())
@@ -537,15 +538,15 @@ def _place(point: str, p: Vec, ref: str, base: Vec):
 def plate_steps(name: str, plate: Dict[str, Any], key: str = "", starts: Tuple[float, ...] = (0.0,)) -> List[Dict[str, Any]]:
     """Features of a plate, with one copy at each height of `starts`. `key` keeps plates of a set apart."""
     copies = [f"{key}plate" + (f"_{i}" if i > 1 else "") for i in range(1, len(starts) + 1)]
-    steps: List[Dict[str, Any]] = [{"key": f"{key}base_sketch", "name": f"{name}: contorno e furos", "plane": "Top", "sketch": plate["base"]}]
+    steps: List[Dict[str, Any]] = [{"key": f"{key}base_sketch", "name": say(f"{name}: outline and holes", f"{name}: contorno e furos"), "plane": "Top", "sketch": plate["base"]}]
     steps += [{"key": copy, "name": name + (f" ({i})" if i > 1 else ""), "extrude": f"{key}base_sketch", "depth": plate["depth"], "start": start}
               for i, (copy, start) in enumerate(zip(copies, starts), 1)]
     if plate["pockets"]:
         entities, constraints = plate["pockets"]
         constraints = [{**c, "entities": [e.replace("ext:base_sketch/", f"ext:{key}base_sketch/") for e in c["entities"]]}
                        if "entities" in c else c for c in constraints]
-        steps.append({"key": f"{key}pocket_sketch", "name": f"{name}: desenho do alívio", "plane": "Top", "sketch": (entities, constraints)})
-        cut = {"key": f"{key}pockets", "name": f"{name}: alívio de peso"}
+        steps.append({"key": f"{key}pocket_sketch", "name": say(f"{name}: lightening sketch", f"{name}: desenho do alívio"), "plane": "Top", "sketch": (entities, constraints)})
+        cut = {"key": f"{key}pockets", "name": say(f"{name}: lightening", f"{name}: alívio de peso")}
         if plate["lighten"]:  # from the lowest copy up
             low, *above = [copy for _, copy in sorted(zip(starts, copies))]
             steps.append({**cut, "lighten": f"{key}pocket_sketch", "plate": low, "copies": above, "options": plate["lighten"],

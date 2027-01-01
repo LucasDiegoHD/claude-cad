@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator, List, Literal, Optional
+from ..lang import say
 
 MEMORY_DIR = Path.home() / ".jarvis-onshape-mcp" / "memory"
 _PLACE = re.compile(r"/([\w-]+)/d/([\w-]+)/([wvm])/([\w-]+)(?:/e/([\w-]+))?(?=/|$)")
@@ -99,5 +100,8 @@ def forget(path: str) -> None:
 
 def memory_note(dates: List[str]) -> str:
     """What a tool says when part of its answer did not come from Onshape now."""
-    return (f"Lido da memória do plugin, sem gastar chamada: dados de {min(dates).replace('T', ' ')}. Se alguém mudou o CAD à mão "
-            "depois disso, repita com `fresh: true`.")
+    when = min(dates).replace("T", " ")
+    return say(f"Read from the memory of the plugin, without a call: data of {when}. If someone changed the CAD by hand after that, "
+               "repeat with `fresh: true`.",
+               f"Lido da memória do plugin, sem gastar chamada: dados de {when}. Se alguém mudou o CAD à mão depois disso, "
+               "repita com `fresh: true`.")

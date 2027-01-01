@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..lang import say
 from .plate import _loop_corners, _pair, _sized
 from .plate_layout import IN, MATERIALS, ORIGIN, Vec, _mm, _place, _text
 from .tube import expand_tube
@@ -31,7 +32,7 @@ def odd_section(width: float, height: float, wall: float) -> List[str]:
     common = any(abs(small - a) < 0.01 and abs(big - b) < 0.01 for a, b in ((1, 1), (1, 2), (1, 3), (1.5, 1.5), (2, 2)))
     if common and any(abs(wall / IN - w) < 0.004 for w in (0.0625, 0.09, 0.1, 0.125)):
         return []
-    return [f'tubo de {small:.3g}" x {big:.3g}" com parede de {wall / IN:.3g}" não é medida comum em FRC. Confirme que a equipe tem esse tubo.']
+    return [say(f'a {small:.3g}" x {big:.3g}" tube with a {wall / IN:.3g}" wall is not a common size in FRC. Confirm that the team has it.', f'tubo de {small:.3g}" x {big:.3g}" com parede de {wall / IN:.3g}" não é medida comum em FRC. Confirme que a equipe tem esse tubo.')]
 
 
 def _segment(r: float, d: float) -> float:
@@ -100,9 +101,9 @@ def _check_face(title: str, holes: List[Tuple[Vec, float]], length: float, acros
         near_corner += eaten > 0
         removed += (math.pi * r * r - eaten) * 2 * wall + eaten * through
     if near_end:
-        warnings.append(f"Face {title}: {near_end} furo(s) a menos de {END:.2f} mm da ponta do tubo.")
+        warnings.append(say(f"Face {title}: {near_end} hole(s) less than {END:.2f} mm from the end of the tube.", f"Face {title}: {near_end} furo(s) a menos de {END:.2f} mm da ponta do tubo."))
     if near_corner:
-        warnings.append(f"Face {title}: {near_corner} furo(s) cortam a parede vizinha, perto da quina.")
+        warnings.append(say(f"Face {title}: {near_corner} hole(s) cut the next wall, near the corner.", f"Face {title}: {near_corner} furo(s) cortam a parede vizinha, perto da quina."))
     return warnings, removed
 
 
@@ -151,16 +152,16 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     if options:
         holes = {"top": converter_holes(options, length, width), "side": converter_holes(options, length, height)}
     removed = 0.0
-    for face, title, across, through in (("top", "de cima", width, height), ("side", "do lado", height, width)):
+    for face, title, across, through in (("top", say("top", "de cima"), width, height), ("side", say("side", "do lado"), height, width)):
         found, taken = _check_face(title, holes[face], length, across, wall, through)
         warnings += found
         # the converter drills only as deep as the wall
         removed += sum(math.pi * r * r for _, r in holes[face]) * 2 * wall if options else taken
     warnings += odd_section(width, height, wall)
     if any(holes.values()) and wall <= CRUSH + 0.01:
-        warnings.append('Parede de 1/16" ou menos: parafuso que atravessa o tubo pede crush block.')
+        warnings.append(say('Wall of 1/16" or less: a screw through the tube needs a crush block.', 'Parede de 1/16" ou menos: parafuso que atravessa o tubo pede crush block.'))
     if any(abs(a[0] - b[0]) < r + q for a, r in holes["top"] for b, q in holes["side"]):
-        warnings.append("Furos das duas direções no mesmo ponto do tubo: dois parafusos ali se batem.")
+        warnings.append(say("Holes of both directions at the same point of the tube: two screws would hit each other there.", "Furos das duas direções no mesmo ponto do tubo: dois parafusos ali se batem."))
 
     volume = (width * height - (width - 2 * wall) * (height - 2 * wall)) * length - removed
     section = expand_tube({"at": [0, 0, width, height], "wall": _text(wall), "left": "ext:origin", "bottom": "ext:origin",
@@ -168,14 +169,14 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
     if options:  # the converter starts from a solid bar
         section = ([e for e in section[0] if "_inner_" not in e["id"]], [c for c in section[1] if "_inner_" not in str(c)])
     steps: List[Dict[str, Any]] = [
-        {"key": "section_sketch", "name": f"{name}: seção", "plane": "Right", "sketch": section},
+        {"key": "section_sketch", "name": say(f"{name}: section", f"{name}: seção"), "plane": "Right", "sketch": section},
         {"key": "tube", "name": name, "extrude": "section_sketch", "depth": _text(length)}]
     if options:
         steps.append({"key": "converter", "name": name, "convert": "tube", "options": options, "volume": volume})
-    for face, title in (("top", "furos de cima"), ("side", "furos do lado")):
+    for face, title in (("top", say("top holes", "furos de cima")), ("side", say("side holes", "furos do lado"))):
         if rows[face]:
             steps += [{"key": f"{face}_sketch", "name": f"{name}: {title}", "plane": FACES[face], "sketch": _hole_sketch(rows[face])},
-                      {"key": f"{face}_holes", "name": f"{name}: corte dos {title}", "extrude": f"{face}_sketch", "cut": ["tube"]}]
+                      {"key": f"{face}_holes", "name": say(f"{name}: cut, {title}", f"{name}: corte dos {title}"), "extrude": f"{face}_sketch", "cut": ["tube"]}]
     return {
         "steps": steps,
         "png": _draw(width, height, wall, length, holes),
@@ -213,9 +214,9 @@ def _spacer_size(n: int, item: Dict[str, Any], bore: Any = "0.196 in"):
         raise ValueError(f"spacer {n}: the hole must fit in the outside diameter, and sizes must be positive")
     warnings = []
     if wall < SPACER_WALL - 0.01:
-        warnings.append(f'Espaçador {n}: parede de {wall:.2f} mm, menos que 1/16".')
+        warnings.append(say(f'Spacer {n}: wall of {wall:.2f} mm, less than 1/16".', f'Espaçador {n}: parede de {wall:.2f} mm, menos que 1/16".'))
     if hexagonal and _mm(item["clearance"]) < SLIDE - 0.001:
-        warnings.append(f'Espaçador {n}: folga menor que 0,005", o eixo pode não entrar.')
+        warnings.append(say(f'Spacer {n}: clearance below 0.005", the shaft may not go in.', f'Espaçador {n}: folga menor que 0,005", o eixo pode não entrar.'))
     area = math.pi * od * od / 4 - (hole * hole * math.sqrt(3) / 2 if hexagonal else math.pi * hole * hole / 4)
     return od, hole, hexagonal, length, area, warnings
 
@@ -256,7 +257,7 @@ def _spacers(name: str, items: List[Dict[str, Any]], material: Any) -> Dict[str,
         parts.append({"quantity": count, "od_mm": round(od, 3), "hex_mm" if hexagonal else "bore_mm": round(hole, 3),
                       "length_mm": round(length, 3), "volume_mm3_each": round(area * length, 1)})
         title = f"{name} {n}" if len(items) > 1 else name
-        steps += [{"key": f"sketch_{n}", "name": f"{title}: perfil", "plane": "Top", "sketch": sketch},
+        steps += [{"key": f"sketch_{n}", "name": say(f"{title}: profile", f"{title}: perfil"), "plane": "Top", "sketch": sketch},
                   {"key": f"spacer_{n}", "name": title, "extrude": f"sketch_{n}", "depth": _text(length)}]
         drawn.append((od, hole, hexagonal, length, count))
         y += od / 2 + 5
@@ -279,7 +280,7 @@ def _draw_spacers(items: List[Tuple[float, float, bool, float, int]]) -> bytes:
     for n, ((od, hole, hexagonal, length, count), top) in enumerate(zip(items, tops), 1):
         r, h, left = od * scale / 2, hole * scale / 2, 2 * pad + od * scale
         cx, cy = pad + r, top + r
-        pen.text((pad, top - 24), f"{n}: {count}x  fora {od:.3f}  {'sextavado' if hexagonal else 'furo'} {hole:.3f}  comprimento {length:.3f} mm",
+        pen.text((pad, top - 24), say(f"{n}: {count}x  outside {od:.3f}  {'hex' if hexagonal else 'hole'} {hole:.3f}  length {length:.3f} mm", f"{n}: {count}x  fora {od:.3f}  {'sextavado' if hexagonal else 'furo'} {hole:.3f}  comprimento {length:.3f} mm"),
                  fill="#b91c1c", font=font)
         pen.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#c9d3e0", outline="#1f2937", width=2)
         if hexagonal:
@@ -300,15 +301,15 @@ def _draw(width: float, height: float, wall: float, length: float, holes: Dict[s
     image = Image.new("RGB", size, "white")
     pen, font = ImageDraw.Draw(image), ImageFont.load_default(18)
     top = pad
-    for face, title, across in (("top", "de cima", width), ("side", "do lado", height)):
-        pen.text((pad, top - 24), f"{title}: {length:.2f} x {across:.2f} mm, {len(holes[face])} furos", fill="#b91c1c", font=font)
+    for face, title, across in (("top", say("top", "de cima"), width), ("side", say("side", "do lado"), height)):
+        pen.text((pad, top - 24), say(f"{title}: {length:.2f} x {across:.2f} mm, {len(holes[face])} holes", f"{title}: {length:.2f} x {across:.2f} mm, {len(holes[face])} furos"), fill="#b91c1c", font=font)
         low = top + across * scale
         pen.rectangle([pad, top, pad + length * scale, low], fill="#c9d3e0", outline="#1f2937", width=2)
         for (x, y), r in holes[face]:
             cx, cy, r = pad + x * scale, low - y * scale, r * scale
             pen.ellipse([cx - r, cy - r, cx + r, cy + r], fill="white", outline="#1f2937", width=1)
         top = low + pad
-    pen.text((pad, top - 24), f"ponta: {width:.2f} x {height:.2f} mm, parede {wall:.3f} mm", fill="#b91c1c", font=font)
+    pen.text((pad, top - 24), say(f"end: {width:.2f} x {height:.2f} mm, wall {wall:.3f} mm", f"ponta: {width:.2f} x {height:.2f} mm, parede {wall:.3f} mm"), fill="#b91c1c", font=font)
     for d, fill in ((0.0, "#c9d3e0"), (wall, "white")):
         pen.rectangle([pad + d * zoom, top + d * zoom, pad + (width - d) * zoom, top + (height - d) * zoom], fill=fill, outline="#1f2937", width=2)
     out = io.BytesIO()

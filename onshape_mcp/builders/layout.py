@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..lang import say
 from .plate import _loop_corners, _pair, _sized, position
 from .plate_layout import ORIGIN, Vec, _mm, _place, _text
 
@@ -261,7 +262,7 @@ def _draw(drawn: Dict[str, List[tuple]]) -> bytes:
     image = Image.new("RGB", size, "white")
     pen, font, big = ImageDraw.Draw(image), ImageFont.load_default(15), ImageFont.load_default(20)
     floor = 0.0
-    titles = {"side": "Vista lateral (Right): frente para a direita, o zero fica no piso", "top": "Vista de cima (Top): frente para cima"}
+    titles = {"side": say("Side view (Right): front to the right, zero is the floor", "Vista lateral (Right): frente para a direita, o zero fica no piso"), "top": say("Top view (Top): front is up", "Vista de cima (Top): frente para cima")}
     for view, (x0, _, y0, y1) in spans.items():
         pen.text((pad, floor + 12), titles[view], fill="#111111", font=big)
         floor += (y1 - y0) * scale + 2 * pad

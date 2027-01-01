@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
+from ..lang import say
 from .client import OnshapeClient
 from .feature_apply import update_features_and_check, variables_of
 
@@ -79,8 +80,11 @@ async def use(client: OnshapeClient, target: Tuple[str, str], plan: Dict[str, An
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 400:
                 raise
-            return {"ok": False, "error_message": "o Onshape recusou a cópia da aba, e isso não gasta chamada. Abra a aba do modelo no navegador, "
-                    "atualize a versão do FeatureScript se ele pedir, e tente de novo. Se recusar outra vez, use o gerador da peça"}
+            return {"ok": False, "error_message": say(
+                "Onshape refused to copy the tab, and that costs no call. Open the tab of the template in the browser, update the "
+                "FeatureScript version if it asks, and try again. If it refuses again, use the generator of the part",
+                "o Onshape recusou a cópia da aba, e isso não gasta chamada. Abra a aba do modelo no navegador, atualize a versão "
+                "do FeatureScript se ele pedir, e tente de novo. Se recusar outra vez, use o gerador da peça")}
         element_id = made["id"]
     out["elementId"] = element_id
     try:

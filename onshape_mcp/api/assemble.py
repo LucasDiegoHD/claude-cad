@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
+from ..lang import say
 from ..builders.mate import build_mate_group
 from .assemblies import AssemblyManager
 from .assembly_batch import add_instances, placement
@@ -19,7 +20,7 @@ def _keys(spec: Dict[str, Any]) -> List[str]:
 
 
 def _steps(sub: str) -> Tuple[str, str, str]:
-    return f"{sub}: criar", f"{sub}: peças", f"{sub}: prender"
+    return say(f"{sub}: create", f"{sub}: criar"), say(f"{sub}: parts", f"{sub}: peças"), say(f"{sub}: lock", f"{sub}: prender")
 
 
 def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) -> Dict[str, Any]:
@@ -66,32 +67,35 @@ def plan_mechanism(spec: Dict[str, Any], existing: Optional[Set[str]] = None) ->
         if ("minLimit" in m) != ("maxLimit" in m):
             raise ValueError(f"mate {m['name']!r}: pass minLimit and maxLimit together")
         if m["type"] != "FASTENED" and "minLimit" not in m:
-            warnings.append(f"{m['name']}: sem limites, a peça gira ou corre livre ao arrastar.")
+            warnings.append(say(f"{m['name']}: without limits, the part turns or slides freely when dragged.", f"{m['name']}: sem limites, a peça gira ou corre livre ao arrastar."))
     loose = [k for k in keys if k not in used]
     if loose:
-        warnings.append(f"Peças que ficam soltas, sem grupo nem mate: {', '.join(loose)}.")
+        warnings.append(say(f"Loose parts, without a group or a mate: {', '.join(loose)}.", f"Peças que ficam soltas, sem grupo nem mate: {', '.join(loose)}."))
     if subs:  # Onshape takes isFixed for an assembly, answers OK and ignores it (seen on 2026-12-31)
-        warnings.append("Nenhuma submontagem fica fixa, e um mate pode mover a base. No Onshape, clique com o botão direito na submontagem "
-                        "parada e escolha Fix. Para já nascer fixa, coloque a base como peças em `insert`, com `fixed` em uma delas.")
+        warnings.append(say(
+            "No subassembly is fixed, and a mate can move the base. In Onshape, right-click the one that does not move and choose Fix. "
+            "To have it fixed from the start, put the base as parts in `insert`, with `fixed` in one of them.",
+            "Nenhuma submontagem fica fixa, e um mate pode mover a base. No Onshape, clique com o botão direito na submontagem "
+            "parada e escolha Fix. Para já nascer fixa, coloque a base como peças em `insert`, com `fixed` em uma delas."))
     steps = []
     for s in subs:
         create, parts, lock = _steps(s["name"])
-        steps += [{"step": create, "what": f"criar a submontagem {s['name']}", "calls": 1},
-                  {"step": parts, "what": f"colocar {len(s['insert'])} peças nela", "calls": 1}]
+        steps += [{"step": create, "what": say(f"create the subassembly {s['name']}", f"criar a submontagem {s['name']}"), "calls": 1},
+                  {"step": parts, "what": say(f"put {len(s['insert'])} parts in it", f"colocar {len(s['insert'])} peças nela"), "calls": 1}]
         if len(s["insert"]) > 1:
-            steps.append({"step": lock, "what": "prender as peças dela", "calls": 1})
+            steps.append({"step": lock, "what": say("lock its parts", "prender as peças dela"), "calls": 1})
     if keys:
-        what = [f"{len(spec.get('insert') or [])} peças"] * bool(spec.get("insert")) + [f"{len(subs)} submontagens"] * bool(subs)
+        what = [say(f"{len(spec.get('insert') or [])} parts", f"{len(spec.get('insert') or [])} peças")] * bool(spec.get("insert")) + [say(f"{len(subs)} subassemblies", f"{len(subs)} submontagens")] * bool(subs)
         steps.append({"step": "insert", "what": "colocar " + " e ".join(what), "calls": 1})
     if gone or moves:
-        what = [f"apagar {len(gone)} peças da montagem"] * bool(gone) + [f"mover {len(moves)} peças"] * bool(moves)
+        what = [say(f"delete {len(gone)} parts of the assembly", f"apagar {len(gone)} peças da montagem")] * bool(gone) + [say(f"move {len(moves)} parts", f"mover {len(moves)} peças")] * bool(moves)
         steps.append({"step": "modify", "what": " e ".join(what), "calls": 1})
-    steps += [{"step": g["name"], "what": f"prender {len(set(g['members']))} peças", "calls": 1} for g in groups]
+    steps += [{"step": g["name"], "what": say(f"lock {len(set(g['members']))} parts", f"prender {len(set(g['members']))} peças"), "calls": 1} for g in groups]
     # A connector on a cylinder without an anchor fails once, and costs a delete and another try.
     steps += [{"step": m["name"], "what": f"mate {m['type']}", "calls": 3} for m in mates]
     if positions:
         limited = {m["name"] for m in mates if "minLimit" in m} & {n for p in positions for n in p}
-        steps.append({"step": "positions", "what": f"mover por {len(positions)} posições e voltar",
+        steps.append({"step": "positions", "what": say(f"move through {len(positions)} positions and back", f"mover por {len(positions)} posições e voltar"),
                       "calls": 2 + 2 * len(limited) + len(positions) * (2 + bool(spec.get("view"))) + 2})
     elif spec.get("view"):
         steps.append({"step": "view", "what": "imagem no fim", "calls": 1})

@@ -11,22 +11,26 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 from pydantic import BaseModel
 from loguru import logger
 
+from ..lang import say
 from .memory import forget, recall, remember
 from .usage import balance, record_call
 
 
-API_OFF = (
+API_OFF = say(
+    "The Onshape API is off: nothing was sent. The quota is yearly. Plans and drawings work without it, and so does "
+    "FeatureScript pasted in the browser (docs/public-part-step-by-step.md). Only a person can turn it on: in /plugin, tab "
+    "Installed, open the plugin, turn on \"Use the Onshape API\" and reconnect in /mcp. The environment variable "
+    "ONSHAPE_API=on also turns it on.",
     "A API do Onshape está desligada: nada foi enviado. A cota é anual e a equipe trabalha pelo navegador, "
-    "com FeatureScript (docs/peca-publica-passo-a-passo.md). Só uma pessoa pode ligar: em /plugin, na aba Installed, "
-    "abra o plugin, marque \"Ligar a API do Onshape\" e reconecte em /mcp. A variável de ambiente ONSHAPE_API=ligada "
-    "também liga."
-)
+    "com FeatureScript (docs/public-part-step-by-step.pt-BR.md). Só uma pessoa pode ligar: em /plugin, na aba Installed, "
+    "abra o plugin, ligue \"Usar a API do Onshape\" e reconecte em /mcp. A variável de ambiente ONSHAPE_API=ligada "
+    "também liga.")
 
 
 def api_enabled() -> bool:
     """ONSHAPE_API wins; without it, the option of the plugin decides."""
     switch = os.environ.get("ONSHAPE_API", "").strip().lower()
-    return switch == "ligada" if switch else os.environ.get("ONSHAPE_API_OPCAO", "").strip().lower() == "true"
+    return switch in ("on", "ligada") if switch else os.environ.get("ONSHAPE_API_OPCAO", "").strip().lower() == "true"
 
 
 def api_budget() -> int:
@@ -112,16 +116,22 @@ class OnshapeClient:
     def _room(self, run: bool = True) -> Tuple[int, str]:
         """Calls that may still go out, and what sets that number. `run` False leaves out the limit of this server run."""
         waiting = self.sent - self.answered  # an unanswered request may have been counted
-        rooms = [(api_budget() - self.sent, f"Limite de {api_budget()} chamadas por conexão atingido: nada mais foi "
-                  "enviado. Pare e mostre à pessoa o que foi gasto. Só ela libera mais, reiniciando o servidor (/mcp) "
-                  "ou com ONSHAPE_API_LIMITE.")] if run else [(10**9, "")]
+        rooms = [(api_budget() - self.sent, say(
+            f"Limit of {api_budget()} calls per connection reached: nothing else was sent. Stop and show the person what was "
+            "spent. Only they can allow more, restarting the server (/mcp) or with ONSHAPE_API_LIMITE.",
+            f"Limite de {api_budget()} chamadas por conexão atingido: nada mais foi enviado. Pare e mostre à pessoa o que foi "
+            "gasto. Só ela libera mais, reiniciando o servidor (/mcp) ou com ONSHAPE_API_LIMITE."))] if run else [(10**9, "")]
         now = balance()
         if "plan" in now:
-            rooms.append((now["plan"]["left"] - waiting, f"Teto do plano \"{now['plan']['name']}\" "
-                          f"({now['plan']['calls']} chamadas) atingido: nada mais foi enviado. Mostre à pessoa o que "
-                          "falta e peça outra aprovação."))
+            rooms.append((now["plan"]["left"] - waiting, say(
+                f"Ceiling of the plan \"{now['plan']['name']}\" ({now['plan']['calls']} calls) reached: nothing else was sent. "
+                "Show the person what is left to do and ask for another approval.",
+                f"Teto do plano \"{now['plan']['name']}\" ({now['plan']['calls']} chamadas) atingido: nada mais foi enviado. "
+                "Mostre à pessoa o que falta e peça outra aprovação.")))
         if "left" in now:
-            rooms.append((now["left"] - waiting, f"A cota anual de {now['limit']} chamadas acabou: nada mais foi enviado."))
+            rooms.append((now["left"] - waiting, say(
+                f"The yearly quota of {now['limit']} calls is over: nothing else was sent.",
+                f"A cota anual de {now['limit']} chamadas acabou: nada mais foi enviado.")))
         return min(rooms, key=lambda r: r[0])
 
     def require(self, calls: int, what: str, resumes: bool = False) -> None:
@@ -130,7 +140,9 @@ class OnshapeClient:
         A job that `resumes` may go on after a new /mcp, so only the plan and the year count."""
         room, why = self._room(run=not resumes)
         if api_enabled() and calls > room:
-            raise RuntimeError(f"{what} precisa de {calls} chamadas e só cabem {max(room, 0)}: nada foi enviado. {why}")
+            raise RuntimeError(say(
+                f"{what} needs {calls} calls and only {max(room, 0)} fit: nothing was sent. {why}",
+                f"{what} precisa de {calls} chamadas e só cabem {max(room, 0)}: nada foi enviado. {why}"))
 
     def _ensure_client(self):
         """Ensure HTTP client is initialized. Every request passes here, so the API switch is here too."""

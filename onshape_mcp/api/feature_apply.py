@@ -23,6 +23,7 @@ from urllib.parse import quote
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from ..lang import say
 from .client import OnshapeClient
 
 
@@ -465,7 +466,7 @@ async def update_features_and_check(
     if any(not (c.get("updates") if "featureId" in c else c.get("variable") and c.get("expression")) for c in changes) or len(
             {c.get("featureId") or f"#{c['variable']}" for c in changes}) < len(changes):
         raise ValueError("each feature goes once, with its updates")
-    client.require(3, "Esta troca de medidas")
+    client.require(3, say("This change of measures", "Esta troca de medidas"))
     base = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
     before = await client.get(base)
     old = {f["featureId"]: f for f in copy.deepcopy(before.get("features") or [])}
@@ -487,7 +488,7 @@ async def update_features_and_check(
     out: Dict[str, Any] = {"ok": not bad, "changed": [{"feature_id": f["featureId"], "name": f.get("name")} for f in sent]}
     if bad:
         await send([old[c["featureId"]] for c in changes])
-        out.update(changed=[], put_back=True, error_message="estas features pararam de funcionar, e as medidas antigas voltaram: "
+        out.update(changed=[], put_back=True, error_message=say("these features stopped working, and the old measures are back: ", "estas features pararam de funcionar, e as medidas antigas voltaram: ")
                    + ", ".join(old[f].get("name") or f if f in old else f for f in sorted(bad)))
     return out
 

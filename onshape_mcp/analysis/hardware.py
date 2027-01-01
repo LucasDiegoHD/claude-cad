@@ -6,6 +6,7 @@ import math
 from collections import Counter, defaultdict
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
+from ..lang import say
 from ..api.memory import NotRemembered
 from ..builders.components import saved, stand
 from .collision import MeshStore, Vec, _cross, _dot, _sub, _triangles, apply, leaf_parts
@@ -178,13 +179,13 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
                 pair = tuple(sorted((o["label"], names[0])))
                 crooked.add((*pair, round(math.dist(o["at"], stack[0]["at"]), 2)))
         if len({h["part"] for h in stack}) < 2:
-            alone[f"{names[0]}, furo de {stack[0]['d']} mm"] += 1
+            alone[say(f"{names[0]}, {stack[0]['d']} mm hole", f"{names[0]}, furo de {stack[0]['d']} mm")] += 1
             continue
         passing = [h for h in stack if not h["tapped"]]
         fits = {h["fit"][0] for h in stack if h["fit"]}
         where = " + ".join(names)
         if len(fits) != 1 or any(not h["fit"] and not h["tapped"] for h in stack):
-            warnings.append(f"{where}: furos de {', '.join(str(d) for d in sorted({h['d'] for h in stack}))} mm, escolha o parafuso à mão")
+            warnings.append(say(f"{where}: holes of {', '.join(str(d) for d in sorted({h['d'] for h in stack}))} mm, choose the screw by hand", f"{where}: furos de {', '.join(str(d) for d in sorted({h['d'] for h in stack}))} mm, escolha o parafuso à mão"))
             continue
         size, grip, axis = fits.pop(), high - low, stack[0]["axis"]
         ways = []
@@ -201,7 +202,7 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
             p_low, p_high = (min(h["low"] for h in passing), max(h["high"] for h in passing)) if passing else (0, 0)
             first = bool(passing) and p_high <= t_low + TOUCH
             if not passing or not (first or p_low >= t_high - TOUCH):
-                warnings.append(f"{where}: a rosca não fica na ponta, escolha o parafuso à mão")
+                warnings.append(say(f"{where}: the thread is not at the tip, choose the screw by hand", f"{where}: a rosca não fica na ponta, escolha o parafuso à mão"))
                 continue
             through, deep = (t_low - low, t_high - t_low) if first else (high - t_high, t_high - t_low)
             length = next((x for x in LENGTHS if through + SCREWS[size][0] <= x[1] <= through + deep), None)
@@ -209,7 +210,7 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
                 ways = [{"length": length, "nut": None, "head_at": low if first else high, "d": axis if first else tuple(-v for v in axis),
                          "into": sorted({h["top"] for h in taps})}]
         if not ways:
-            warnings.append(f"{where}: aperto de {grip:.1f} mm sem comprimento comercial que sirva. Se for travessa longa, use barra roscada")
+            warnings.append(say(f"{where}: no stock length fits a grip of {grip:.1f} mm. For a long cross member, use threaded rod", f"{where}: aperto de {grip:.1f} mm sem comprimento comercial que sirva. Se for travessa longa, use barra roscada"))
             continue
         todo.append({"names": names, "tops": [h["top"] for h in stack], "size": size, "grip": grip, "line": stack[0]["at"], "axis": axis, "ways": ways})
 
@@ -232,7 +233,7 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
             for mine, other in ((o["a"], o["b"]), (o["b"], o["a"])):
                 n, _, what = mine.partition(": ")
                 if n[1:].isdigit() and n[0] == "S" and int(n[1:]) in chosen:
-                    bad[int(n[1:])].add(f"{what} em {other}")
+                    bad[int(n[1:])].add(say(f"{what} in {other}", f"{what} em {other}"))
         return bad
 
     chosen: Dict[int, Dict[str, Any]] = {}
@@ -251,7 +252,7 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
     for n, s in enumerate(todo):
         where = " + ".join(s["names"])
         if n not in chosen:
-            warnings.append(f"{where}: nenhum parafuso {s['size']} coube ({'; '.join(sorted(why.get(n, {'sem opção'})))})")
+            warnings.append(say(f"{where}: no {s['size']} screw fits ({'; '.join(sorted(why.get(n, {'no option'})))})", f"{where}: nenhum parafuso {s['size']} coube ({'; '.join(sorted(why.get(n, {'sem opção'})))})"))
             continue
         w = chosen[n]
         label = f"parafuso {s['size'].lstrip('#')} x {w['length'][0]} abaulado"
@@ -259,9 +260,9 @@ async def plan_hardware(store: MeshStore, definition: Dict[str, Any], spec: Dict
                                                           "nut": w["nut"], "grip_mm": round(s["grip"], 2)})
         row["quantity"] += 1
         if w["nut"] and w["length"][1] - w["nut_at"] - w["nut_high"] < THREAD:
-            row["flush"] = "a ponta fica rente à porca; para sobrar rosca, use o comprimento seguinte"
+            row["flush"] = say("the tip is flush with the nut; for thread to spare, use the next length", "a ponta fica rente à porca; para sobrar rosca, use o comprimento seguinte")
         if n in tight:
-            row["tight"] = f"menos de {ROOM:g} mm livres: " + "; ".join(sorted(tight[n]))
+            row["tight"] = say(f"less than {ROOM:g} mm free: ", f"menos de {ROOM:g} mm livres: ") + "; ".join(sorted(tight[n]))
         spec_ = screw(n, s, w)
         back = [-v for v in w["d"]]
         pieces = [(label, _placed(label, spec_["at"], back, 0.0, w["length"][1]))]

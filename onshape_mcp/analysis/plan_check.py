@@ -11,6 +11,7 @@ import math
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ..lang import say
 from ..api.assembly_batch import placement
 from ..api.memory import NotRemembered
 from ..builders._units import parse_length
@@ -216,14 +217,14 @@ def _screw(spec: Dict[str, Any]) -> List[Tuple[str, Mesh, bool]]:
         raise ValueError(f"screw size is one of {list(SCREWS)}")
     d, head, high, nut, nut_high = SCREWS[spec["size"]]
     head, high, length = _size(spec.get("headDiameter", head)), _size(spec.get("headHeight", high)), _size(spec["length"])
-    out = [("corpo", _round_bar(0, length, d), True), ("cabeça", _round_bar(-high, 0, head), False)]
+    out = [(say("body", "corpo"), _round_bar(0, length, d), True), (say("head", "cabeça"), _round_bar(-high, 0, head), False)]
     if "nutAt" in spec:
         at, nut_high = _size(spec["nutAt"]), _size(spec.get("nutHeight", nut_high))
         if at >= length:
             raise ValueError("nutAt is the distance from the head to the nut, less than the length")
         out.append(("porca", _round_bar(at, at + nut_high, nut), False))
     if spec.get("access"):
-        out.append(("espaço da chave", _round_bar(-high - _size(spec["access"]), -high, head), False))
+        out.append((say("room for the tool", "espaço da chave"), _round_bar(-high - _size(spec["access"]), -high, head), False))
     return out
 
 

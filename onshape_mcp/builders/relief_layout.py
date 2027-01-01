@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..lang import say
 from .chassis_layout import TUBE
 from .plate import _pair
 from .plate_layout import (
@@ -25,7 +26,8 @@ LEAST_ANGLE = 22  # degrees between 2 ribs; less makes a sliver
 CLOSE = 1 * IN  # a grid line this near a parallel tube edge would leave slivers
 HEAVY = 250  # constraints: Onshape solved sketches of up to 230, and did not answer with 704
 PAST = 0.5 * IN  # a rib goes this much past the outline, to reach the wall at any angle
-NAME = "alívio em triângulos"  # how an earlier relief is found again
+NAMES = ("triangle lightening", "alívio em triângulos")  # how an earlier relief is found again, in both languages
+NAME = say(*NAMES)
 Rib = Tuple[Vec, Vec]
 
 
@@ -400,12 +402,12 @@ def generate_relief(plate: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, An
 
     warnings: List[str] = []
     if odd:
-        warnings.append("A chapa tem recortes que não são furos redondos, e eles foram respeitados. Se são um alívio antigo, apague-o antes.")
+        warnings.append(say("The plate has cuts that are not round holes, and they were kept. If they are an old lightening, delete it first.", "A chapa tem recortes que não são furos redondos, e eles foram respeitados. Se são um alívio antigo, apague-o antes."))
     if plate["below"]["names"]:
-        warnings.append("Abaixo do alívio na lista de features: " + ", ".join(plate["below"]["names"])
-                        + ". Arraste para cima do alívio, para o furo ganhar parede.")
+        warnings.append(say("Below the lightening in the feature list: ", "Abaixo do alívio na lista de features: ") + ", ".join(plate["below"]["names"])
+                        + say(". Drag them above the lightening, so that the holes get a wall.", ". Arraste para cima do alívio, para o furo ganhar parede."))
     if not bands:
-        warnings.append("Nenhum tubo informado: nenhuma faixa ficou cheia para apoiar tubo.")
+        warnings.append(say("No tubes given: no strip was left solid to support a tube.", "Nenhum tubo informado: nenhuma faixa ficou cheia para apoiar tubo."))
 
     exact = True
     try:
@@ -414,16 +416,16 @@ def generate_relief(plate: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, An
     except ValueError as e:
         where, exact = str(e).split("near ")[1].split("):")[0] + ") mm", False
     if where:
-        warnings.append(f"Parede fina entre dois bolsos perto de {where}. Mova um furo, mude `side` ou desenhe uma linha ali.")
+        warnings.append(say(f"Thin wall between two pockets near {where}. Move a hole, change `side` or draw a line there.", f"Parede fina entre dois bolsos perto de {where}. Mova um furo, mude `side` ou desenhe uma linha ali."))
 
     old = plate["relief"]
     sketch, spots = _sketch(half, box, tubes, ribs, full)
     spots += map(_inner_point, full)
     if len(sketch[1]) > HEAVY:
-        warnings.append(f"Sketch pesado ({len(sketch[1])} restrições): o Onshape pode não responder. Informe todos os tubos apoiados na chapa ou aumente `side`.")
+        warnings.append(say(f"Heavy sketch ({len(sketch[1])} constraints): Onshape may not answer. Give every tube that rests on the plate, or increase `side`.", f"Sketch pesado ({len(sketch[1])} restrições): o Onshape pode não responder. Informe todos os tubos apoiados na chapa ou aumente `side`."))
     removed = sum(area([c for c, _ in p]) for p in pockets) * thickness
     steps: List[Dict[str, Any]] = [
-        {"key": "relief_sketch", "name": f"{plate['name']}: desenho do {NAME}", "plane": "Top", "sketch": sketch, "replace": old["sketch"]},
+        {"key": "relief_sketch", "name": say(f"{plate['name']}: sketch, {NAME}", f"{plate['name']}: desenho do {NAME}"), "plane": "Top", "sketch": sketch, "replace": old["sketch"]},
         {"key": "relief", "name": f"{plate['name']}: {NAME}", "lighten": "relief_sketch", "plate": "plate", "replace": old["cut"],
          "options": {"wall": wall, "rib": rib, "radius": radius, "spots": spots,
                      "ribs": [e["id"] for e in sketch[0] if e["id"].startswith("nervura")],

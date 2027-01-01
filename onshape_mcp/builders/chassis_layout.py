@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..lang import say
 from ..analysis.swerve import TUBE_START, chassis_tubes, cut_list, _SWING, _WHEEL
 from .plate import _loop_corners, _pair, _sized, position
 from .plate_layout import (
@@ -145,10 +146,10 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
 
     rows: Dict[str, Dict[str, Any]] = {  # key: title, direction, holes on each side, seeds
         f"edge_{along}": {"title": title, "along": along, "each": reach(EDGE_END), "across": [LINE - half, half - LINE], "frame": True}
-        for along, title in (("x", "bordas de cima e de baixo"), ("y", "bordas dos lados"))}
+        for along, title in (("x", say("front and back edges", "bordas de cima e de baixo")), ("y", say("side edges", "bordas dos lados")))}
     end = half - TUBE_START  # the wheel turns in the corner: no tube there
-    bands = [("tubo do quadro", (-end, y, end, y + TUBE)) for y in (-half, half - TUBE)]
-    bands += [("tubo do quadro", (x, -end, x + TUBE, end)) for x in (-half, half - TUBE)]
+    bands = [(say("frame tube", "tubo do quadro"), (-end, y, end, y + TUBE)) for y in (-half, half - TUBE)]
+    bands += [(say("frame tube", "tubo do quadro"), (x, -end, x + TUBE, end)) for x in (-half, half - TUBE)]
     for n, tube in enumerate(spec.get("tubes") or [], 1):
         along, at, width = tube.get("along", "x"), _mm(tube["at"]), _mm(tube["width"])
         if along not in ("x", "y"):
@@ -161,7 +162,7 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"tube {n}: a row is outside the tube")
         if abs(at) + width / 2 > half - CUT + 0.01:
             raise ValueError(f"tube {n} goes past the corner cut: it must stay within {(half - CUT) / IN:.2f} in of the middle")
-        row = rows.setdefault(f"tube_{along}", {"title": f"tubos ao longo de {along.upper()}", "along": along,
+        row = rows.setdefault(f"tube_{along}", {"title": say(f"tubes along {along.upper()}", f"tubos ao longo de {along.upper()}"), "along": along,
                                                 "each": reach(TUBE_END), "across": [], "frame": False})
         row["across"] += [at + r for r in across]
         inner = half - TUBE
@@ -170,7 +171,7 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
         if any(b[1] == box or max(b[1][0], box[0]) < min(b[1][2], box[2]) - 0.01 and max(b[1][1], box[1]) < min(b[1][3], box[3]) - 0.01
                for b in bands):
             raise ValueError(f"tube {n} is in the place of another one")
-        bands.append((f"tubo atravessado {n}", box))
+        bands.append((say(f"cross tube {n}", f"tubo atravessado {n}"), box))
 
     holes: List[Tuple[str, Vec, float]] = []  # what it is, center, radius
     for row in rows.values():
@@ -193,26 +194,26 @@ def generate_chassis_plate(spec: Dict[str, Any]) -> Dict[str, Any]:
                 raise ValueError(f"hole {key} touches a hole of: {what}, at ({q[0]:.2f}, {q[1]:.2f}) mm")
         holes.append((key, p, r))
         if gap < WALL - 0.01:
-            warnings.append(f"Furo {key}: {gap:.2f} mm até a borda, menos que {WALL:.2f} mm.")
+            warnings.append(say(f"Hole {key}: {gap:.2f} mm to the edge, less than {WALL:.2f} mm.", f"Furo {key}: {gap:.2f} mm até a borda, menos que {WALL:.2f} mm."))
         for what, (x0, y0, x1, y1) in bands:
             if x0 - r < p[0] < x1 + r and y0 - r < p[1] < y1 + r:
-                warnings.append(f"Furo {key} cai em cima de: {what}.")
+                warnings.append(say(f"Hole {key} falls on: {what}.", f"Furo {key} cai em cima de: {what}."))
                 break
     if len(rows) > 2:
-        warnings.append("Os tubos atravessados precisam ter furos nas mesmas fileiras da chapa.")
+        warnings.append(say("The cross tubes need holes in the same rows as the plate.", "Os tubos atravessados precisam ter furos nas mesmas fileiras da chapa."))
 
-    frame_set = chassis_tubes(spec["frame"], spec.get("tubes") or [], spec.get("wall", "0.125 in"), f"{name}: tubos")
+    frame_set = chassis_tubes(spec["frame"], spec.get("tubes") or [], spec.get("wall", "0.125 in"), say(f"{name}: tubes", f"{name}: tubos"))
     volume = (area(edge) - sum(math.pi * r * r for _, _, r in holes)) * thickness
     steps: List[Dict[str, Any]] = [
-        {"key": "base_sketch", "name": f"{name}: contorno e furos do meio", "plane": "Top", "sketch": _base_sketch(half, edge, center)},
+        {"key": "base_sketch", "name": say(f"{name}: outline and middle holes", f"{name}: contorno e furos do meio"), "plane": "Top", "sketch": _base_sketch(half, edge, center)},
         {"key": "plate", "name": name, "extrude": "base_sketch", "depth": _text(thickness)}]
     for key, row in rows.items():
         start = -row["each"] * PITCH
         seeds = [((start, a) if row["along"] == "x" else (a, start), row["frame"]) for a in row["across"]]
-        steps += [{"key": f"{key}_sketch", "name": f"{name}: primeiro furo, {row['title']}", "plane": "Top",
+        steps += [{"key": f"{key}_sketch", "name": say(f"{name}: first hole, {row['title']}", f"{name}: primeiro furo, {row['title']}"), "plane": "Top",
                    "sketch": _row_sketch(seeds, half, row["along"], HOLE)},
-                  {"key": f"{key}_cut", "name": f"{name}: corte, {row['title']}", "extrude": f"{key}_sketch", "cut": ["plate"]},
-                  {"key": f"{key}_pattern", "name": f"{name}: repetição, {row['title']}", "pattern": f"{key}_cut",
+                  {"key": f"{key}_cut", "name": say(f"{name}: cut, {row['title']}", f"{name}: corte, {row['title']}"), "extrude": f"{key}_sketch", "cut": ["plate"]},
+                  {"key": f"{key}_pattern", "name": say(f"{name}: pattern, {row['title']}", f"{name}: repetição, {row['title']}"), "pattern": f"{key}_cut",
                    "direction": f"ext:base_sketch/quadro{0 if row['along'] == 'x' else 1}", "distance": _text(PITCH),
                    "count": 2 * row["each"] + 1}]
     steps[-1]["volume"] = volume
@@ -249,7 +250,7 @@ def _draw(half: float, poly: List[Vec], holes: List[Tuple[str, Vec, float]], ban
         pen.ellipse([x - r * scale, y - r * scale, x + r * scale, y + r * scale], fill="white", outline="#1f2937", width=2)
         if re.fullmatch(r"[A-Z]+\d+", what):
             pen.text((x + r * scale + 3, y), what, fill="#b91c1c", font=font, anchor="lm")
-    pen.text((pad, 10), f"quadro {2 * half:.1f} mm; em laranja, os tubos; em vermelho, o giro das rodas", fill="#b91c1c", font=font)
+    pen.text((pad, 10), say(f"frame {2 * half:.1f} mm; orange: tubes; red: swing of the wheels", f"quadro {2 * half:.1f} mm; em laranja, os tubos; em vermelho, o giro das rodas"), fill="#b91c1c", font=font)
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from ..lang import say
 from .components import stand
 from .plate import _loop_corners, _pair, _sized
 from .plate_layout import (
@@ -155,7 +156,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         entities = [{"id": s, "type": "line", "start": list(a), "end": list(b)} for s, a, b in zip(sides, outer, outer[1:] + outer[:1])]
         constraints = _loop_corners(sides) + [
             _pair("COINCIDENT", f"{s}.start", f"ext:master_sketch/{key}tubo_{i}.start") for i, s in enumerate(sides)]
-        sketch, profile = f"{key}sketch", {"name": f"{title}: contorno", "plane": "Top"}
+        sketch, profile = f"{key}sketch", {"name": say(f"{title}: outline", f"{title}: contorno"), "plane": "Top"}
         copies = [f"{key}tube" + (f"_{i}" if i > 1 else "") for i in range(1, len(starts) + 1)]
         names = [title + (f" ({i})" if i > 1 else "") for i in range(1, len(starts) + 1)]
         solid = (width * height - (width - 2 * wall) * (height - 2 * wall)) * length
@@ -171,7 +172,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             warnings += found
             solid -= removed
             if own and wall <= CRUSH + 0.01:
-                warnings.append(f'{title}: parede de 1/16" ou menos, parafuso que atravessa pede crush block.')
+                warnings.append(say(f'{title}: wall of 1/16" or less, a screw through it needs a crush block.', f'{title}: parede de 1/16" ou menos, parafuso que atravessa pede crush block.'))
             names_of = [f"{g['id']}{i}" for g in own for i in range(1, len(g["at"]) + 1)]
             entities += [{"id": i, "type": "circle", "center": list(holes[i]["at"]), "radius": holes[i]["d"] / 2} for i in names_of]
             constraints += _sized("DIAMETER", [(i, _text(holes[i]["d"])) for i in names_of])
@@ -179,9 +180,9 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             steps.append({"key": sketch, **profile, "sketch": (entities, constraints)})
             steps += [{"key": k, "name": t, "extrude": sketch, "depth": _text(height), "start": z} for k, t, z in zip(copies, names, starts)]
             inner = _box(x, y + wall, w, h - 2 * wall) if along == "x" else _box(x + wall, y, w - 2 * wall, h)
-            steps.append({"key": f"{key}inside_sketch", "name": f"{title}: vão interno", "plane": "Top", "sketch": _rectangle(
+            steps.append({"key": f"{key}inside_sketch", "name": say(f"{title}: inside", f"{title}: vão interno"), "plane": "Top", "sketch": _rectangle(
                 "dentro", inner, (f"ext:{sketch}/lado0.start", outer[0]), (f"ext:{sketch}/lado2.start", outer[2]))})
-            steps += [{"key": f"{k}_inside", "name": f"{t}: corte do vão", "extrude": f"{key}inside_sketch", "cut": [k],
+            steps += [{"key": f"{k}_inside", "name": say(f"{t}: inside cut", f"{t}: corte do vão"), "extrude": f"{key}inside_sketch", "cut": [k],
                        "depth": _text(height - 2 * wall), "start": z + wall} for k, t, z in zip(copies, names, starts)]
             drilled = [_circle(tuple(p), g["diameter"] / 2) for g in own for p in g["at"]]
             slabs = [[(z, z + wall, ([outer], drilled)), (z + wall, z + height - wall, ([outer], [inner] + drilled)),
@@ -191,7 +192,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             part["along"] = along
 
     for n, item in enumerate(spec.get("spacers") or [], 1):
-        title = item.get("name") or f"Espaçador {n}"
+        title = item.get("name") or say(f"Spacer {n}", f"Espaçador {n}")
         own, starts, key = used(item, title), _starts(item), f"e{n}_"
         if not own:
             raise ValueError(f"{title}: a spacer needs `holes`: there is one in each hole of those groups")
@@ -200,7 +201,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         od, hole, hexagonal, length, area, found = _spacer_size(n, item, own[0]["diameter"])
         warnings += found
         centers = {f"{g['id']}{i}": tuple(p) for g in own for i, p in enumerate(g["at"], 1)}
-        steps.append({"key": f"{key}sketch", "name": f"{title}: perfil", "plane": "Top", "sketch": _spacer_sketch(
+        steps.append({"key": f"{key}sketch", "name": say(f"{title}: profile", f"{title}: perfil"), "plane": "Top", "sketch": _spacer_sketch(
             [(p, f"ext:master_sketch/{i}.center", p) for i, p in centers.items()], od, hole, hexagonal)})
         steps += [{"key": f"{key}spacer" + (f"_{i}" if i > 1 else ""), "name": title + (f" ({i})" if i > 1 else ""),
                    "extrude": f"{key}sketch", "depth": _text(length), "start": z} for i, z in enumerate(starts, 1)]
@@ -217,14 +218,14 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         spots = [(g, tuple(p), z) for g in own for p in g["at"] for z in starts]
         for g, p, z in spots:
             shape = ([_circle(p, part["od"] / 2)], [_circle(p, part["bore"] / 2)] if part.get("bore") else [])
-            parts.append({"name": f"{title} em {g['id']}{g['at'].index(list(p)) + 1}", "kind": "component", "spot": p, "groups": {g["id"]},
+            parts.append({"name": say(f"{title} at {g['id']}{g['at'].index(list(p)) + 1}", f"{title} em {g['id']}{g['at'].index(list(p)) + 1}"), "kind": "component", "spot": p, "groups": {g["id"]},
                           "slabs": [(z + low, z + high, shape)]})
             instances.append({**instance, "plane": plane, "translateX": p[0], "translateY": p[1], "translateZ": z + instance["translateZ"]})
         bought.append({"part": item["part"], "quantity": len(spots), "holes": [g["id"] for g in own],
                        "from_to_mm": [[round(z + low, 2), round(z + high, 2)] for z in starts]})
         for g in own:
             if part.get("fits") and abs(g["diameter"] - part["fits"]) > FIT:
-                warnings.append(f"{title}: encaixa em furo de {part['fits']:.2f} mm, e o furo {g['id']} tem {g['diameter']:.2f} mm.")
+                warnings.append(say(f"{title}: fits a hole of {part['fits']:.2f} mm, and hole {g['id']} has {g['diameter']:.2f} mm.", f"{title}: encaixa em furo de {part['fits']:.2f} mm, e o furo {g['id']} tem {g['diameter']:.2f} mm."))
 
     if len(parts) < 2 or not bodies:
         raise ValueError("a set needs 2 or more parts, not only components: use generate_plate or generate_tube for one")
@@ -240,14 +241,14 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         # of 113 parts of real robots, none enters the structure or the wheel, but 3 cross the motor of this model
         if solid := [h for h in hits if not h.endswith(": motor")]:
             raise ValueError("parts inside the swerve: " + "; ".join(solid))
-        warnings += [f"{h}. Confira a posição e o motor usado." for h in hits]
+        warnings += [say(f"{h}. Check the position and the motor used.", f"{h}. Confira a posição e o motor usado.") for h in hits]
     warnings += found
     bolts, found = _bolts(parts, groups)
     warnings += found
     if any(r["mass_g_each"] is None for r in rows):
-        warnings.append("A massa total não inclui os espaçadores sem material.")
+        warnings.append(say("The total mass leaves out the spacers without a material.", "A massa total não inclui os espaçadores sem material."))
     if bought:
-        warnings.append("A massa total não inclui os componentes comprados.")
+        warnings.append(say("The total mass leaves out the bought components.", "A massa total não inclui os componentes comprados."))
     volume, mass = (sum(r.pop(k) for r in rows) for k in ("total", "mass"))
     steps.insert(0, {"key": "master_sketch", "name": f"{name}: Master Sketch", "plane": "Top", "sketch": (master, ties)})
     for step in steps:
@@ -330,7 +331,7 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
                     meet, touch = gap < -TOUCH, True
             if "component" in (a["kind"], b["kind"]):
                 if meet:  # its shape is only a cylinder here
-                    warnings.append(f"{a['name']} e {b['name']} podem bater: confira na imagem.")
+                    warnings.append(say(f"{a['name']} and {b['name']} may hit each other: check the image.", f"{a['name']} e {b['name']} podem bater: confira na imagem."))
                 bought, other = (a, b) if a["kind"] == "component" else (b, a)
                 same_hole = other["spot"] == bought["spot"] if other["spot"] else bool(bought["groups"] & other["groups"])
                 touch = touch or same_hole and any(
@@ -342,11 +343,11 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
                 joined = [joined[j] if k == old else k for k in joined]
     loose = [p["name"] for p, k in zip(parts, joined) if k != joined[0]]
     if loose:
-        warnings.append(f"Sem contato com {parts[0]['name']}, nem por outra peça: {', '.join(loose)}. Confira as alturas.")
+        warnings.append(say(f"Not touching {parts[0]['name']}, not even through another part: {', '.join(loose)}. Check the heights.", f"Sem contato com {parts[0]['name']}, nem por outra peça: {', '.join(loose)}. Confira as alturas."))
     for p in parts:
         if "along" in p:
             p["ends"] = [_end(p, side, parts, mask, px) for side in (0, 1)]
-            warnings += [f"{p['name']}: ponta {e['end']} a {e['gap_mm']:g} mm de {e['to']}. Confira o comprimento."
+            warnings += [say(f"{p['name']}: end {e['end']} is {e['gap_mm']:g} mm from {e['to']}. Check the length.", f"{p['name']}: ponta {e['end']} a {e['gap_mm']:g} mm de {e['to']}. Confira o comprimento.")
                          for e in p["ends"] if e.get("gap_mm")]
     for name, h in holes.items():
         with_hole = [s for p in parts if h["group"] in p["groups"] for s in p["slabs"]]
@@ -358,7 +359,7 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
         for p in parts:
             if h["group"] not in p["groups"] and any(
                     z0 < high - TOUCH and z1 > low + TOUCH and _covers(mask(shape), [px(s) for s in spots]) for z0, z1, shape in p["slabs"]):
-                warnings.append(f"Furo {name} tapado por {p['name']}.")
+                warnings.append(say(f"Hole {name} covered by {p['name']}.", f"Furo {name} tapado por {p['name']}."))
     return crossed, warnings
 
 
@@ -409,7 +410,7 @@ def _bolts(parts: List[Part], groups: Dict[str, Dict[str, Any]]) -> Tuple[List[D
     for gid, g in groups.items():
         spans = sorted({(p["slabs"][0][0], p["slabs"][-1][1]) for p in parts if gid in p["groups"] and p["kind"] != "component"})
         if not spans:
-            warnings.append(f"Grupo de furos {gid} não é usado por nenhuma peça.")
+            warnings.append(say(f"No part uses the hole group {gid}.", f"Grupo de furos {gid} não é usado por nenhuma peça."))
             continue
         if g["diameter"] > SCREW:
             continue
@@ -420,7 +421,7 @@ def _bolts(parts: List[Part], groups: Dict[str, Dict[str, Any]]) -> Tuple[List[D
             top = max(top, high)
         out.append({"holes": gid, "quantity": len(g["at"]), "diameter_mm": round(g["diameter"], 3), "grip_mm": round(top - spans[0][0], 3)})
         if gaps:
-            warnings.append(f"Furos {gid}: vão de {max(gaps):.2f} mm sem peça. Parafuso que atravessa ali dobra as chapas.")
+            warnings.append(say(f"Holes {gid}: gap of {max(gaps):.2f} mm without a part. A screw across it bends the plates.", f"Furos {gid}: vão de {max(gaps):.2f} mm sem peça. Parafuso que atravessa ali dobra as chapas."))
     return out, warnings
 
 
@@ -462,7 +463,7 @@ def _draw(parts: List[Part], holes: Dict[str, Dict[str, Any]], plane: str) -> by
                 pen.rectangle([left + (min(v) - start) * scale, floor - (high - z0) * scale,
                                left + (max(v) - start) * scale, floor - (bottom - z0) * scale],
                               fill=COLORS[part["kind"]], outline="#1f2937")
-    main, second, third = ("de cima", "de frente: altura", "do lado") if plane == "Top" else ("de lado", "de cima: largura", "de frente")
+    main, second, third = (say("top", "de cima"), say("front: height", "de frente: altura"), say("side", "do lado")) if plane == "Top" else (say("side", "de lado"), say("top: width", "de cima: largura"), say("front", "de frente"))
     for x, y, text in ((pad, pad, f"{main}: {w:.1f} x {d:.1f} mm"), (pad, low + pad, f"{second} {h:.1f} mm"),
                        (2 * pad + w * scale, low + pad, third)):
         pen.text((x, y - 22), text, fill="#b91c1c", font=font)

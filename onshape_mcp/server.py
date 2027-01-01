@@ -20,6 +20,7 @@ from loguru import logger
 _package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(_package_dir, ".env"))
 
+from .lang import say
 from .api.client import API_OFF, OnshapeClient, OnshapeCredentials, api_budget, api_enabled
 from .api.partstudio import PartStudioManager
 from .api.variables import VariableManager
@@ -3768,7 +3769,7 @@ async def _create_features(payload: dict, where: tuple[str, str, str], steps: li
     `resume` exist already, and `later` is what the caller spends after this. `ext:<key>/` in a sketch ref points at the sketch of that step.
     """
     payload["features"] = done = dict(resume or {})
-    client.require(sum(s["key"] not in done for s in steps) + 2 * check + later, "Este plano", resumes=True)
+    client.require(sum(s["key"] not in done for s in steps) + 2 * check + later, say("This plan", "Este plano"), resumes=True)
     for step in steps:
         if step["key"] in done:
             continue
@@ -4199,11 +4200,11 @@ async def _plan_check(arguments: dict, where: tuple) -> dict:
 
 def _spent_line(sent: int) -> str:
     now = balance()
-    text = f"API do Onshape: {sent} chamada{'s' * (sent != 1)} nesta ação"
+    text = say(f"Onshape API: {sent} call{'s' * (sent != 1)} in this action", f"API do Onshape: {sent} chamada{'s' * (sent != 1)} nesta ação")
     if "left" in now:
-        text += f"; saldo do ano: {now['left']} de {now['limit']}"
+        text += say(f"; left this year: {now['left']} of {now['limit']}", f"; saldo do ano: {now['left']} de {now['limit']}")
     if "plan" in now:
-        text += f"; plano \"{now['plan']['name']}\": {now['plan']['spent']} de {now['plan']['calls']}"
+        text += say(f"; plan \"{now['plan']['name']}\": {now['plan']['spent']} of {now['plan']['calls']}", f"; plano \"{now['plan']['name']}\": {now['plan']['spent']} de {now['plan']['calls']}")
     return text
 
 
@@ -5466,7 +5467,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
                     arguments.get("used"), arguments.get("limit"), arguments.get("renewsOn"), arguments.get("plan"),
                     arguments.get("planCalls"), bool(arguments.get("endPlan")))
             elif name == "get_api_usage":
-                payload.update(usage_summary(), api="ligada" if api_enabled() else API_OFF,
+                payload.update(usage_summary(), api=say("on", "ligada") if api_enabled() else API_OFF,
                                sent_this_run=client.sent, limit_this_run=api_budget())
             elif name == "test_variable":
                 payload.update(await _test_variable(
@@ -6927,7 +6928,7 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
             else:
                 _SHOWN_MECHANISMS.add(key)
                 if existing is None:
-                    plan["warnings"].append("A montagem não está na memória: ids e batidas não foram conferidos.")
+                    plan["warnings"].append(say("The assembly is not in the memory: ids and overlaps were not checked.", "A montagem não está na memória: ids e batidas não foram conferidos."))
                 parts = [*(arguments.get("insert") or []), *(i for s in arguments.get("subassemblies") or [] for i in s["insert"])]
                 if parts or arguments.get("screws") or arguments.get("move"):
                     payload["check"] = await _plan_check(
