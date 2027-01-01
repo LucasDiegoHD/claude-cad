@@ -64,7 +64,15 @@ Para criar no Onshape, abra um Part Studio vazio e mande o link da aba.
 
 ## Atualizar
 
-Digite `/plugin`, abra a aba **Marketplaces**, escolha `jarvis-onshape-mcp` e clique em **Update marketplace**. No mesmo menu dá para ligar a atualização automática. Depois, digite `/reload-plugins`.
+Não precisa reinstalar. Ligue a atualização automática **uma vez** em cada computador:
+
+1. No Claude Code, digite `/plugin` e abra a aba **Marketplaces**.
+2. Escolha `jarvis-onshape-mcp`.
+3. Ligue a atualização automática (**auto-update**).
+
+Depois disso, o Claude Code baixa as novidades sozinho, alguns minutos depois de você abrir uma conversa. Elas valem na próxima vez que você abrir o Claude Code. Para usar na hora, digite `/reload-plugins`.
+
+Para atualizar à mão, no mesmo menu clique em **Update marketplace** e depois digite `/reload-plugins`.
 
 ## Se der problema
 
