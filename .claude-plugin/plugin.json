@@ -23,20 +23,26 @@
     "ONSHAPE_API_KEY": {
       "type": "string",
       "title": "Onshape: Access Key",
-      "description": "Chave de acesso criada em https://dev-portal.onshape.com/. Cada pessoa usa a sua. Pode ficar vazia para usar só os planos e desenhos.",
+      "description": "Access key created at https://dev-portal.onshape.com/. Each person uses their own. Leave it empty to use only plans and drawings. | Chave de acesso criada nesse site. Cada pessoa usa a sua. Pode ficar vazia para usar só os planos e desenhos.",
       "sensitive": true
     },
     "ONSHAPE_API_SECRET": {
       "type": "string",
       "title": "Onshape: Secret Key",
-      "description": "Chave secreta, mostrada uma única vez ao criar o par.",
+      "description": "Secret key, shown only once when the pair is created. | Chave secreta, mostrada uma única vez ao criar o par.",
       "sensitive": true
     },
     "LIGAR_API": {
       "type": "boolean",
-      "title": "Ligar a API do Onshape",
-      "description": "Ligada, o Claude cria peças no Onshape depois da sua aprovação e gasta a cota anual da sua conta. Desligada, só faz planos e desenhos.",
+      "title": "Use the Onshape API | Usar a API do Onshape",
+      "description": "On: Claude creates parts in Onshape after your approval and spends the yearly quota of your account. Off: only plans and drawings. | Ligada: o Claude cria peças no Onshape depois da sua aprovação e gasta a cota anual da sua conta. Desligada: só faz planos e desenhos.",
       "default": false
+    },
+    "LANGUAGE": {
+      "type": "string",
+      "title": "Language | Idioma",
+      "description": "en or pt. Empty: the language of the computer. | en ou pt. Vazio: o idioma do computador.",
+      "default": ""
     }
   },
   "mcpServers": {
@@ -51,7 +57,8 @@
       "env": {
         "ONSHAPE_API_KEY": "${user_config.ONSHAPE_API_KEY}",
         "ONSHAPE_API_SECRET": "${user_config.ONSHAPE_API_SECRET}",
-        "ONSHAPE_API_OPCAO": "${user_config.LIGAR_API}"
+        "ONSHAPE_API_OPCAO": "${user_config.LIGAR_API}",
+        "ONSHAPE_LANGUAGE_OPTION": "${user_config.LANGUAGE}"
       }
     }
   }
