@@ -1,3 +1,5 @@
+[English](public-part-step-by-step.md) | **Português**
+
 # Usar uma peça de um CAD público, sem programar
 
 Você copia a peça, tira uma descrição em texto, pede a mudança no chat e cola a versão da equipe no Onshape. Tudo é feito no navegador e não gasta a cota da API.

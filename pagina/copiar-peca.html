@@ -119,7 +119,7 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--suave)}
 <script type="text/plain" id="descrever">
 // Descrever peca: imprime a geometria de uma peca em texto, para colar no chat.
 //
-// Nao altera a peca. Unidades: milimetros. Uso: docs/peca-publica-passo-a-passo.md
+// Nao altera a peca. Unidades: milimetros. Uso: docs/public-part-step-by-step.pt-BR.md
 //
 // Formato, uma linha por item:
 //   NNN| texto     linhas numeradas; a primeira diz o total e a ultima e "FIM total"
@@ -1127,7 +1127,7 @@ $("entrada").oninput = () => {
   for (const k of ["nome", "equipe", "link"]) $(k).value = d[k];
   montarCampos(); $("ajustar").hidden = false; atualizar();
 };
-$("copiar-pedido").onclick = () => copiar("Quero recriar esta peça no Onshape sem usar a API. A página copiar-peca.html não conseguiu refazê-la. Siga docs/peca-publica-passo-a-passo.md: resuma a peça, mostre o plano e espere a minha aprovação antes de gerar o FeatureScript.\n\n" + colado, "msg-entrada", "Pedido copiado. Cole no Claude Code.");
+$("copiar-pedido").onclick = () => copiar("Quero recriar esta peça no Onshape sem usar a API. A página copiar-peca.html não conseguiu refazê-la. Siga docs/public-part-step-by-step.pt-BR.md: resuma a peça, mostre o plano e espere a minha aprovação antes de gerar o FeatureScript.\n\n" + colado, "msg-entrada", "Pedido copiado. Cole no Claude Code.");
 
 function campoMedida(id, rotulo, valor, grupo) {
   const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("small");

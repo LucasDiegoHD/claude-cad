@@ -14,7 +14,7 @@ here were verified end-to-end against the live Onshape API, unless the table say
 |---|---|
 | [`helix.fs`](helix.fs) | Threads (internal/external), springs (compression/extension), augers, screw conveyors, helical ribs. Anything where a 2D profile sweeps along a helical path. Avoids the broken `opHelix` API in favor of `opFitSpline + opSweep`. |
 | [`copiar-peca.fs`](copiar-peca.fs) | Copies a flat plate in one click: thickness and hole diameters become editable fields, and the copy does not depend on the original. **Not verified in Onshape yet**; the logic was checked with the 198-face plate in a simulator. |
-| [`descrever-peca.fs`](descrever-peca.fs) | Prints a part as text (size, faces, holes, outline) for a person to paste in the chat. Used without the API, see [the walkthrough](../peca-publica-passo-a-passo.md). Tested on a 198-face plate: all 727 lines were copied, and the outlines rebuilt from the text match the volume within 0.001%. |
+| [`descrever-peca.fs`](descrever-peca.fs) | Prints a part as text (size, faces, holes, outline) for a person to paste in the chat. Used without the API, see [the walkthrough](../public-part-step-by-step.md). Tested on a 198-face plate: all 727 lines were copied, and the outlines rebuilt from the text match the volume within 0.001%. |
 | [`pecas/placa-rolamento.fs`](pecas/placa-rolamento.fs) | Bearing plate, 1/8" 6061, remodelled from scratch from a public CAD (origin team 2813, link in the header). Tested in Onshape, also in a document without the original part, with the thickness driven by a Variable Studio variable. |
 
 ## Adding a new recipe

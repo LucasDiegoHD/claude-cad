@@ -1,6 +1,6 @@
 // Descrever peca: imprime a geometria de uma peca em texto, para colar no chat.
 //
-// Nao altera a peca. Unidades: milimetros. Uso: docs/peca-publica-passo-a-passo.md
+// Nao altera a peca. Unidades: milimetros. Uso: docs/public-part-step-by-step.pt-BR.md
 //
 // Formato, uma linha por item:
 //   NNN| texto     linhas numeradas; a primeira diz o total e a ultima e "FIM total"

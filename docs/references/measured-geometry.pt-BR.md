@@ -1,3 +1,5 @@
+[English](measured-geometry.md) | **Português**
+
 # Geometria medida em seis robôs
 
 Fonte: [FRCDesignApp](https://github.com/frcdesign/FRCDesignApp/tree/HEAD/robots), licença MIT,

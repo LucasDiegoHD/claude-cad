@@ -1,3 +1,5 @@
+**English** | [Português](README.pt-BR.md)
+
 # Jarvis Onshape MCP
 
 Claude Code plugin that lets Claude drive real Onshape CAD: sketches, extrudes,
@@ -55,7 +57,7 @@ benchmark data behind that workflow.
 
 ## Install
 
-**Mentores: sigam o [INSTALAR.md](INSTALAR.md), passo a passo, em português.**
+**Mentors: follow [INSTALL.md](INSTALL.md), step by step.**
 
 ```
 /plugin marketplace add LucasDiegoHD/claude-cad
@@ -68,7 +70,10 @@ The original does not have the plate, tube and set generators.
 Claude Code asks for an Onshape key pair, from
 [dev-portal.onshape.com](https://dev-portal.onshape.com/), and keeps it in its
 credential store. The API starts off: plans and drawings work without it, and
-the option "Ligar a API do Onshape" turns it on.
+the option "Use the Onshape API" turns it on.
+
+Messages, drawings and feature names follow the language of the computer: Portuguese, or
+English for all the others. The option "Language" (`en` or `pt`) changes it.
 
 ### Requirements
 
@@ -90,7 +95,8 @@ regen warnings. If it takes a wrong direction on an extrude, the
 
 ## Protocol guide
 
-Plugin skills auto-discovered by Claude Code:
+Plugin skills auto-discovered by Claude Code. Claude reads `SKILL.md`, in English;
+the `SKILL.pt-BR.md` next to it is the Portuguese version, for people.
 
 - `skills/onshape/SKILL.md` — **CAD build skill**. Loaded into every Onshape
   session. Covers units (bare numbers in mm), coordinate frames (Front is XZ
@@ -106,24 +112,24 @@ Plugin skills auto-discovered by Claude Code:
   review before committing turns to the build. See "Recommended workflow"
   below.
 
-- `skills/recriar-peca/SKILL.md` — recria uma peça de um CAD público do
-  Onshape como peça nova da equipe (lê, propõe, espera aprovação, modela,
-  compara).
+- `skills/recriar-peca/SKILL.md` — recreates a part of a public Onshape CAD
+  as a new part of the team (reads, proposes, waits for approval, models,
+  compares).
 
-- `skills/modelar-peca/SKILL.md` — chat de modelagem: o mentor descreve uma
-  peça e indica o documento; o Claude pergunta o que falta, mostra o plano,
-  espera aprovação, modela e devolve imagens e medidas.
+- `skills/modelar-peca/SKILL.md` — modeling chat: the mentor describes a
+  part and gives the document; Claude asks what is missing, shows the plan,
+  waits for approval, models and returns images and measures.
 
-- `skills/comecar/SKILL.md` — primeiro uso: confere a instalação sem gastar
-  chamadas e mostra uma placa de exemplo. `/jarvis-onshape-mcp:comecar`.
+- `skills/comecar/SKILL.md` — first use: checks the installation without
+  spending calls and shows a sample plate. `/jarvis-onshape-mcp:comecar`.
 
-- `skills/contexto-equipe/SKILL.md` — o que o Claude já aprendeu trabalhando
-  com a equipe: preferências, escolha da ferramenta, erros do Onshape e o que
-  foi testado de verdade.
+- `skills/contexto-equipe/SKILL.md` — what Claude already learned working
+  with the team: preferences, choice of tool, Onshape errors and what was
+  really tested.
 
-- `skills/padrao-frc/SKILL.md` — padrão de projeto FRC com regras numéricas e
-  fonte de cada uma. `modelar-peca` e `recriar-peca` seguem esse padrão no
-  plano e conferem a peça pronta contra o checklist dele.
+- `skills/padrao-frc/SKILL.md` — FRC design standard with numeric rules and
+  the source of each one. `modelar-peca` and `recriar-peca` follow it in the
+  plan and check the finished part against its checklist.
 
 You can load either into any Claude session as a system prompt to get the
 same behavior outside the plugin context.
@@ -186,8 +192,8 @@ docs to read.
 ## Development
 
 ```
-git clone https://github.com/ReshefElisha/jarvis-onshape-mcp
-cd jarvis-onshape-mcp
+git clone https://github.com/LucasDiegoHD/claude-cad
+cd claude-cad
 uv sync
 export ONSHAPE_API_KEY=...
 export ONSHAPE_API_SECRET=...
@@ -199,6 +205,11 @@ After changing the server code, reconnect it in Claude Code with `/mcp`
 (and `/reload-plugins` for skill changes). If tools still show the old
 schema (for example a missing new argument), restart the Claude Code
 session: the client can keep the old tool schemas cached.
+
+**Languages.** English is the main one. Every page has a `.pt-BR.md` version next to it, and
+every message of the program uses `say(english, portuguese)`, from `onshape_mcp/lang.py`. Change both
+versions together: `tests/test_languages.py` reports a missing translation and a different number.
+Commit messages are in English.
 
 ## Attribution
 

@@ -1,35 +1,37 @@
+**English** | [Português](ROADMAP.pt-BR.md)
+
 # Roadmap
 
-Fonte: itens em aberto do `BUGS.md`, mais velocidade, auditoria e a feature
-"chat de modelagem". O estado de cada item fica em `PROGRESS.md`.
+Source: open items of `BUGS.md`, plus speed, an audit and the "modeling chat"
+feature. The state of each item is in `PROGRESS.md`.
 
-## Itens do BUGS.md
+## Items of BUGS.md
 
-| Id | Item | Pronto quando |
-|----|------|---------------|
-| R1 | Sinal das cotas ponto-ponto | Teste real mostra o lado resolvido; builder corrigido ou combinação rejeitada com mensagem; skill atualizada |
-| R2 | FeatureScript em modo versão | describe em modo versão mostra bbox (via GET boundingboxes) |
-| R3 | Campo v9 culpado | Reclassificado: os dois campos ficam removidos, sem investigar |
-| R4 | Builders sem teste real | thicken/pattern sem campos vazios de query; BUGS lista o que foi validado de verdade |
-| R5 | Tipos de restrição | Cada tipo "confirmado" ou "rejeitado com mensagem" |
-| R6 | search_documents e limite 20 | Nenhum GET sai com limit > 20 |
-| R7 | Leitura /m/ | Ferramentas de leitura aceitam microversionId (mock) |
-| R8 | copiar_documento sem teste real | Passos de teste e hipótese do 403 documentados |
-| R9 | Editar descrição | Ferramenta editar_documento com testes |
-| R10 | Schema em cache | Documentado no README |
-| R11 | Lint em server.py | 3 avisos do ruff resolvidos |
-| R12 | Chat de modelagem | Skill modelar-peca com parada obrigatória de aprovação, teste de frontmatter |
+| Id | Item | Ready when |
+|----|------|------------|
+| R1 | Sign of point-to-point dimensions | A real test shows the solved side; builder fixed or combination refused with a message; skill updated |
+| R2 | FeatureScript in version mode | describe in version mode shows the bbox (through GET boundingboxes) |
+| R3 | The v9 field at fault | Reclassified: both fields stay removed, without more research |
+| R4 | Builders without a real test | thicken/pattern without empty query fields; BUGS lists what was really validated |
+| R5 | Constraint types | Each type "confirmed" or "refused with a message" |
+| R6 | search_documents and the limit of 20 | No GET goes out with limit > 20 |
+| R7 | Reading /m/ | Reading tools accept microversionId (mock) |
+| R8 | copiar_documento without a real test | Test steps and the hypothesis for the 403 documented |
+| R9 | Edit the description | Tool editar_documento with tests |
+| R10 | Cached schema | Documented in the README |
+| R11 | Lint in server.py | 3 ruff warnings solved |
+| R12 | Modeling chat | Skill modelar-peca with a mandatory stop for approval, frontmatter test |
 
-## Velocidade
+## Speed
 
-| Id | Item | Pronto quando |
-|----|------|---------------|
-| S1 | Snapshots em paralelo | bodydetails + massproperties rodam juntos (teste com Event) |
-| S2 | Menos requisições | Part Studio vazio pula o massproperties de antes |
-| S3 | 429 / Retry-After | GET tenta de novo uma vez; POST nunca |
+| Id | Item | Ready when |
+|----|------|------------|
+| S1 | Parallel snapshots | bodydetails + massproperties run together (test with Event) |
+| S2 | Fewer requests | An empty Part Studio skips the massproperties before the change |
+| S3 | 429 / Retry-After | GET tries again once; POST never |
 
-## Auditoria
+## Audit
 
-| Id | Item | Pronto quando |
-|----|------|---------------|
-| A1 | Auditoria do plugin | AUDIT.md commitado; achados altos (até 5) corrigidos com teste |
+| Id | Item | Ready when |
+|----|------|------------|
+| A1 | Audit of the plugin | AUDIT.md committed; high findings (up to 5) fixed with a test |
