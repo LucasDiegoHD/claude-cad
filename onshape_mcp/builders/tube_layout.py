@@ -182,7 +182,7 @@ def generate_tube(spec: Dict[str, Any]) -> Dict[str, Any]:
         "report": {
             "volume_mm3": round(volume, 1), "mass_g": round(volume * material[1] / 1000, 1), "material": material[0],
             "holes": {face: len(h) for face, h in holes.items()}, "size_mm": [round(v, 3) for v in (length, width, height)],
-            "warnings": warnings, "not_checked": "strength, loads, what touches the tube",
+            "warnings": warnings, "not_checked": "strength, loads, what touches the tube, and its place in the robot: pass it to check_plan, in `solids`, with `swerve`",
         },
     }
 

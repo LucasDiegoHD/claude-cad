@@ -241,6 +241,8 @@ Desenhe **de dentro para fora**: primeiro os furos, depois o contorno.
 | Círculo de parafusos do motor | 2", furos 0.196" | [FD 1b/exercise3] |
 | Folga do corpo do motor | círculo de 2.5" | [FD 1b/exercise3] |
 
+- Só os furos necessários: não encha a peça de furos sem uso. Elogiado por mentor da
+  equipe. [equipe, 2027-01-01]
 - Use #10-32 em quase tudo. 1/4"-20 só onde precisa de mais força.
 - Grade de tubo: passo de 0.5", furos de 0.196". O furo da chapa que cai no
   tubo segue essa grade. [2A, 2C]
@@ -413,9 +415,12 @@ partida.
   `tubes_set` para modelar. [conclusão; confira no CAD do módulo antes de cortar]
 - O primeiro robô saiu com tubos de 27" e 25", atravessando as rodas. [mentor da
   equipe, 2027-01-01]
-- Em robô com swerve, toda peça passa por `swerve: {frame}`: em `generate_set`, ou em
-  `check_plan` com `solids` para chapa avulsa e FeatureScript. Sem essa conferência, não
-  mostre o plano.
+- Em robô com swerve, toda peça passa por `swerve: {frame}`, na posição real:
+  `generate_set`, `check_plan` e `assemble_mechanism` não rodam sem esse campo. Chapa
+  avulsa, tubo avulso e FeatureScript vão em `solids` de `check_plan`. Use `false` só em
+  robô sem swerve, ou antes de a peça ter posição. Sem a conferência, não mostre o plano.
+- Confira `tube_ends` no plano: cada ponta de tubo diz em que peça encosta. Ponta com
+  folga pequena quase sempre é comprimento errado.
 - MK4i, medido da borda de fora do quadro: centro da roda a 2.625", chapa
   principal até 6.69", módulo inteiro até 7.48". Distância entre rodas = quadro
   - 5.25". [desenho am-4756 da AndyMark]

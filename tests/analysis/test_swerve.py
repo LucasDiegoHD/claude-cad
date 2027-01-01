@@ -61,3 +61,21 @@ async def test_the_tool_answers_with_the_check():
 def test_a_section_that_is_not_common_is_said():
     assert odd_section(50.8, 25.4, 3.175) == [] and odd_section(25.4, 76.2, 1.5875) == []
     assert "não é medida comum" in odd_section(45, 25.4, 3.175)[0] and odd_section(50.8, 25.4, 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool, args", [("generate_set", _old_frame()), ("check_plan", {"solids": []}), ("generate_set", _old_frame(swerve=True))])
+async def test_nothing_is_planned_without_saying_the_swerve(tool, args):
+    assert "pass `swerve`" in (await server.dispatch(tool, args))[0].text
+
+
+@pytest.mark.parametrize("length, gap", [(374.6, 0), (371.6, 3), (300, None)])
+def test_each_end_of_a_tube_says_what_it_meets(length, gap):
+    side = {**BEAM, "along": "y", "length": 300}
+    made = generate_set({"name": "Q", "holes": [{"id": "A", "diameter": 5, "at": [[12.7, 20]]}], "tubes": [
+        {**side, "name": "Lado", "at": [0, 0], "holes": ["A"]}, {**side, "name": "Outro", "at": [400, 0]},
+        {**BEAM, "name": "Travessa", "at": [25.4, 100], "length": length}]})["report"]
+    near, far = made["tube_ends"]["Travessa"]
+    assert near == {"end": "-x", "to": "Lado", "gap_mm": 0}
+    assert far["to"] == (None if gap is None else "Outro") and far.get("gap_mm") == (gap if not gap else pytest.approx(gap, abs=0.3))
+    assert any("Confira o comprimento" in w for w in made["warnings"]) == bool(gap)

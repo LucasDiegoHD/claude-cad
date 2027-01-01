@@ -51,7 +51,7 @@ def sim(monkeypatch):
 
 
 async def call(tool, /, **extra):
-    return json.loads((await server.call_tool(tool, {**ASM, **extra}))[0].text)
+    return json.loads((await server.call_tool(tool, {**ASM, "swerve": False, **extra}))[0].text)
 
 
 async def built(sim):

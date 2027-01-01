@@ -487,7 +487,7 @@ def generate_plate(spec: Dict[str, Any], in_set: bool = False) -> Dict[str, Any]
             "mass_without_pockets_g": round(full * lengths["thickness"] * material[1] / 1000, 1),
             "material": material[0], "pockets": len(pockets), "holes": len(holes),
             "size_mm": [round(max(xs) - min(xs), 2), round(max(ys) - min(ys), 2), round(lengths["thickness"], 3)],
-            "warnings": warnings, "not_checked": "strength, loads, what touches the plate",
+            "warnings": warnings, "not_checked": "strength, loads, what touches the plate, and its place in the robot: pass it to check_plan, in `solids`, with `swerve`",
         },
     }
 

@@ -30,6 +30,8 @@ PLATE_KEYS = ("outline", "ribs", "wall", "ribWidth", "border", "cornerRadius", "
 COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a", "component": "#a7c4a0"}
 DOWN = {"Top": "0, 0, -1", "Right": "-1, 0, 0"}  # against the normal of the plane
 TOUCH = 0.01
+NEAR = 25.4  # an end of a tube this close to a part was meant to reach it
+END_GAP = 0.8  # pictures of a whole robot have 0.35 mm a pixel
 FIT = 0.3  # a bearing hole may be this much off its nominal size
 
 
@@ -185,6 +187,8 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             slabs = [[(z, z + wall, ([outer], drilled)), (z + wall, z + height - wall, ([outer], [inner] + drilled)),
                       (z + height - wall, z + height, ([outer], drilled))] for z in starts]
         add("tube", title, own, slabs, solid, _material(item, "6061"), [length, width, height])
+        for part in parts[-len(starts):]:
+            part["along"] = along
 
     for n, item in enumerate(spec.get("spacers") or [], 1):
         title = item.get("name") or f"Espaçador {n}"
@@ -235,6 +239,8 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
         if hits := swerve_hits(parts, plane, spec["swerve"]):
             raise ValueError("parts inside the swerve: " + "; ".join(hits))
     warnings += found
+    if spec.get("swerve") is False:
+        warnings.append("Posição no robô não conferida contra o swerve: `swerve` é false.")
     bolts, found = _bolts(parts, groups)
     warnings += found
     if any(r["mass_g_each"] is None for r in rows):
@@ -257,6 +263,7 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
             "parts": rows, "components": bought, "bodies": bodies, "volume_mm3": round(volume, 1), "mass_g": round(mass, 1),
             "size_mm": [round(v, 2) for v in size], "screws": bolts, "warnings": warnings,
             "swerve_checked": bool(spec.get("swerve")),
+            "tube_ends": {p["name"]: p["ends"] for p in parts if "ends" in p},
             # features, measures and image of the Part Studio, then the assembly
             # Part Lighten answers with a notice, and reading it is one more
             "calls": len(steps) + 2 + 5 + sum("lighten" in s for s in steps),
@@ -335,6 +342,11 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
     loose = [p["name"] for p, k in zip(parts, joined) if k != joined[0]]
     if loose:
         warnings.append(f"Sem contato com {parts[0]['name']}, nem por outra peça: {', '.join(loose)}. Confira as alturas.")
+    for p in parts:
+        if "along" in p:
+            p["ends"] = [_end(p, side, parts, mask, px) for side in (0, 1)]
+            warnings += [f"{p['name']}: ponta {e['end']} a {e['gap_mm']:g} mm de {e['to']}. Confira o comprimento."
+                         for e in p["ends"] if e.get("gap_mm")]
     for name, h in holes.items():
         with_hole = [s for p in parts if h["group"] in p["groups"] for s in p["slabs"]]
         if not with_hole:
@@ -347,6 +359,43 @@ def _check(parts: List[Part], holes: Dict[str, Dict[str, Any]]) -> Tuple[List[st
                     z0 < high - TOUCH and z1 > low + TOUCH and _covers(mask(shape), [px(s) for s in spots]) for z0, z1, shape in p["slabs"]):
                 warnings.append(f"Furo {name} tapado por {p['name']}.")
     return crossed, warnings
+
+
+def _end(tube: Part, side: int, parts: List[Part], mask, px) -> Dict[str, Any]:
+    """What one end of a tube meets in the next `NEAR` mm. Side 0 is the end with the smallest coordinate."""
+    low, high, outer = tube["slabs"][0][0], tube["slabs"][-1][1], tube["slabs"][0][2][0][0]
+    (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*outer))
+    found = []
+    for other in parts:
+        if other is tube or other["kind"] == "component":
+            continue
+        for z0, z1, shape in other["slabs"]:
+            if tube["along"] == "z":
+                gap = low - z1 if side == 0 else z0 - high
+                if -TOUCH <= gap <= NEAR and _common(mask(tube["slabs"][0][2]), mask(shape)):
+                    found.append((gap, other["name"]))
+                continue
+            if min(z1, high) - max(z0, low) <= TOUCH:
+                continue
+            # a strip ahead of the end, a little narrower than the tube, so that a part beside it does not count
+            if tube["along"] == "x":
+                strip = (x0 - NEAR, y0 + 1, x0, y1 - 1) if side == 0 else (x1, y0 + 1, x1 + NEAR, y1 - 1)
+            else:
+                strip = (x0 + 1, y0 - NEAR, x1 - 1, y0) if side == 0 else (x0 + 1, y1, x1 - 1, y1 + NEAR)
+            (left, top), (right, bottom) = px(strip[:2]), px(strip[2:])
+            image = mask(shape)
+            box = (max(0, int(left)), max(0, int(top)), min(image.width, int(right) + 1), min(image.height, int(bottom) + 1))
+            seen = image.crop(box).getbbox() if box[0] < box[2] and box[1] < box[3] else None
+            if seen:
+                scale = px((1, 0))[0] - px((0, 0))[0]
+                k = 0 if tube["along"] == "x" else 1
+                ahead = box[k] + seen[k] - (right, bottom)[k] + NEAR * scale if side else (left, top)[k] + NEAR * scale - box[k] - seen[k + 2]
+                found.append((max(0.0, ahead / scale), other["name"]))
+    name = "+-"[1 - side] + tube["along"]
+    if not found:
+        return {"end": name, "to": None}
+    gap, to = min(found)
+    return {"end": name, "to": to, "gap_mm": round(gap, 1) if gap > END_GAP else 0}
 
 
 def _covers(image: Image.Image, spots: List[Vec]) -> bool:
