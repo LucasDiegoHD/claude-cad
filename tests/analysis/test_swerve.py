@@ -22,10 +22,26 @@ def _old_frame(**swerve):  # the tubes of the first robot: 25 in, from side to s
         {**BEAM, "at": [-317.5, -342.9], "length": "25 in", "holes": ["A"]}, {**BEAM, "name": "Outro", "at": [-317.5, 317.5], "length": "25 in"}]}
 
 
-def test_a_tube_that_reaches_the_corner_is_a_warning():
+def test_a_tube_that_reaches_the_corner_is_refused():
     assert not generate_set(_old_frame())["report"]["swerve_checked"]
-    out = generate_set(_old_frame(swerve=FRAME))["report"]
-    assert any(w.startswith("Tubo entra no swerve trás") and "giro da roda" in w for w in out["warnings"])
+    with pytest.raises(ValueError, match="inside the swerve: Tubo entra no swerve trás .*giro da roda"):
+        generate_set(_old_frame(swerve=FRAME))
+
+
+@pytest.mark.parametrize("at, z, what", [
+    ([-341, 200], 96, "placa de cima"), ([-330, 250], 38, "placa de baixo"), ([-250, 250], 120, "caixa"), ([-285, 270], 155, "encoder")])
+def test_each_structural_part_of_the_module_is_refused(at, z, what):
+    post = {"name": "Poste", "width": 20, "height": 20, "wall": 2, "along": "z", "length": 4, "at": at, "z": z}
+    far = {"name": "Base", "width": 20, "height": 20, "wall": 2, "along": "x", "length": 100, "at": [0, 0], "z": 200, "holes": ["A"]}
+    with pytest.raises(ValueError, match=f"Poste entra no swerve frente esquerda: {what}"):
+        generate_set({"name": "Q", "holes": [{"id": "A", "diameter": 5, "at": [[50, 10]]}], "tubes": [far, post], "swerve": FRAME})
+
+
+def test_the_motor_is_only_a_warning():
+    post = {"name": "Poste", "width": 20, "height": 20, "wall": 2, "along": "z", "length": 20, "at": [-190, 276], "z": 60}
+    far = {"name": "Base", "width": 20, "height": 20, "wall": 2, "along": "x", "length": 100, "at": [0, 0], "z": 200, "holes": ["A"]}
+    out = generate_set({"name": "Q", "holes": [{"id": "A", "diameter": 5, "at": [[50, 10]]}], "tubes": [far, post], "swerve": FRAME})
+    assert any("frente esquerda: motor" in w for w in out["report"]["warnings"])
 
 
 @pytest.mark.parametrize("frame, length", [("27 in", 18.5), ("30 in", 21.5), ("24 in", 15.5)])
@@ -69,7 +85,7 @@ def test_parts_of_real_robots_are_not_accused(box, z):
     x0, y0, x1, y1 = (v * 25.4 for v in box)
     part = prism(z[0] * 25.4, z[1] * 25.4, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
     half = 14.5 if abs(box[3]) > 13.2 else 13
-    assert not any(overlap(part, IDENTITY, m, IDENTITY, 5e-4)[0] for _, m in swerve_solids({"frame": f"{2 * half} in"}))
+    assert not any(overlap(part, IDENTITY, m, IDENTITY, 5e-4)[0] for _, m in swerve_solids({"frame": f"{2 * half} in", "tubeHeight": "3 in" if half > 14 else "2 in"}))
 
 
 @pytest.mark.parametrize("length, gap", [(374.6, 0), (371.6, 3), (300, None)])

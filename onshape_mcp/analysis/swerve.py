@@ -25,25 +25,26 @@ def _leg(length: float) -> List[Tuple[float, float]]:
     return [(0, 0), (length, 0), (length, 1), (1, 1), (1, length), (0, length)]
 
 
-def _solids() -> List[Tuple[str, float, float, List[Tuple[float, float]]]]:
+def _solids(tube: float) -> List[Tuple[str, float, float, List[Tuple[float, float]]]]:
     def disc(radius: float, center: Tuple[float, float] = (_WHEEL, _WHEEL)) -> List[Tuple[float, float]]:
         return [(x / IN, y / IN) for x, y in _circle([v * IN for v in center], 2 * radius * IN)]
 
     return [("giro da roda", 0, 3.75, disc(_SWING)), ("anel do giro", 3.75, 4.61, disc(_BEARING)),
             ("caixa", 3.625, 6.06, _HOUSING), ("encoder", 6.06, 6.72, disc(0.875)),
-            # the lower L plate is left out: teams put it at other heights, with taller frame tubes
+            # it holds the frame tube from below, so it follows the height of the tube
+            ("placa de baixo", 3.4375 - tube, 3.75 - tube, _leg(_LEG)),
             *(("motor", 1.73, 6.06, disc(1.2, m)) for m in _MOTORS),
             ("encaixe da placa no canto", 3.625, 3.75, _leg(_STEP)), ("placa de cima", 3.75, 3.9375, _leg(_LEG))]
 
 
 def swerve_solids(spec: Dict[str, Any]) -> List[Tuple[str, Mesh]]:
-    """The 4 modules of `frame`. `ground`: height of the floor in the model, default 0."""
+    """The 4 modules of `frame`. `ground`: height of the floor in the model, default 0. `tubeHeight`: of the frame, default 2 in."""
     half, ground = _mm(spec["frame"]) / 2, _mm(spec.get("ground", 0))
     if half < 10 * IN:
         raise ValueError("the frame must have 20 in or more")
     out = []
     for corner, sx, sy in (("frente direita", 1, 1), ("frente esquerda", -1, 1), ("trás esquerda", -1, -1), ("trás direita", 1, -1)):
-        for what, low, high, outline in _solids():
+        for what, low, high, outline in _solids(_mm(spec.get("tubeHeight", "2 in")) / IN):
             points = [(sx * (half - u * IN), sy * (half - v * IN)) for u, v in outline]
             out.append((f"swerve {corner}: {what}", prism(ground + low * IN, ground + high * IN, points)))
     return out

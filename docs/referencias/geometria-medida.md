@@ -57,4 +57,5 @@ a estimativa pelo volume erra em tubo muito furado.
 
 113 peças da 1778 e da 1678 perto dos cantos foram comparadas com o espaço do MK4i. Nenhuma entra no
 giro da roda. Com a forma real da caixa e dos motores, 3 peças da 1678 de 2022 ainda acusam motor. Por
-isso a conferência avisa e não bloqueia.
+isso o motor só gera aviso. Placas, caixa, anel, encoder e giro da roda não acusaram nenhuma peça:
+ali a conferência recusa.

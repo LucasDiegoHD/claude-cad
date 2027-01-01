@@ -417,8 +417,9 @@ partida.
   equipe, 2027-01-01]
 - Em robô com swerve, passe `swerve: {frame}` com a peça na posição real, em
   `generate_set`, `check_plan` e `assemble_mechanism`. Chapa avulsa, tubo avulso e
-  FeatureScript vão em `solids` de `check_plan`. Ele só avisa. Giro da roda é erro
-  sempre. Caixa e motor: olhe a imagem, porque peças boas passam perto.
+  FeatureScript vão em `solids` de `check_plan`. Placas, caixa, anel
+  e encoder do módulo, e o giro da roda: nenhuma peça entra. O `generate_set` recusa. Motor só avisa,
+  porque o tamanho muda. Tubo do quadro com mais de 2" de altura: passe `tubeHeight`.
 - Confira `tube_ends` no plano: cada ponta de tubo diz em que peça encosta. Ponta com
   folga pequena quase sempre é comprimento errado.
 - MK4i, medido da borda de fora do quadro: centro da roda a 2.625", chapa

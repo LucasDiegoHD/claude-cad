@@ -270,9 +270,10 @@ _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
 
 
-_SWERVE = {"type": "object", "required": ["frame"], "description": "Robot with SDS MK4i: warns about what enters the swing of a wheel or a module. "
+_SWERVE = {"type": "object", "required": ["frame"], "description": "Robot with SDS MK4i: refuses or reports what enters its plates, housing, ring, encoder or the swing of the wheel, and warns about its motors. "
            "Pass it for everything on a swerve robot. Needs the real position: robot center on the origin",
            "properties": {"frame": {"type": ["number", "string"], "description": "Outside of the square frame, such as 27 in"},
+                          "tubeHeight": {"type": ["number", "string"], "description": "Height of the frame tubes: the lower plate of the module is under them. Default 2 in"},
                           "ground": {"type": ["number", "string"], "description": "Height of the floor in the model. Default 0"}}}
 _PLACE = {
     **{f"translate{a}": {"type": ["number", "string"]} for a in "XYZ"},

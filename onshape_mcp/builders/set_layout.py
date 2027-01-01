@@ -236,7 +236,11 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     if spec.get("swerve"):
         from ..analysis.swerve import swerve_hits  # it imports the builders
 
-        warnings += [f"{hit}. Confira a posição." for hit in swerve_hits(parts, plane, spec["swerve"])]
+        hits = swerve_hits(parts, plane, spec["swerve"])
+        # of 113 parts of real robots, none enters the structure or the wheel, but 3 cross the motor of this model
+        if solid := [h for h in hits if not h.endswith(": motor")]:
+            raise ValueError("parts inside the swerve: " + "; ".join(solid))
+        warnings += [f"{h}. Confira a posição e o motor usado." for h in hits]
     warnings += found
     bolts, found = _bolts(parts, groups)
     warnings += found
