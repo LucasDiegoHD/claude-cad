@@ -5,6 +5,8 @@ description: Look at an engineering reference image (drawing, iso render, photo)
 
 # CAD Vision Decomposition — describe before you build
 
+Portuguese version, for people: `SKILL.pt-BR.md`. Reply in the language of the person.
+
 When the user shares an engineering reference image and asks you to build
 it, your first job is NOT to start `create_document`. It is to produce a
 rigorous, structured feature tree the user can sanity-check and the build

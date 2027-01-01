@@ -1,173 +1,175 @@
 ---
 name: recriar-peca
-description: Recriar uma peça de um CAD público do Onshape como peça nova, com features nativas e variáveis controladas pela equipe. Use quando o usuário passar um link de documento Onshape e o nome de uma peça e pedir para recriá-la, remodelá-la ou "refazer do zero". Não use para apenas copiar um documento (use copiar_documento).
+description: Recreate a part (recriar peça) of a public Onshape CAD as a new part, with native features and variables controlled by the team. Use when the user gives a link to an Onshape document and the name of a part and asks to recreate it, remodel it or "do it from scratch". Do not use to only copy a document (use copiar_documento).
 ---
 
-# Recriar peça — ler, propor, aprovar, modelar, comparar
+# Recreate a part: read, propose, approve, model, compare
 
-> **A API do Onshape está desligada.** As ferramentas deste plugin que falam com o Onshape param sem enviar nada. Não peça para ligar: use FeatureScript colado pelo usuário no navegador, com `docs/peca-publica-passo-a-passo.md`. O texto abaixo só vale por inteiro se uma pessoa ligar a API.
+Portuguese version, for people: `SKILL.pt-BR.md`. Reply in the language of the person.
 
-Entrada: link do documento de origem e nome da peça. O fluxo tem seis etapas
-e uma parada obrigatória para aprovação. Conte as chamadas de API e informe o
-total no fim. Se a peça é de robô FRC, carregue também `padrao-frc`: a
-geometria segue a original, a organização da árvore segue o padrão.
+> **The Onshape API is off.** The tools of this plugin that talk to Onshape stop without sending anything. Do not ask to turn it on: use FeatureScript pasted by the user in the browser, with `docs/public-part-step-by-step.md`. The text below only holds in full if a person turns the API on.
 
-## Regras fixas
+Input: link of the source document and name of the part. The flow has six steps
+and one mandatory stop for approval. Count the API calls and give the
+total at the end. If the part is for an FRC robot, load `padrao-frc` too: the
+geometry follows the original, the organization of the tree follows the standard.
 
-- A origem é somente leitura. Nunca chame ferramentas que alterem o documento
-  de origem (create_*, update_feature, delete_*, set_variable, edit_sketch,
-  write_featurescript_feature) com o documentId dele. Só get_*, list_*,
+## Fixed rules
+
+- The source is read only. Never call tools that change the source
+  document (create_*, update_feature, delete_*, set_variable, edit_sketch,
+  write_featurescript_feature) with its documentId. Only get_*, list_*,
   describe_part_studio, render_*, measure, get_mass_properties,
-  get_bounding_box, eval_featurescript (somente leitura) e crop_image.
-- Peças COTS não são remodeladas, só listadas. Exemplos: parafusos, porcas,
-  arruelas, rolamentos, motores, engrenagens e polias de catálogo, perfis e
-  peças de fornecedores (goBILDA, REV, AndyMark, VEX, McMaster, Misumi).
-  Sinais: nome com código de catálogo ou fornecedor, peça vinda de outro
-  documento (derived/linked) ou importada (STEP/Parasolid) sem árvore própria.
-  Na dúvida, pergunte.
-- Peça repetida é modelada uma vez. As cópias vão para a Assembly.
-- Uma feature por vez. Depois de cada uma, confira com describe_part_studio
-  (ou com `trackChanges: true` na própria chamada) antes da próxima.
-- Medidas que a equipe vai querer mudar viram variáveis numa Variable Studio.
-  Não deixe número solto em sketch ou extrude quando ele for uma medida de
-  projeto.
-- Antes da primeira chamada real à API, avise o usuário se ele pediu isso.
+  get_bounding_box, eval_featurescript (read only) and crop_image.
+- COTS parts are not remodeled, only listed. Examples: screws, nuts,
+  washers, bearings, motors, catalog gears and pulleys, profiles and
+  vendor parts (goBILDA, REV, AndyMark, VEX, McMaster, Misumi).
+  Signs: name with a catalog or vendor code, part that comes from another
+  document (derived/linked) or imported (STEP/Parasolid) without its own tree.
+  When in doubt, ask.
+- A repeated part is modeled once. The copies go in the Assembly.
+- One feature at a time. After each one, check with describe_part_studio
+  (or with `trackChanges: true` in the call itself) before the next.
+- Sizes that the team will want to change become variables in a Variable Studio.
+  Do not leave a loose number in a sketch or extrude when it is a design
+  size.
+- Before the first real call to the API, tell the user if they asked for that.
 
-## 1. Entrada
+## 1. Input
 
-Interprete o link com as mesmas regras de copiar_documento: /w/ usa esse
-workspace; link sem workspace usa o principal. Link /v/: passe o id da versão
-como `versionId` nas ferramentas de leitura (veja a etapa 2). Link /m/: passe
-o id como `microversionId` nas mesmas ferramentas.
+Read the link with the same rules as copiar_documento: /w/ uses that
+workspace; a link without a workspace uses the main one. /v/ link: pass the id of the version
+as `versionId` in the reading tools (see step 2). /m/ link: pass
+the id as `microversionId` in the same tools.
 
-## 2. Ler a original (sem alterar)
+## 2. Read the original (without changing it)
 
-Gaste o mínimo de chamadas. Ordem sugerida:
+Spend as few calls as possible. Suggested order:
 
-1. get_elements (ou find_part_studios) no workspace de origem para achar o
-   Part Studio que contém a peça. Se o link tem /e/, comece por esse elemento.
-2. get_parts no Part Studio: confirme que a peça pedida existe e anote o
-   partId. Liste as outras peças e marque as COTS.
-3. describe_part_studio com `includeFaces: true` no Part Studio: árvore de features com status, faces
-   (planos, cilindros com raio), caixa envolvente, volume e imagens.
-4. get_features só se precisar dos parâmetros das features (profundidades,
-   expressões, variáveis da origem).
+1. get_elements (or find_part_studios) in the source workspace to find the
+   Part Studio that has the part. If the link has /e/, start with that element.
+2. get_parts in the Part Studio: confirm that the requested part exists and write down the
+   partId. List the other parts and mark the COTS ones.
+3. describe_part_studio with `includeFaces: true` in the Part Studio: feature tree with status, faces
+   (planes, cylinders with radius), bounding box, volume and images.
+4. get_features only if you need the parameters of the features (depths,
+   expressions, variables of the source).
 
-Peças vindas de outro documento (o link aponta para uma Assembly): use
-get_assembly no documento público. Cada instância mostra `Document ID` e
-`Document Version` da origem. Esse documento costuma ser privado (GET direto
-dá 403), mas pode ser lido pela versão através do documento público: passe
-`documentId` = Document ID da instância, `versionId` = Document Version e
-`linkDocumentId` = id do documento público, sem `workspaceId`, nas
-ferramentas get_parts, get_features, get_mass_properties, get_bounding_box,
-get_body_details e describe_part_studio. Nesse modo o cliente recusa
-qualquer escrita.
+Parts that come from another document (the link points to an Assembly): use
+get_assembly in the public document. Each instance shows `Document ID` and
+`Document Version` of the source. That document is usually private (a direct GET
+gives 403), but it can be read by the version through the public document: pass
+`documentId` = Document ID of the instance, `versionId` = Document Version and
+`linkDocumentId` = id of the public document, without `workspaceId`, in the
+tools get_parts, get_features, get_mass_properties, get_bounding_box,
+get_body_details and describe_part_studio. In this mode the client refuses
+any writing.
 
-Se o Part Studio tem várias peças, separe as faces e medidas da peça pedida.
-A caixa envolvente e o volume do describe são do Part Studio inteiro; use
-get_bounding_box e get_mass_properties da peça quando houver mais de uma.
+If the Part Studio has several parts, separate the faces and measures of the requested part.
+The bounding box and the volume of describe are of the whole Part Studio; use
+get_bounding_box and get_mass_properties of the part when there is more than one.
 
-## 3. Propor a árvore e parar
+## 3. Propose the tree and stop
 
-Apresente ao usuário, antes de qualquer escrita:
+Present to the user, before any writing:
 
-- Peça escolhida, Part Studio e partId de origem.
-- Medidas lidas: caixa envolvente, volume, furos (diâmetro, posição,
-  passante ou cego), espessuras.
-- Variáveis propostas (nome, valor, o que controlam).
-- Árvore de features proposta, em ordem: plano ou face, sketch (entidades e
-  restrições principais), operação (extrude NEW/REMOVE, fillet, chamfer,
-  pattern...), e qual variável cada medida usa.
-- Lista de peças COTS encontradas (não serão modeladas).
-- Diferenças já previstas (por exemplo, a origem usa uma feature que o plugin
-  não tem e será feita de outra forma).
-- Para peça FRC, onde a original foge de `padrao-frc`. Pergunte se é para
-  manter ou corrigir.
-- Estimativa de chamadas de API para a modelagem.
-- Nome do documento novo e o texto de registro (etapa 6).
+- Chosen part, source Part Studio and partId.
+- Measures read: bounding box, volume, holes (diameter, position,
+  through or blind), thicknesses.
+- Proposed variables (name, value, what they control).
+- Proposed feature tree, in order: plane or face, sketch (main entities and
+  constraints), operation (extrude NEW/REMOVE, fillet, chamfer,
+  pattern...), and which variable each size uses.
+- List of the COTS parts found (they will not be modeled).
+- Differences already expected (for example, the source uses a feature that the plugin
+  does not have and that will be done in another way).
+- For an FRC part, where the original departs from `padrao-frc`. Ask if it should be
+  kept or corrected.
+- Estimate of API calls for the modeling.
+- Name of the new document and the record text (step 6).
 
-Pergunte quem é a equipe responsável se não souber. Espere a aprovação
-explícita. Não modele nada sem ela.
+Ask who the responsible team is if you do not know. Wait for explicit
+approval. Do not model anything without it.
 
-## 4. Modelar no documento da equipe
+## 4. Model in the document of the team
 
-1. create_document com o nome aprovado e a descrição de registro (etapa 6).
-   Nunca isPublic.
-2. create_variable_studio e set_variable para cada variável. Depois,
-   get_variables uma vez para conferir que todas existem.
-3. Para cada feature da árvore aprovada, nesta ordem:
-   - crie a feature;
-   - confira status OK e o efeito esperado (corpos, faces novas, volume);
-   - se der ERROR ou WARNING, pare, diagnostique e corrija a mesma feature
-     antes de seguir. Não empilhe features de correção. Com
-     `rolled_back: true`, o sketch já foi desfeito: corrija a causa e chame
-     a ferramenta de novo.
-4. Prefira sketches com restrições (constraint-first), ancorados na origem,
-   com dimensões como `#variavel`. Furos podem sair no mesmo sketch do
-   contorno: o extrude NEW deixa os laços internos vazados.
+1. create_document with the approved name and the record description (step 6).
+   Never isPublic.
+2. create_variable_studio and set_variable for each variable. Then
+   get_variables once to check that they all exist.
+3. For each feature of the approved tree, in this order:
+   - create the feature;
+   - check the OK status and the expected effect (bodies, new faces, volume);
+   - if it gives ERROR or WARNING, stop, diagnose and correct the same feature
+     before you go on. Do not stack correction features. With
+     `rolled_back: true`, the sketch was already undone: correct the cause and call
+     the tool again.
+4. Prefer sketches with constraints (constraint-first), anchored at the origin,
+   with dimensions as `#variable`. Holes can be in the same sketch as the
+   outline: the extrude NEW leaves the inner loops empty.
 
-## 5. Comparar com a original
+## 5. Compare with the original
 
-Compare a peça nova com a original e liste as diferenças em tabela:
+Compare the new part with the original and list the differences in a table:
 
-| Item | Original | Nova | Diferença |
-|------|----------|------|-----------|
+| Item | Original | New | Difference |
+|------|----------|-----|------------|
 
-Itens mínimos: caixa envolvente (x, y, z), volume, número e diâmetro dos
-furos, posição dos furos, número de faces por tipo. Mostre uma imagem iso das
-duas (describe_part_studio com views=["iso"]). Tolerância padrão: 0,01 mm nas
-medidas e 0,1 % no volume. Diga o que ficou de fora de propósito (COTS,
-detalhes cosméticos) separado do que diverge sem querer. Para peça FRC, mostre
-também o checklist da seção 11 de `padrao-frc`.
+Minimum items: bounding box (x, y, z), volume, number and diameter of the
+holes, position of the holes, number of faces by type. Show an iso image of
+both (describe_part_studio with views=["iso"]). Default tolerance: 0.01 mm in
+the sizes and 0.1% in the volume. Say what stayed out on purpose (COTS,
+cosmetic details) apart from what differs without intention. For an FRC part, also
+show the checklist of section 11 of `padrao-frc`.
 
-## 6. Registro
+## 6. Record
 
-A descrição do documento novo deve conter:
+The description of the new document must have:
 
 ```
-Recriado a partir de: <link de origem>
-Peça de origem: <nome da peça> (partId <id>)
-Equipe: <equipe>
-Data: <AAAA-MM-DD>
+Recreated from: <source link>
+Source part: <name of the part> (partId <id>)
+Team: <team>
+Date: <YYYY-MM-DD>
 ```
 
-Se o documento já existir sem descrição, grave-a com `editar_documento`
-(`documentId` + `descricao`), só no documento da equipe, nunca na origem.
+If the document already exists without a description, save it with `editar_documento`
+(`documentId` + `descricao`), only in the document of the team, never in the source.
 
-## Pendências conhecidas (ver BUGS.md)
+## Known issues (see BUGS.md)
 
-- Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal no Onshape (confirmado
-  na API real): o solver impõe `segundo − primeiro = +valor`. O builder
-  agora ordena as duas referências pelas sementes, então ponha a semente do
-  lado certo. Um ponto em [0,0] é livre e não ancora: prenda o sketch com
-  `ext:origin` ou `ext:<featureId>/<entidade>`. Depois de cada extrude, confira a contagem
-  de cilindros e o volume dos dois lados.
-- Leitura por versão com `linkDocumentId`: FeatureScript não roda (403). A
-  caixa envolvente vem de GET `boundingboxes` (get_bounding_box e
-  describe). As áreas de face não aparecem.
-- Link `/m/` com `microversionId`: testado só com mocks. Se der 403 com
-  `linkDocumentId`, avise e leia o workspace principal.
-- `edit_sketch`: restrições criadas pelo `create_sketch` não têm id. Para
-  trocar uma entidade, remova-a por id (a cascata leva as restrições dela) e
-  adicione de novo com ids novos. Se sobrar referência pendurada
-  (`SKETCH_MISSING_LOCAL_REFERENCE`), passe o id que sumiu em `removeIds`.
-- `editar_documento` (descrição depois da criação): testado só com mocks.
-  Confira o texto no Onshape na primeira vez.
-- Tipos de restrição: `VERTICAL`, `PARALLEL`, `PERPENDICULAR` e `EQUAL`
-  entre linhas ou círculos foram confirmados na API real. `ANGLE` e
-  `MIDPOINT` foram corrigidos e provados só no solver: confira o resultado
-  na primeira vez. `ANGLE` segue as sementes; com `#variavel`, o valor é o
-  ângulo entre os sentidos início→fim.
-- Fillet, chamfer e offset_plane foram validados na API real. Pattern,
-  revolve, thicken, shell e boolean ainda não: na primeira vez, confira o
-  resultado com mais cuidado.
-- A bbox e os comprimentos de círculos no bloco `changes` foram corrigidos,
-  mas só com mocks. Para medir de verdade, use `get_bounding_box`.
+- Point-to-point HORIZONTAL/VERTICAL dimensions have a sign in Onshape (confirmed
+  in the real API): the solver imposes `second − first = +value`. The builder
+  now orders the two references by the seeds, so put the seed on the
+  right side. A point at [0,0] is free and does not anchor: tie the sketch with
+  `ext:origin` or `ext:<featureId>/<entity>`. After each extrude, check the count
+  of cylinders and the volume on both sides.
+- Reading by version with `linkDocumentId`: FeatureScript does not run (403). The
+  bounding box comes from GET `boundingboxes` (get_bounding_box and
+  describe). The face areas do not appear.
+- `/m/` link with `microversionId`: tested only with mocks. If it gives 403 with
+  `linkDocumentId`, tell the user and read the main workspace.
+- `edit_sketch`: constraints created by `create_sketch` have no id. To
+  replace an entity, remove it by id (the cascade takes its constraints) and
+  add it again with new ids. If a reference is left hanging
+  (`SKETCH_MISSING_LOCAL_REFERENCE`), pass the missing id in `removeIds`.
+- `editar_documento` (description after the creation): tested only with mocks.
+  Check the text in Onshape the first time.
+- Constraint types: `VERTICAL`, `PARALLEL`, `PERPENDICULAR` and `EQUAL`
+  between lines or circles were confirmed in the real API. `ANGLE` and
+  `MIDPOINT` were corrected and proved only in the solver: check the result
+  the first time. `ANGLE` follows the seeds; with `#variable`, the value is the
+  angle between the start→end directions.
+- Fillet, chamfer and offset_plane were validated in the real API. Pattern,
+  revolve, thicken, shell and boolean were not yet: the first time, check the
+  result with more care.
+- The bbox and the lengths of circles in the `changes` block were corrected,
+  but only with mocks. To really measure, use `get_bounding_box`.
 
-## Relatório final
+## Final report
 
-- Link do documento novo.
-- Tabela de diferenças da etapa 5.
-- Peças COTS listadas.
-- Total de chamadas de API, separado em leitura da origem, escrita e
-  conferência.
+- Link of the new document.
+- Table of differences of step 5.
+- COTS parts listed.
+- Total of API calls, split into reading of the source, writing and
+  checking.

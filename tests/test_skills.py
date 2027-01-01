@@ -33,10 +33,10 @@ def test_frontmatter_has_name_and_description(path):
 def test_modeling_skills_follow_frc_standard(name):
     text = next(p for p in SKILLS if p.parent.name == name).read_text(encoding="utf-8")
     assert "`padrao-frc`" in text
-    assert "Peça repetida é modelada uma vez" in text
+    assert "A repeated part is modeled once" in text
 
 
 def test_modelar_peca_stops_for_approval():
     text = " ".join((Path(__file__).resolve().parents[1] / "skills/modelar-peca/SKILL.md").read_text(encoding="utf-8").split())
-    assert "aprovação explícita" in text
-    assert "mesmo em execução sem acompanhamento" in text
+    assert "explicit approval" in text
+    assert "even in an unattended run" in text

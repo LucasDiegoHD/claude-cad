@@ -5,7 +5,9 @@ description: Protocols for driving Onshape CAD via the onshape-mcp plugin. Rende
 
 # Jarvis Onshape MCP — Claude Skill Guide
 
-> **The Onshape API is off.** The tools that talk to Onshape stop without sending anything. Do not ask to turn it on: write FeatureScript that the user pastes in the browser, see `docs/peca-publica-passo-a-passo.md`. The tool protocols below apply only if a person turns the API on.
+Portuguese version, for people: `SKILL.pt-BR.md`. Reply in the language of the person.
+
+> **The Onshape API is off.** The tools that talk to Onshape stop without sending anything. Do not ask to turn it on: write FeatureScript that the user pastes in the browser, see `docs/public-part-step-by-step.md`. The tool protocols below apply only if a person turns the API on.
 
 Loaded as context for any Claude session driving the Jarvis Onshape MCP plugin.
 Encodes the protocols that keep CAD builds from silently failing. Short, imperative.

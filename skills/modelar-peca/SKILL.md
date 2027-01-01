@@ -1,139 +1,141 @@
 ---
 name: modelar-peca
-description: Chat de modelagem. O mentor descreve uma peça em texto e indica o documento Onshape de destino; o Claude pergunta o que faltar, mostra o plano, espera aprovação, modela com features nativas e variáveis e devolve imagens e medidas. Use quando alguém descrever uma peça para modelar num documento. Não use para recriar peça a partir de um link de CAD existente (use recriar-peca) nem quando a referência for uma imagem ou desenho (use vision-decompose antes).
+description: Modeling chat (modelar peça). The mentor describes a part in text and gives the target Onshape document; Claude asks what is missing, shows the plan, waits for approval, models with native features and variables and returns images and measures. Use when someone describes a part to model in a document. Do not use to recreate a part from a link to an existing CAD (use recriar-peca) or when the reference is an image or drawing (use vision-decompose first).
 ---
 
-# Modelar peça — perguntar, planejar, aprovar, modelar, entregar
+# Model a part: ask, plan, approve, model, deliver
 
-> **A API do Onshape está desligada.** As ferramentas deste plugin que falam com o Onshape param sem enviar nada. Não peça para ligar: use FeatureScript colado pelo usuário no navegador, com `docs/peca-publica-passo-a-passo.md`. O texto abaixo só vale por inteiro se uma pessoa ligar a API.
+Portuguese version, for people: `SKILL.pt-BR.md`. Reply in the language of the person.
 
-Entrada: a descrição da peça, em texto, e o documento de destino. O fluxo
-tem cinco etapas e uma parada obrigatória para aprovação. Conte as
-requisições à API e informe o total no fim. Carregue também a skill
-`onshape`: ela tem as convenções de unidades, planos e verificação. Se a peça
-é de robô FRC, carregue `contexto-equipe` e `padrao-frc` antes das perguntas e siga-as no plano.
+> **The Onshape API is off.** The tools of this plugin that talk to Onshape stop without sending anything. Do not ask to turn it on: use FeatureScript pasted by the user in the browser, with `docs/public-part-step-by-step.md`. The text below only holds in full if a person turns the API on.
 
-Chapa, gusset e suporte plano saem de `generate_plate`: o desenho do plano não gasta
-chamada, e a peça nasce com sketches nativos. Tubo furado e espaçador saem de `generate_tube`, do mesmo jeito. A chapa de baixo do chassi swerve sai de `generate_chassis_plate`. Placas, tubos e espaçadores que se encaixam saem juntos de `generate_set`, com o assembly. Para o resto, o caminho padrão é o **modo econômico** (seção 0 de `padrao-frc`): a peça inteira em
-um `write_featurescript_feature`, com as medidas principais como campos. A
-etapa 4 abaixo descreve o **modo completo**, com features nativas, usado só
-quando o usuário pedir.
+Input: the description of the part, in text, and the target document. The flow
+has five steps and one mandatory stop for approval. Count the
+requests to the API and give the total at the end. Load the skill
+`onshape` too: it has the conventions of units, planes and checks. If the part
+is for an FRC robot, load `contexto-equipe` and `padrao-frc` before the questions and follow them in the plan.
 
-## Regras fixas
+Plate, gusset and flat bracket come from `generate_plate`: the drawing of the plan spends no
+call, and the part is born with native sketches. Drilled tube and spacer come from `generate_tube`, in the same way. The bottom plate of the swerve chassis comes from `generate_chassis_plate`. Plates, tubes and spacers that fit together come together from `generate_set`, with the assembly. For the rest, the default path is the **economy mode** (section 0 of `padrao-frc`): the whole part in
+one `write_featurescript_feature`, with the main sizes as fields. Step
+4 below describes the **full mode**, with native features, used only
+when the user asks for it.
 
-- **A aprovação explícita do plano de cada peça é obrigatória, mesmo em
-  execução sem acompanhamento.** Sem um "aprovo" (ou equivalente claro) do
-  usuário para o plano daquela peça, não chame nenhuma ferramenta de
-  escrita. Uma autorização geral para "rodar sozinho" não conta como
-  aprovação de peça.
-- Só escreva no documento de destino. Nunca altere outro documento.
-- Não apague nem compartilhe documentos. Nunca `delete_document` nem
+## Fixed rules
+
+- **The explicit approval of the plan of each part is mandatory, even in an
+  unattended run.** Without an "approved" (or a clear equivalent) from the
+  user for the plan of that part, do not call any writing
+  tool. A general permission to "run by yourself" does not count as
+  approval of a part.
+- Write only in the target document. Never change another document.
+- Do not delete or share documents. Never `delete_document` or
   `isPublic`.
-- Peças COTS (parafusos, porcas, rolamentos, motores, perfis de catálogo)
-  não são modeladas, só listadas.
-- Medidas que a equipe vai querer mudar viram variáveis numa Variable
-  Studio. Não deixe número solto de projeto em sketch ou extrude. No modo
-  econômico, viram campos da feature.
-- Peça repetida é modelada uma vez. As cópias vão para a Assembly.
-- No modo completo, uma feature por vez, com status OK antes da próxima.
-- Antes da primeira chamada real à API, avise o usuário se ele pediu isso.
+- COTS parts (screws, nuts, bearings, motors, catalog profiles)
+  are not modeled, only listed.
+- Sizes that the team will want to change become variables in a Variable
+  Studio. Do not leave a loose design number in a sketch or extrude. In economy
+  mode, they become fields of the feature.
+- A repeated part is modeled once. The copies go in the Assembly.
+- In full mode, one feature at a time, with status OK before the next.
+- Before the first real call to the API, tell the user if they asked for that.
 
-## 1. Entrada
+## 1. Input
 
-- Descrição: forma, medidas, furos, material, processo de fabricação.
-- Documento de destino: link ou id. Interprete o link com as regras de
-  `copiar_documento` (/w/ usa esse workspace; link sem workspace usa o
-  principal). Link /v/ ou /m/ não serve de destino: versões não aceitam
-  escrita. Peça um link /w/.
-- Sem documento: pergunte se é para criar um novo com `create_document`
-  (nunca público) e com que nome.
+- Description: shape, sizes, holes, material, manufacturing process.
+- Target document: link or id. Read the link with the rules of
+  `copiar_documento` (/w/ uses that workspace; a link without a workspace uses the
+  main one). A /v/ or /m/ link cannot be a target: versions do not accept
+  writing. Ask for a /w/ link.
+- No document: ask if a new one should be created with `create_document`
+  (never public) and with what name.
 
-## 2. Perguntas (uma mensagem só)
+## 2. Questions (a single message)
 
-Antes de planejar, liste numa única mensagem tudo o que falta. Só pergunte o
-que muda o modelo:
+Before you plan, list in a single message everything that is missing. Ask only
+what changes the model:
 
-- medidas sem valor ou ambíguas (total ou entre centros, raio ou diâmetro);
-- material e espessura;
-- processo: CNC router (dogbones nos cantos internos, diâmetro da fresa),
-  corte a laser, impressão 3D ou usinagem;
-- furos: diâmetro, folga, passante ou cego, posição de referência;
-- plano de referência e origem (onde fica o zero da peça);
-- equipe responsável (para o registro na descrição).
+- sizes without a value or ambiguous (total or between centers, radius or diameter);
+- material and thickness;
+- process: CNC router (dogbones in the inner corners, diameter of the end mill),
+  laser cutting, 3D printing or machining;
+- holes: diameter, clearance, through or blind, reference position;
+- reference plane and origin (where the zero of the part is);
+- responsible team (for the record in the description).
 
-Use valores padrão só quando o usuário disser "pode assumir", e liste cada
-valor assumido no plano.
+Use default values only when the user says "you can assume", and list each
+assumed value in the plan.
 
-## 3. Plano e parada obrigatória
+## 3. Plan and mandatory stop
 
-Apresente:
+Present:
 
-- Variáveis: nome, valor e o que controlam.
-- Árvore de features em ordem: plano ou face, sketch (entidades e restrições
-  principais), operação (extrude NEW/REMOVE, fillet, chamfer, pattern...) e
-  qual variável cada medida usa.
-- O que fica de fora (COTS, detalhes cosméticos) e os valores assumidos.
-- Para peça FRC, os itens da seção 10 de `padrao-frc`.
-- Modo e estimativa de requisições: econômico, 6 por envio; completo, 1 por
-  sketch ou extrude, 6 para nomes e materiais, 5 para a conferência final.
-- Nome do documento e o texto de registro da etapa 5.
+- Variables: name, value and what they control.
+- Feature tree in order: plane or face, sketch (main entities and
+  constraints), operation (extrude NEW/REMOVE, fillet, chamfer, pattern...) and
+  which variable each size uses.
+- What stays out (COTS, cosmetic details) and the assumed values.
+- For an FRC part, the items of section 10 of `padrao-frc`.
+- Mode and estimate of requests: economy, 6 per send; full, 1 per
+  sketch or extrude, 6 for names and materials, 5 for the final check.
+- Name of the document and the record text of step 5.
 
-Pergunte: "Aprova este plano para a peça <nome>?" e **pare**. Se o usuário
-pedir mudanças, refaça o plano e pergunte de novo.
+Ask: "Do you approve this plan for the part <name>?" and **stop**. If the user
+asks for changes, redo the plan and ask again.
 
-## 4. Modelagem
+## 4. Modeling
 
-No modo econômico: confira as contas no computador, escreva o FeatureScript com
-nome, material e origem, envie uma vez e compare `measures` com o plano. Para
-corrigir, envie de novo com o mesmo `fsElementId` e `featureId`.
+In economy mode: check the numbers on the computer, write the FeatureScript with
+name, material and source, send it once and compare `measures` with the plan. To
+correct it, send again with the same `fsElementId` and `featureId`.
 
-No modo completo:
+In full mode:
 
-1. Se o documento é novo: `create_document` com o nome e a descrição de
-   registro. Se já existe: grave o registro com `editar_documento`
-   (`descricao`), só no documento de destino.
-2. `create_variable_studio` e um `set_variable` por variável. Depois, um
-   `get_variables` para conferir.
-3. Para cada feature do plano aprovado:
-   - crie a feature;
-   - confira o status OK na resposta. As medidas ficam para a conferência
-     única do final; `trackChanges: true` só para achar um problema;
-   - se der ERROR ou WARNING, pare e corrija a mesma feature
-     (`update_feature` ou `edit_sketch`). Não empilhe features de correção.
-     Com `rolled_back: true`, o sketch já foi desfeito: corrija a causa e
-     chame a ferramenta de novo.
-4. Sketches constraint-first, com `#variavel` nas dimensões. Pendências
-   conhecidas (BUGS.md):
-   - Prenda cada sketch à origem (`ext:origin`) ou a um sketch anterior
-     (`ext:<featureId>/<entidade>`). Um ponto em [0,0] é livre e não ancora.
-   - Cotas ponto-ponto HORIZONTAL/VERTICAL têm sinal. O builder ordena pelas
-     sementes, então ponha cada semente do lado certo.
-   - `ANGLE` segue as sementes: desenhe as linhas já perto do ângulo final.
-     Com `#variavel`, o valor é o ângulo entre os sentidos início→fim.
-   - O bloco `changes` pode trazer a bbox errada. Para medir, use
+1. If the document is new: `create_document` with the name and the record
+   description. If it already exists: save the record with `editar_documento`
+   (`descricao`), only in the target document.
+2. `create_variable_studio` and one `set_variable` for each variable. Then one
+   `get_variables` to check.
+3. For each feature of the approved plan:
+   - create the feature;
+   - check the OK status in the answer. The measures wait for the single
+     check at the end; `trackChanges: true` only to find a problem;
+   - if it gives ERROR or WARNING, stop and correct the same feature
+     (`update_feature` or `edit_sketch`). Do not stack correction features.
+     With `rolled_back: true`, the sketch was already undone: correct the cause and
+     call the tool again.
+4. Constraint-first sketches, with `#variable` in the dimensions. Known
+   issues (BUGS.md):
+   - Tie each sketch to the origin (`ext:origin`) or to an earlier sketch
+     (`ext:<featureId>/<entity>`). A point at [0,0] is free and does not anchor.
+   - Point-to-point HORIZONTAL/VERTICAL dimensions have a sign. The builder orders them by the
+     seeds, so put each seed on the right side.
+   - `ANGLE` follows the seeds: draw the lines already near the final angle.
+     With `#variable`, the value is the angle between the start→end directions.
+   - The `changes` block can bring a wrong bbox. To measure, use
      `get_bounding_box`.
-5. Se mudar de ideia no meio (uma feature do plano não funciona), pare e
-   mostre o novo plano. Não modele fora do plano aprovado.
+5. If you change your mind midway (a feature of the plan does not work), stop and
+   show the new plan. Do not model outside the approved plan.
 
-## 5. Entrega
+## 5. Delivery
 
-- No modo completo, `check_part_studio`: medidas, nomes, materiais e uma imagem.
-  No econômico, a resposta do envio já traz as medidas e a imagem.
-- Tabela de medidas, com tolerância de 0,01 mm:
+- In full mode, `check_part_studio`: measures, names, materials and one image.
+  In economy mode, the answer of the send already brings the measures and the image.
+- Table of measures, with a tolerance of 0.01 mm:
 
-| Medida | Pedida | Obtida | Diferença |
-|--------|--------|--------|-----------|
+| Measure | Requested | Obtained | Difference |
+|---------|-----------|----------|------------|
 
-  Itens mínimos: caixa envolvente (x, y, z) por `measures`, volume,
-  número e diâmetro dos furos, posição dos furos.
-- Para peça FRC, o checklist da seção 11 de `padrao-frc`, item a item.
-- Lista de diferenças e do que ficou de fora.
-- Texto de registro gravado na descrição:
+  Minimum items: bounding box (x, y, z) from `measures`, volume,
+  number and diameter of the holes, position of the holes.
+- For an FRC part, the checklist of section 11 of `padrao-frc`, item by item.
+- List of differences and of what stayed out.
+- Record text saved in the description:
 
 ```
-Modelado a partir de descrição: <resumo de uma linha>
-Equipe: <equipe>
-Data: <AAAA-MM-DD>
+Modeled from a description: <one-line summary>
+Team: <team>
+Date: <YYYY-MM-DD>
 ```
 
-- Link do documento e total de requisições (escrita e conferência).
+- Link of the document and total of requests (writing and checking).
