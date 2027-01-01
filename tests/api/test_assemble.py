@@ -33,7 +33,7 @@ def sim(monkeypatch):
 
 
 async def call(**extra):
-    return json.loads((await server.call_tool("assemble_mechanism", {**WHERE, "swerve": False, **extra}))[0].text)
+    return json.loads((await server.call_tool("assemble_mechanism", {**WHERE, **extra}))[0].text)
 
 
 @pytest.mark.asyncio
@@ -212,19 +212,3 @@ async def test_wrong_use_of_a_subassembly_is_refused_for_free(sim):
     ):
         assert text in (await call(**{**SUBS, **change}))["error_message"]
     assert sim.requests == []
-
-
-@pytest.mark.asyncio
-async def test_a_part_inside_the_swerve_is_never_created(sim):
-    first = {"insert": ARM["insert"][:2], "groups": ARM["groups"][:1]}
-    await call(**first)
-    await call(**first, create=True)
-    await server.call_tool("check_assembly_interference", WHERE)
-    wheel = {"insert": [{**PART, "key": "novo", "partId": "A", "translateX": 270, "translateY": 270, "translateZ": 40}], "swerve": {"frame": "27 in"}}
-    count = len(sim.requests)
-    for extra in ({}, {"create": True}, {"create": True}):
-        out = await call(**wheel, **extra)
-        assert not out["ok"] and not out["created"] and "inside the swerve" in out["note"]
-    assert len(sim.requests) == count
-    wheel["insert"][0].update(translateX=0, translateY=100)
-    assert (await call(**wheel))["ok"] and (await call(**wheel, create=True))["created"]

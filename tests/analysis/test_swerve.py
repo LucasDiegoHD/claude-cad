@@ -22,10 +22,10 @@ def _old_frame(**swerve):  # the tubes of the first robot: 25 in, from side to s
         {**BEAM, "at": [-317.5, -342.9], "length": "25 in", "holes": ["A"]}, {**BEAM, "name": "Outro", "at": [-317.5, 317.5], "length": "25 in"}]}
 
 
-def test_a_tube_that_reaches_the_corner_is_refused():
+def test_a_tube_that_reaches_the_corner_is_a_warning():
     assert not generate_set(_old_frame())["report"]["swerve_checked"]
-    with pytest.raises(ValueError, match="inside the swerve: Tubo entra no swerve trás .*giro da roda"):
-        generate_set(_old_frame(swerve=FRAME))
+    out = generate_set(_old_frame(swerve=FRAME))["report"]
+    assert any(w.startswith("Tubo entra no swerve trás") and "giro da roda" in w for w in out["warnings"])
 
 
 @pytest.mark.parametrize("frame, length", [("27 in", 18.5), ("30 in", 21.5), ("24 in", 15.5)])
@@ -33,7 +33,7 @@ def test_the_chassis_gives_tubes_that_fit_any_frame(frame, length):
     out = generate_chassis_plate({"name": "Chapa", "frame": frame, "thickness": 4, "tubes": [{"at": 0, "width": "2 in"}]})["report"]
     assert [(r["length_in"], r["quantity"]) for r in out["cut_list"]] == [(length, 4), (pytest.approx(length + 6.5), 1)]
     made = generate_set(json.loads(json.dumps(out["tubes_set"])))["report"]
-    assert made["swerve_checked"] and made["bodies"] == 5
+    assert made["swerve_checked"] and made["bodies"] == 5 and not any("swerve" in w for w in made["warnings"])
 
 
 @pytest.mark.parametrize("half", [254.0, 342.9, 400.0])
@@ -63,10 +63,13 @@ def test_a_section_that_is_not_common_is_said():
     assert "não é medida comum" in odd_section(45, 25.4, 3.175)[0] and odd_section(50.8, 25.4, 5)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("tool, args", [("generate_set", _old_frame()), ("check_plan", {"solids": []}), ("generate_set", _old_frame(swerve=True))])
-async def test_nothing_is_planned_without_saying_the_swerve(tool, args):
-    assert "pass `swerve`" in (await server.dispatch(tool, args))[0].text
+@pytest.mark.parametrize("box, z", [  # from robots that competed, in inches: 1778 in 2025 and 1678 in 2023
+    ([-10.25, 13.5, 10.25, 14.5], [0.75, 2.75]), ([7, 1.25, 7.125, 13.27], [6.12, 8.25]), ([-7.29, 12, -6.29, 13], [4, 10.92])])
+def test_parts_of_real_robots_are_not_accused(box, z):
+    x0, y0, x1, y1 = (v * 25.4 for v in box)
+    part = prism(z[0] * 25.4, z[1] * 25.4, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    half = 14.5 if abs(box[3]) > 13.2 else 13
+    assert not any(overlap(part, IDENTITY, m, IDENTITY, 5e-4)[0] for _, m in swerve_solids({"frame": f"{2 * half} in"}))
 
 
 @pytest.mark.parametrize("length, gap", [(374.6, 0), (371.6, 3), (300, None)])

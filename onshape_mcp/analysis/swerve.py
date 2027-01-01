@@ -17,8 +17,8 @@ TUBE_BOTTOM, TUBE_TOP = 1.75 * IN, 3.75 * IN
 SCREWS = [4.5 * IN, 5.5 * IN, 6.5 * IN]  # of the module, through the middle of the tube
 _WHEEL, _SWING, _BEARING = 2.625, 2.1875, 1.9258
 _LEG, _STEP = 6.6875, 4.1875
-# motors and housing: nothing of the module passes x + y = 10.21
-_BODY = [(1, 1), (7.48, 1), (7.48, 2.73), (2.73, 7.48), (1, 7.48)]
+_HOUSING = [(1, 2.625), (1, 5.75), (2.957, 5.268), (5.06, 5.06), (5.268, 2.957), (5.75, 1), (2.625, 1)]
+_MOTORS = [(2.225, 6.25), (6.25, 2.225)]
 
 
 def _leg(length: float) -> List[Tuple[float, float]]:
@@ -26,11 +26,13 @@ def _leg(length: float) -> List[Tuple[float, float]]:
 
 
 def _solids() -> List[Tuple[str, float, float, List[Tuple[float, float]]]]:
-    def disc(radius: float) -> List[Tuple[float, float]]:
-        return [(x / IN, y / IN) for x, y in _circle((_WHEEL * IN, _WHEEL * IN), 2 * radius * IN)]
+    def disc(radius: float, center: Tuple[float, float] = (_WHEEL, _WHEEL)) -> List[Tuple[float, float]]:
+        return [(x / IN, y / IN) for x, y in _circle([v * IN for v in center], 2 * radius * IN)]
 
     return [("giro da roda", 0, 3.75, disc(_SWING)), ("anel do giro", 3.75, 4.61, disc(_BEARING)),
-            ("motores e caixa", 1.4375, 6.81, _BODY), ("placa de baixo", 1.4375, 1.75, _leg(_LEG)),
+            ("caixa", 3.625, 6.06, _HOUSING), ("encoder", 6.06, 6.72, disc(0.875)),
+            # the lower L plate is left out: teams put it at other heights, with taller frame tubes
+            *(("motor", 1.73, 6.06, disc(1.2, m)) for m in _MOTORS),
             ("encaixe da placa no canto", 3.625, 3.75, _leg(_STEP)), ("placa de cima", 3.75, 3.9375, _leg(_LEG))]
 
 

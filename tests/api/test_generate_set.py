@@ -13,7 +13,7 @@ from onshape_mcp.builders.set_layout import generate_set
 from .test_custom_features import onshape  # noqa: F401  (fixture: the server wired to a fake Onshape)
 
 BOX = {
-    "name": "Caixa", "swerve": False,
+    "name": "Caixa",
     "holes": [{"id": "A", "diameter": "0.196 in", "at": [["0.5 in", "0.5 in"], ["5.5 in", "0.5 in"], ["0.5 in", "3.5 in"], ["5.5 in", "3.5 in"]]},
               {"id": "B", "diameter": "0.196 in", "at": [["1 in", "2 in"], ["2 in", "2 in"], ["4 in", "2 in"], ["5 in", "2 in"]]}],
     "plates": [{"name": "Placa", "thickness": "0.25 in", "holes": ["A", "B"], "z": ["0 in", "1.25 in"], "wall": "0.15 in",
@@ -34,7 +34,7 @@ def test_the_set():
     plan = generate_set(BOX)
     report = plan["report"]
     assert [(p["name"], p["quantity"]) for p in report["parts"]] == [("Placa", 2), ("Tubo", 1), ("Espaçador 1", 4)]
-    assert plan["bodies"] == 7 and report["warnings"] == ["Posição no robô não conferida contra o swerve: `swerve` é false."] and report["calls"] == 20
+    assert plan["bodies"] == 7 and report["warnings"] == [] and report["calls"] == 20
     assert report["volume_mm3"] == pytest.approx(sum(p["quantity"] * p["volume_mm3_each"] for p in report["parts"]), abs=1)
     assert [(b["holes"], b["quantity"], b["grip_mm"]) for b in report["screws"]] == [("A", 4, 38.1), ("B", 4, 38.1)]
 

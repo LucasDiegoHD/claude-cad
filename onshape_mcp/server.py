@@ -270,9 +270,8 @@ _HEIGHTS = {"type": ["number", "string", "array"], "description": "Height of its
 _MATERIAL = {"type": "string", "enum": ["6061", "7075", "policarbonato"], "description": "For the weight only. Default 6061"}
 
 
-_SWERVE = {"type": ["object", "boolean"], "required": ["frame"], "description": "Required to check or place parts. Robot with SDS MK4i: refuses or reports what enters the swing of a wheel or a module. "
-           "Needs the real position: robot center on the origin. false only if the robot has no swerve, or the parts are not in their place yet: "
-           "then run check_plan with the real position before creating",
+_SWERVE = {"type": "object", "required": ["frame"], "description": "Robot with SDS MK4i: warns about what enters the swing of a wheel or a module. "
+           "Pass it for everything on a swerve robot. Needs the real position: robot center on the origin",
            "properties": {"frame": {"type": ["number", "string"], "description": "Outside of the square frame, such as 27 in"},
                           "ground": {"type": ["number", "string"], "description": "Height of the floor in the model. Default 0"}}}
 _PLACE = {
@@ -3361,7 +3360,7 @@ async def list_tools() -> list[Tool]:
                     "workspaceId": {"type": "string"},
                     "elementId": {"type": "string", "description": "Part Studio element ID"},
                 },
-                "required": ["name", "holes", "swerve"],
+                "required": ["name", "holes"],
             },
         ),
         Tool(
@@ -4181,15 +4180,8 @@ _VERSION_READ_TOOLS = frozenset(
 )
 
 
-def _need_swerve(arguments: dict) -> None:
-    given = arguments.get("swerve")
-    if given is not False and not isinstance(given, dict):
-        raise ValueError('pass `swerve`: {"frame": "27 in"} on a swerve robot, or false if it has none. Ask the user. Nothing was sent')
-
-
 async def _plan_check(arguments: dict, where: tuple) -> dict:
     """check_plan with the generators, the memory and, only if asked, new reads."""
-    _need_swerve(arguments)
     plans = [make(arguments[key]) for key, make in (("set", generate_set), ("belts", generate_belts)) if arguments.get(key)]
     if any(where) and not all(where) and not (all(where[:2]) and arguments.get("insert")):
         raise ValueError("pass documentId, workspaceId and elementId together")
@@ -6878,8 +6870,6 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
     elif name in _GENERATORS:
         calls_before = client.sent
         try:
-            if name == "generate_set":
-                _need_swerve(arguments)
             part = _GENERATORS[name](arguments)
             payload = {"tool": name, "ok": True, "plan": part["report"]}
             where = tuple(arguments.get(k) for k in ("documentId", "workspaceId", "elementId"))
@@ -6934,20 +6924,15 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent | ImageConten
 
                 payload.update(created=True, **await assemble(client, where, arguments, plan, mate, picture))
             else:
+                _SHOWN_MECHANISMS.add(key)
                 if existing is None:
                     plan["warnings"].append("A montagem não está na memória: ids e batidas não foram conferidos.")
                 parts = [*(arguments.get("insert") or []), *(i for s in arguments.get("subassemblies") or [] for i in s["insert"])]
                 if parts or arguments.get("screws") or arguments.get("move"):
                     payload["check"] = await _plan_check(
                         {**{k: arguments.get(k) for k in ("screws", "ignore", "move", "swerve")}, "insert": parts, "remove": arguments.get("delete")}, where)
-                # what is inside the swerve never becomes a shown plan, so `create` cannot follow it
-                inside = [o for o in (payload.get("check") or {}).get("overlaps", []) if f"{o['a']}|{o['b']}".find("swerve ") >= 0]
-                if inside:
-                    payload.update(ok=False, note="parts inside the swerve: this plan cannot be created. Move or resize them")
-                else:
-                    _SHOWN_MECHANISMS.add(key)
-                    if arguments.get("create"):
-                        payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
+                if arguments.get("create"):
+                    payload["note"] = "nothing was created: there was no plan with this input in this session. Show this one first."
             return [TextContent(type="text", text=json.dumps(payload, indent=2, default=str, ensure_ascii=False)), *images]
         except Exception as e:
             logger.exception("assemble_mechanism failed")

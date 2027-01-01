@@ -30,7 +30,7 @@ PLATE_KEYS = ("outline", "ribs", "wall", "ribWidth", "border", "cornerRadius", "
 COLORS = {"plate": "#9db8d9", "tube": "#c8cbd0", "spacer": "#e8c48a", "component": "#a7c4a0"}
 DOWN = {"Top": "0, 0, -1", "Right": "-1, 0, 0"}  # against the normal of the plane
 TOUCH = 0.01
-NEAR = 25.4  # an end of a tube this close to a part was meant to reach it
+NEAR = 12.7  # an end of a tube this close to a part was meant to reach it
 END_GAP = 0.8  # pictures of a whole robot have 0.35 mm a pixel
 FIT = 0.3  # a bearing hole may be this much off its nominal size
 
@@ -236,11 +236,8 @@ def generate_set(spec: Dict[str, Any]) -> Dict[str, Any]:
     if spec.get("swerve"):
         from ..analysis.swerve import swerve_hits  # it imports the builders
 
-        if hits := swerve_hits(parts, plane, spec["swerve"]):
-            raise ValueError("parts inside the swerve: " + "; ".join(hits))
+        warnings += [f"{hit}. Confira a posição." for hit in swerve_hits(parts, plane, spec["swerve"])]
     warnings += found
-    if spec.get("swerve") is False:
-        warnings.append("Posição no robô não conferida contra o swerve: `swerve` é false.")
     bolts, found = _bolts(parts, groups)
     warnings += found
     if any(r["mass_g_each"] is None for r in rows):

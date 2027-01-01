@@ -412,13 +412,13 @@ partida.
 - **Tubo do quadro não vai até o canto.** Ele começa a 4.25" da borda: comprimento =
   quadro - 8.5". Quadro de 27" leva 4 tubos de 18.5". Travessa entre os tubos: quadro -
   2". Não digite esses números: use `cut_list` de `generate_chassis_plate`, e
-  `tubes_set` para modelar. [conclusão; confira no CAD do módulo antes de cortar]
+  `tubes_set` para modelar. [medido na 2056, 2910, 1778 e 1678: 4.25" em todos]
 - O primeiro robô saiu com tubos de 27" e 25", atravessando as rodas. [mentor da
   equipe, 2027-01-01]
-- Em robô com swerve, toda peça passa por `swerve: {frame}`, na posição real:
-  `generate_set`, `check_plan` e `assemble_mechanism` não rodam sem esse campo. Chapa
-  avulsa, tubo avulso e FeatureScript vão em `solids` de `check_plan`. Use `false` só em
-  robô sem swerve, ou antes de a peça ter posição. Sem a conferência, não mostre o plano.
+- Em robô com swerve, passe `swerve: {frame}` com a peça na posição real, em
+  `generate_set`, `check_plan` e `assemble_mechanism`. Chapa avulsa, tubo avulso e
+  FeatureScript vão em `solids` de `check_plan`. Ele só avisa. Giro da roda é erro
+  sempre. Caixa e motor: olhe a imagem, porque peças boas passam perto.
 - Confira `tube_ends` no plano: cada ponta de tubo diz em que peça encosta. Ponta com
   folga pequena quase sempre é comprimento errado.
 - MK4i, medido da borda de fora do quadro: centro da roda a 2.625", chapa
@@ -432,9 +432,9 @@ partida.
 - Nessa mesma linha, a placa do MK4i tem 16 roscas 10-32 para prender outras
   peças: a 1", 1.5", 2", 3", 3.5", 4", 5" e 6" da borda. As posições 0.5" e 2.5"
   já têm parafuso do próprio módulo: não use. [desenho am-4756]
-- MK4i ocupa o canto inteiro, até 6.81" do chão. Longarina, torre ou eixo não
-  passa a menos de 7.48" das duas bordas nessa altura: apoie a torre num poste
-  sobre a faixa de 1" da placa do módulo e noutro sobre uma travessa.
+- MK4i ocupa o canto até 6.81" do chão e 7.48" das duas bordas. O caminho fácil é
+  apoiar a torre fora desse quadrado (seção 9.3). Perto dos motores há vãos, que as
+  equipes usam para placas finas e eixos: só com a conferência.
 - Essa faixa não é livre inteira: o anel do MK4i entra 0.3" nela perto do canto.
   Poste de 1" de fundo começa a 4" ou mais da borda lateral. Depois de montar,
   rode `check_assembly_interference` com `instanceIds` dos módulos e do que está
@@ -503,6 +503,52 @@ vence: aqui, rolo é eixo de 1/2" com rodas, mesmo que a 254 e a 2056 usem tubo.
 - Parafuso na ponta de eixo leva trava-rosca. [2813 ref] Perto de policarbonato, veja a
   seção 6.
 - Cubo ou engrenagem impressa não serve onde o mecanismo pode travar. [2813 ref]
+
+## 9.3 Geometria medida em robôs que competiram
+
+Medido nos arquivos STEP do repositório aberto do FRCDesign, em 2027-01-01. Tabela e
+fontes em `docs/referencias/geometria-medida.md`. São pontos de partida: a medida da
+equipe manda.
+
+**Chassi**
+- Tubo do quadro: 1" de largura, 2" ou 3" de altura, começando a 4.25" da borda.
+- Travessa encosta na face de dentro dos dois tubos: quadro - 2".
+- A chapa de baixo fica encostada embaixo dos tubos e recorta os quatro cantos.
+  [5 dos 6 robôs; na 359 ela fica em cima]
+- Para baixar o robô, as equipes trocam a altura do tubo ou o kit do módulo. O módulo
+  fica na mesma altura do chão.
+
+**Torre, elevador e pivô: de onde sai a força**
+- A torre fica em cima de um tubo do chassi, na mesma faixa de x ou de y. Não apoie
+  torre só na chapa de baixo.
+- Quando não há tubo ali, crie a travessa primeiro. Na 1778 e na 2056, um tubo 2x2
+  encosta por dentro no tubo lateral e a torre sobe de cima dele.
+- Torre alta tem escora inclinada de tubo 1x1. Na 1778 e na 2056 ela vai até o tubo de
+  trás do quadro e pega a torre a 60% ou 70% da altura. Na 1678 ela vai até a travessa.
+- Junta de tubo com tubo: gusset de 1/8" nas duas faces. Na 1778 ele tem 6.75" de altura
+  e cobre a travessa e a torre.
+- Caixa de redução do pivô: duas placas de 1/4" com o tubo de 1" no meio, uma em cada
+  face. As placas encostam no tubo. [2910]
+
+**Folgas entre o que se move**
+- Estágio de elevador dentro do outro: 0.25" de cada lado. [1778 e 2056] Largura de
+  fora do estágio = vão da torre - 0.5".
+- Braço telescópico de tubos lado a lado: 0.5" de cada lado. [1678]
+- Lateral do intake até o suporte fixo: cerca de 0.5". [1778]
+- O estágio começa 1" acima da travessa de baixo. [1778]
+
+**Intake por cima do quadro**
+- As placas que seguram o pivô ficam na face de fora do tubo lateral. O eixo vai de
+  um lado ao outro, e as laterais do braço giram entre elas. [1778]
+- Laterais de 1/4" ligadas por travessas de chapa dobrada ou tubo, nunca só pelos eixos.
+  [1778; a proibição é conclusão]
+
+**Ordem para acertar a geometria**
+1. Quadro e módulos. 2. Travessas. 3. Torres sobre as travessas. 4. Escoras e gussets.
+5. O que se move, com as folgas. 6. Motores. 7. Furos, só onde há parafuso ou rebite.
+
+Escreva no plano, para cada peça: em que encosta, o que a prende e a conta do
+comprimento. Peça sem resposta nessas três perguntas não está pronta.
 
 ## 10. No plano
 

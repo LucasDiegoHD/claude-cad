@@ -179,7 +179,7 @@ async def test_layout_costs_nothing_to_plan_and_1_call_for_each_sketch(onshape):
     assert "ext:" not in json.dumps(onshape.requests) and 'makeId(\\"F\\")' in json.dumps(onshape.requests[1][2])
 
 
-UPRIGHT = {**SHAFTS, "swerve": False, "plane": "Right", "layout": {"feature": "FLAYOUT", "holes": {"R2": "rolo"}}}
+UPRIGHT = {**SHAFTS, "plane": "Right", "layout": {"feature": "FLAYOUT", "holes": {"R2": "rolo"}}}
 
 
 def test_a_set_on_the_right_plane():
