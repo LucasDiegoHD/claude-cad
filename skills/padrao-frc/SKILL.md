@@ -526,6 +526,9 @@ equipe manda.
   encosta por dentro no tubo lateral e a torre sobe de cima dele.
 - Torre alta tem escora inclinada de tubo 1x1. Na 1778 e na 2056 ela vai até o tubo de
   trás do quadro e pega a torre a 60% ou 70% da altura. Na 1678 ela vai até a travessa.
+- A largura da torre sai do módulo. Se a escora desce até o tubo de trás, a face de fora
+  dela fica a no máximo meio quadro - 7.5" do centro: 7" em quadro de 29", como na 1778, e
+  6" em quadro de 27". Torre mais larga pede escora até uma travessa. [conclusão]
 - Junta de tubo com tubo: gusset de 1/8" nas duas faces. Na 1778 ele tem 6.75" de altura
   e cobre a travessa e a torre.
 - Caixa de redução do pivô: duas placas de 1/4" com o tubo de 1" no meio, uma em cada
@@ -536,7 +539,11 @@ equipe manda.
   fora do estágio = vão da torre - 0.5".
 - Braço telescópico de tubos lado a lado: 0.5" de cada lado. [1678]
 - Lateral do intake até o suporte fixo: cerca de 0.5". [1778]
-- O estágio começa 1" acima da travessa de baixo. [1778]
+- O bloco de rolamento ocupa 1" na ponta de cada tubo: no topo da torre, e embaixo do
+  estágio e do carro. Reserve esse espaço na altura. [1778 e 2056]
+- O gusset da base da torre começa 0.3" depois da face de dentro dela, para o bloco
+  passar. [1778]
+- Curso do estágio: 29" em torre de 36" na 1778.
 
 **Intake por cima do quadro**
 - As placas que seguram o pivô ficam na face de fora do tubo lateral. O eixo vai de
